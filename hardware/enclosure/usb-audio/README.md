@@ -50,7 +50,7 @@ Each part is several overlapping closed shells; PrusaSlicer, OrcaSlicer, Bambu S
 (Cura: *Union overlapping volumes* on, the default).
 
 ## Measure before printing
-- **LCD module:** sizes from the GMT020-02 module drawing (2026-11-30): PCB 62.0 × 37.25, holes 58.0 × 28.0 apart,
+- **LCD module:** sizes from the GMT020-02 module drawing ([`docs/datasheets`](../../../docs/datasheets/README.md), 2026-11-30): PCB 62.0 × 37.25, holes 58.0 × 28.0 apart,
   glass/backlight 51.2 × 35.7, 2.2 mm high, active area 40.8 × 30.6 starting 8.04 mm from the header end. The active
   area is taken as centred across the short side. If the picture is upside down, run the test pattern
   (`software/melon-display/README.md`) and switch `--rotation` between 90 and 270.

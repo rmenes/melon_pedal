@@ -19,7 +19,7 @@ The plate sits inside the walls, flush with their bottom edge. Fixing:
     walls at the rear, beside the Pi. No free-standing pillars.
   * Pi -> plate (independent of the shell): 4 x M2.5 x 6 from above through the Pi's holes,
     self-tapping into the plate standoffs. So the Pi + plate come out as one unit.
-  * LCD module -> top panel: 4 x M2 x 4 from below through the module's corner holes,
+  * LCD module (docs/datasheets/GMT020-02-module-drawing.png) -> top panel: 4 x M2 x 4 from below through the module's corner holes,
     self-tapping into short bosses under the top panel
 
 Pi 4 placement: 85 mm side along the depth, USB/Ethernet at the back wall (open cut-out),
