@@ -20,10 +20,12 @@ Concept renders: [hero](render-poc-hero.png) · [back](render-poc-back.png) · [
 
 **2026-11-24 (second print):** widened to 72 mm and the fixing redone after the first print showed the hanging rear pillars were fragile. The plate now fixes at all four extremities (two front corner columns, two rear bosses fused to the side walls beside the Pi), the Pi is screwed to the plate on its own with all four holes, and the LCD module gets four screw bosses. The Pi is centred (5.6 mm each side), so its USB-C/HDMI ports now sit 5.6 mm in from the right wall; the cut-out was made 1.5 mm taller for the plugs.
 
+**2026-11-30:** the encoders now sit in **3 mm deep wells** (Ø16) so the knobs stand 3 mm lower. The well floor has the top's 2.4 mm thickness, so the encoder bushings stick out as before. Under the rear row the Pi's USB ports leave no room for straight pins: **bend the rear encoders' pins flat** (Kapton tape under them). Knobs must be ≤ ~15 mm across to fit the wells (`WELL_D`). The **LCD mount now follows the module drawing** (GMT020-02 on its 62.0 × 37.25 mm carrier PCB): window = active area 40.8 × 30.6 + 0.4 mm each side, a 1 mm pocket for the glass/backlight (51.2 × 35.7), and four M2 bosses on the PCB's holes (58.0 × 28.0 apart, Ø2.5). The glass is 2.2 mm above the PCB, so the bosses are 2.2 mm long. The header end points to the **right** wall: on the left its pins and plugs would land on the plugs of the Pi's GPIO header. The active area sits 2.56 mm towards the header end, so the window is 2.56 mm right of centre and the board moved 1.5 mm forward to keep clear of the encoder wells. If the picture is upside down, switch melon-display's `--rotation` between 90 and 270.
+
 ## Layout
 - **Top, front to back:** footswitch Ø12.2 (reinforcing ring underneath) · LED bezel Ø6.0 · 2.0" LCD window
-  42 × 32 with a 1 mm locating pocket underneath for the module (61.5 × 35.5) and 4 × M2 screw bosses · 4 × EC11 Ø7.2 in a
-  2 × 2 grid (28 mm across, 20 mm front to back; knobs 1–2 front row, 3–4 back row).
+  41.6 × 31.4 (2.56 mm right of centre) with a 1 mm pocket underneath for the glass (51.6 × 36.1) and 4 × M2 screw bosses · 4 × EC11 Ø7.2 in a
+  2 × 2 grid (28 mm across, 20 mm front to back; knobs 1–2 front row, 3–4 back row), each in a Ø16 × 3 mm well.
 - **Pi 4:** 85 mm side along the depth, USB/Ethernet at the back, USB-C/micro-HDMI on the right, GPIO header
   along the left wall, centred across the width. Board on 3 mm standoffs on the plate.
 - **Back wall:** open cut-out for the 4 USB ports + Ethernet (audio interface and boot drive plug in here).
@@ -36,7 +38,7 @@ Concept renders: [hero](render-poc-hero.png) · [back](render-poc-back.png) · [
 1. Melt **2 × M3 heat-set inserts** (M3 × 5.7, Ø4.0 hole) into the two front corner columns, from below.
 2. Pi onto the plate: **4 × M2.5 × 6** from above through the Pi's four holes into the standoffs (blind holes,
    self-tapping). The Pi and plate are now one unit.
-3. LCD into the top: glass into the pocket, then **4 × M2 × 4** through the module's corner holes into the bosses.
+3. LCD into the top: glass into the pocket, header end to the right, then **4 × M2 × 4** through the module's corner holes into the bosses. Use 90° (right-angle) Dupont plugs on its header, or solder the wires, so the plugs stay clear of the Pi's USB-C/HDMI sockets underneath.
 4. Mount the footswitch, LED and encoders in the top and wire everything to the GPIO header.
 5. Lower the shell over the Pi (the cut-outs are open at the bottom, so the ports slide in).
 6. From below: **2 × M3 × 8** into the front inserts (counterbored) and **2 × M2.5 × 12** pan head into the rear
@@ -48,11 +50,13 @@ Each part is several overlapping closed shells; PrusaSlicer, OrcaSlicer, Bambu S
 (Cura: *Union overlapping volumes* on, the default).
 
 ## Measure before printing
-- **LCD module:** board size (pocket 61.5 × 35.5) and where the visible area sits on it (window centred by default).
-  **Hole positions are a guess** (`LCD_HOLES`: 2.5 mm in from each board corner, i.e. 56.5 × 30.5 centre to centre)
-  and so is the glass + backlight height above the PCB (`LCD_STACK` = 2.7 mm). Measure both.
+- **LCD module:** sizes from the GMT020-02 module drawing (2026-11-30): PCB 62.0 × 37.25, holes 58.0 × 28.0 apart,
+  glass/backlight 51.2 × 35.7, 2.2 mm high, active area 40.8 × 30.6 starting 8.04 mm from the header end. The active
+  area is taken as centred across the short side. If the picture is upside down, run the test pattern
+  (`software/melon-display/README.md`) and switch `--rotation` between 90 and 270.
 - **LED bezel** hole (6.0) and **footswitch** thread (12.2).
-- **Rear encoders:** their pins end about 2 mm above the Pi's USB ports. Trim or bend them and add Kapton tape.
+- **Rear encoders:** in the wells their straight pins would touch the Pi's USB ports. Bend them flat (about 2.7 mm clearance then) and add Kapton tape.
+- **Knob diameter:** ≤ ~15 mm for the Ø16 wells (change `WELL_D` for bigger knobs; the front wells are next to the LCD).
 - **EC11 anti-rotation tab:** snap it off (no slot is printed).
 - **Inserts:** some kits want a 4.2 mm hole (`INSERT_HOLE`).
 

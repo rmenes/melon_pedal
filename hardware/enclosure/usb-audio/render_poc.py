@@ -47,11 +47,12 @@ Z0 = FEET                         # enclosure bottom
 ZT = Z0 + H                       # top surface
 KNOBS = [(-14.0, 22.0), (14.0, 22.0), (-14.0, 42.0), (14.0, 42.0)]   # 1, 2 front row; 3, 4 back row
 KNOB_R, KNOB_H = 6.2, 12.0
+WELL_R, WELL_DEPTH = 8.0, 3.0      # encoder wells: knobs sit 3 mm lower (make_poc_enclosure.py WELL_*)
 FOOT_XY = (0.0, -45.0)
 LED_XY = (0.0, -31.0)
-LCD_C = (0.0, -5.0)
-WIN_HALF = (21.0, 16.0)           # window 42 x 32
-GLASS_HALF = (20.4, 15.3)         # active area
+LCD_C = (2.56, -6.5)              # window / active-area centre (make_poc_enclosure.py LCD_C)
+WIN_HALF = (20.8, 15.7)           # window 41.6 x 31.4
+GLASS_HALF = (20.4, 15.3)         # active area 40.8 x 30.6
 Z_PI_TOP = Z0 + 3.0 + 3.0 + 1.4   # plate + standoff + board
 BACK_CUT = (-27.5, 27.5, Z0 + 25.0)            # x0, x1, top z (Pi centred in the 72 mm box)
 PI_RIGHT = 28.0                                # right edge of the Pi board
@@ -176,6 +177,8 @@ def body_sdf(p):
     # LCD window through the top (the module sits under it)
     win = sd_round_box(p, (LCD_C[0], LCD_C[1], ZT), (WIN_HALF[0], WIN_HALF[1], 3.0), 0.8)
     d = np.maximum(d, -win)
+    for kx, ky in KNOBS:                                    # encoder wells
+        d = np.maximum(d, -sd_cyl(p, (kx, ky, ZT - WELL_DEPTH), 2, WELL_R, WELL_DEPTH + 2.0, 0.6))
     # vent slots
     for y in LEFT_VENTS_Y:
         d = np.maximum(d, -sd_round_box(p, (-HW, y, Z0 + 21.5), (3.0, 1.3, 9.5), 0.15))
@@ -221,7 +224,7 @@ def scene(p, want_mat=False):
     metal = np.minimum(metal, sd_cyl(p, (FOOT_XY[0], FOOT_XY[1], ZT + 2.2), 2, 5.8, 9.5, 2.2))
     metal = np.minimum(metal, sd_cyl(p, (LED_XY[0], LED_XY[1], ZT), 2, 3.2, 2.0, 0.6))
     for kx, ky in KNOBS:
-        metal = np.minimum(metal, sd_hex(p, (kx, ky, ZT), 2, 5.0, 1.2))
+        metal = np.minimum(metal, sd_hex(p, (kx, ky, ZT - WELL_DEPTH), 2, 5.0, 1.2))
     metal = np.minimum(metal, np.maximum(ports_sdf(p), -port_holes_sdf(p) - 0.0))
     for jx in (IFACE_C[0] - 14.0, IFACE_C[0] + 8.0):
         metal = np.minimum(metal, sd_hex(p, (jx, IFACE_C[1] - IFACE_HALF[1] - 2.2, 11.0), 1, 7.0, 2.4))
@@ -230,14 +233,14 @@ def scene(p, want_mat=False):
     knob = None
     for kx, ky in KNOBS:
         ang = np.arctan2(p[:, 1] - ky, p[:, 0] - kx)
-        knurl = 0.2 * np.cos(24 * ang) * (p[:, 2] < ZT + 9.5)
-        kd = sd_cyl(p, (kx, ky, ZT + 1.2), 2, KNOB_R, KNOB_H, 1.4) + knurl
+        knurl = 0.2 * np.cos(24 * ang) * (p[:, 2] < ZT - WELL_DEPTH + 9.5)
+        kd = sd_cyl(p, (kx, ky, ZT - WELL_DEPTH + 1.2), 2, KNOB_R, KNOB_H, 1.4) + knurl
         knob = kd if knob is None else np.minimum(knob, kd)
     for kx, ky in IFACE_KNOBS:
         knob = np.minimum(knob, sd_cyl(p, (kx, ky, 2 * IFACE_HALF[2]), 2, 6.5, 9.0, 1.5))
     ds.append(knob)
     # LCD glass under the window
-    ds.append(sd_round_box(p, (LCD_C[0], LCD_C[1], ZT - 2.6), (WIN_HALF[0] + 1.0, WIN_HALF[1] + 1.0, 0.35), 0.4))
+    ds.append(sd_round_box(p, (LCD_C[0], LCD_C[1], ZT - 1.4), (WIN_HALF[0] + 1.0, WIN_HALF[1] + 1.0, 0.35), 0.4))
     # LEDs: pedal + interface signal LED
     led = np.sqrt((p[:, 0] - LED_XY[0]) ** 2 + (p[:, 1] - LED_XY[1]) ** 2 + (p[:, 2] - (ZT + 1.8)) ** 2) - 1.9
     led = np.minimum(led, np.sqrt((p[:, 0] - (IFACE_C[0] - 2)) ** 2 + (p[:, 1] - (IFACE_C[1] - 18)) ** 2
@@ -296,7 +299,7 @@ def make_top_texture():
     cream = CREAM + (255,)
     f_num = font("SemiBold", int(3.0 * TEX_PX))
     for i, (kx, ky) in enumerate(KNOBS):
-        r = 8.4 * TEX_PX
+        r = 9.0 * TEX_PX
         cx, cy = xy(kx, ky)
         for a in np.linspace(np.radians(-225), np.radians(45), 9):
             x0, y0 = cx + r * np.cos(a), cy + r * np.sin(a)
