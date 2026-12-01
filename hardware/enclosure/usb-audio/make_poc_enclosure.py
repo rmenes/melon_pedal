@@ -19,7 +19,7 @@ The plate sits inside the walls, flush with their bottom edge. Fixing:
     walls at the rear, beside the Pi. No free-standing pillars.
   * Pi -> plate (independent of the shell): 4 x M2.5 x 6 from above through the Pi's holes,
     self-tapping into the plate standoffs. So the Pi + plate come out as one unit.
-  * LCD module -> top panel: 4 x M2 x 4 from below through the module's corner holes,
+  * LCD module (docs/datasheets/GMT020-02-module-drawing.png) -> top panel: 4 x M2 x 4 from below through the module's corner holes,
     self-tapping into short bosses under the top panel
 
 Pi 4 placement: 85 mm side along the depth, USB/Ethernet at the back wall (open cut-out),
@@ -56,14 +56,30 @@ Z_TOP_UNDER = H - TOP            # underside of the top panel
 FOOT_XY, FOOT_HOLE = (0.0, -45.0), 12.2      # soft-touch footswitch, 12 mm thread
 FOOT_RING = (20.0, 3.0)                      # reinforcing ring under the top: outer diameter, depth
 LED_XY, LED_HOLE = (0.0, -31.0), 6.0         # 3 mm LED chrome bezel (check yours)
-LCD_C = (0.0, -5.0)                          # LCD window centre
-LCD_WINDOW = (42.0, 32.0)                    # visible area (2.0" ST7789, landscape)
-LCD_POCKET = (61.5, 35.5, 1.0)               # locating pocket under the top: module board w, h, depth (+3 mm, measured fit)
-LCD_STACK = 2.7                              # glass + backlight + tape above the module PCB (measure: PCB front face to glass top)
-LCD_HOLES = [(sx * 28.25, sy * 15.25) for sx in (-1, 1) for sy in (-1, 1)]   # module holes from LCD_C (GUESS: 2.5 mm in from the board corners - measure)
+# 2.0" ST7789 module GMT020-02 on its 7-pin carrier PCB (drawing from the user, 2026-11-30), used in landscape.
+# Along the board's long side, from the header end: PCB 62.0, holes at 2.0 and 60.0 (58.0 apart),
+# backlight/glass 5.6 .. 56.8 (51.2), active area 8.04 .. 48.84 (40.8). Across: PCB 37.25, holes 28.0 apart,
+# backlight 35.7, active area 30.6 (taken as centred). Holes 2.5 mm (M2). Glass top 2.2 mm above the PCB front.
+LCD_HEADER_SIDE = +1                         # header end towards the RIGHT wall: on the left its pins + dupont plugs would hit the plugs on the Pi GPIO header below
+LCD_PCB_C = (0.0, -6.5)                      # board centre (1.5 mm forward of the old position: room for the encoder wells)
+LCD_PCB = (62.0, 37.25)
+LCD_HOLE_DX = 31.0 - 2.0                     # hole centres from the board centre along x (58 / 2)
+LCD_HOLE_DY = 14.0                           # across (28 / 2)
+LCD_HOLE_D = 2.5
+_s = LCD_HEADER_SIDE
+LCD_C = (LCD_PCB_C[0] + _s * (31.0 - 28.44), LCD_PCB_C[1])   # active-area / window centre
+LCD_WINDOW = (40.8 + 0.8, 30.6 + 0.8)       # window = active area + 0.4 mm each side
+LCD_BL_C = (LCD_PCB_C[0] + _s * (31.0 - 31.2), LCD_PCB_C[1])  # glass/backlight centre
+LCD_POCKET = (51.2 + 0.4, 35.7 + 0.4, 1.0)   # pocket under the top for the glass/backlight: w, h, depth
+LCD_STACK = 2.2                              # glass top above the PCB front (drawing: 2.20 +/- 0.10)
+LCD_HOLES = [(sx * LCD_HOLE_DX, sy * LCD_HOLE_DY) for sx in (-1, 1) for sy in (-1, 1)]   # from LCD_PCB_C
 LCD_BOSS_D, LCD_PILOT = 4.0, 1.6                # M2 self-tapping
 LCD_SKIN = 0.6                                  # plastic left above the pilot hole (top surface stays closed)
 ENC_HOLE = 7.2                               # EC11 M7 bushing
+# encoder wells (2026-11-30): each encoder sits on the floor of a round well, so the knob is WELL_DEPTH lower.
+# The floor has the top's thickness, so the bushing thread sticks out as before. Rear-row pins: bend flat.
+WELL_D, WELL_DEPTH, WELL_WALL = 16.0, 3.0, 1.2  # well diameter (knob <= ~15 mm), depth, wall of the cup below
+WELL_LCD_GAP = 0.3                            # cup wall stops this far from the LCD pocket
 ENCODERS = [(-14.0, 22.0), (14.0, 22.0), (-14.0, 42.0), (14.0, 42.0)]   # 1, 2 front row; 3, 4 back row
 
 # --- Pi 4 ----------------------------------------------------------------
@@ -128,6 +144,16 @@ def rrect(cx, cy, w, h, r):
             a = math.radians(a0 + 90.0 * i / n)
             pts.append((ccx + r * math.cos(a), ccy + r * math.sin(a)))
     return np.array(pts)
+
+
+def cup_outline(cx, cy, r, y_min):
+    """Circle of radius r, cut flat at y = y_min if it reaches below (keeps clear of the LCD module)."""
+    if cy - r >= y_min:
+        return circle(cx, cy, 2 * r)
+    a0 = math.asin((y_min - cy) / r)
+    n = max(24, int(math.ceil((math.pi - 2 * a0) * r / SEG)))
+    t = np.linspace(a0, math.pi - a0, n)
+    return np.c_[cx + r * np.cos(t), cy + r * np.sin(t)]
 
 
 def rect(x0, y0, x1, y1):
@@ -300,11 +326,11 @@ def shell():
     outline = rrect(0, 0, W, L, R_CORNER)
 
     # top panel: through holes, plus the LCD module pocket on the underside
-    through = [circle(*FOOT_XY, FOOT_HOLE), circle(*LED_XY, LED_HOLE)] + [circle(x, y, ENC_HOLE) for x, y in ENCODERS]
+    through = [circle(*FOOT_XY, FOOT_HOLE), circle(*LED_XY, LED_HOLE)] + [circle(x, y, WELL_D) for x, y in ENCODERS]
     window = rrect(*LCD_C, *LCD_WINDOW, 1.0)
     pw, ph, pd = LCD_POCKET
-    pocket = rrect(*LCD_C, pw, ph, 0.8)
-    lcd_xy = [(LCD_C[0] + dx, LCD_C[1] + dy) for dx, dy in LCD_HOLES]
+    pocket = rrect(*LCD_BL_C, pw, ph, 0.6)
+    lcd_xy = [(LCD_PCB_C[0] + dx, LCD_PCB_C[1] + dy) for dx, dy in LCD_HOLES]
     pilots = [circle(x, y, LCD_PILOT) for x, y in lcd_xy]
     z_pilot_top = H - LCD_SKIN
     part.add(extrude([outline, pocket] + through, Z_TOP_UNDER, Z_TOP_UNDER + pd))
@@ -313,6 +339,15 @@ def shell():
     # LCD screw bosses: from the pocket roof down to the module PCB
     for x, y in lcd_xy:
         part.add(tube(x, y, LCD_BOSS_D, LCD_PILOT, Z_TOP_UNDER + pd - LCD_STACK, Z_TOP_UNDER + pd + EPS))
+
+    # encoder wells: floor (top-panel thickness) WELL_DEPTH below the top, cup wall down to it
+    z_floor_top = H - WELL_DEPTH
+    z_floor_bot = z_floor_top - TOP
+    y_lcd = LCD_PCB_C[1] + LCD_PCB[1] / 2 + WELL_LCD_GAP   # the PCB hangs below the top: keep the cups clear of it
+    for x, y in ENCODERS:
+        part.add(extrude([circle(x, y, WELL_D + EPS), circle(x, y, ENC_HOLE)], z_floor_bot, z_floor_top))
+        part.add(extrude([cup_outline(x, y, WELL_D / 2 + WELL_WALL, y_lcd), circle(x, y, WELL_D)],
+                         z_floor_bot, Z_TOP_UNDER + EPS))
 
     zt = Z_TOP_UNDER + EPS                       # walls reach into the top panel
     # back wall (normal +y, a = -x): USB + Ethernet cut-out open at the bottom
@@ -372,19 +407,24 @@ def plate():
 
 def report():
     """Clearances worth knowing before printing."""
-    enc_bottom = Z_TOP_UNDER - 12.0          # EC11 body + pins below the top panel (approx.)
+    enc_bottom = Z_TOP_UNDER - WELL_DEPTH - 12.0   # EC11 body + straight pins below the well floor (approx.)
     usb_top = Z_PI_TOP + 16.0
     lines = [
         f"inside: {W - 2 * WALL:.1f} x {L - 2 * WALL:.1f} x {Z_TOP_UNDER - PLATE:.1f} mm (w x d x h)",
         f"Pi 4: y {PI_Y0:.1f} .. {PI_Y0 + PI_L:.1f}, board top at z {Z_PI_TOP:.1f}",
-        f"rear encoders over the USB ports: about {enc_bottom - usb_top:.1f} mm (trim/bend the pins, Kapton tape)",
-        f"LCD pocket {LCD_POCKET[0]} mm in {W - 2 * WALL:.1f} mm inside width",
-        f"gap LCD pocket -> front encoder row: {ENCODERS[0][1] - 6.5 - (LCD_C[1] + LCD_POCKET[1] / 2):.1f} mm",
+        f"rear encoders over the USB ports: about {enc_bottom - usb_top:.1f} mm with straight pins "
+        f"(bend them flat: ~ +3.5 mm; Kapton tape)",
+        f"LCD PCB {LCD_PCB[0]} x {LCD_PCB[1]} in {W - 2 * WALL:.1f} mm inside width: "
+        f"{(W / 2 - WALL) - (abs(LCD_PCB_C[0]) + LCD_PCB[0] / 2):.1f} mm each side; window centre {LCD_C}",
+        f"LCD PCB back edge -> front well: {ENCODERS[0][1] - WELL_D / 2 - (LCD_PCB_C[1] + LCD_PCB[1] / 2):.1f} mm; "
+        f"wells {WELL_D} mm, {WELL_DEPTH} mm deep, front-back wall between wells "
+        f"{ENCODERS[2][1] - ENCODERS[0][1] - WELL_D:.1f} mm",
         f"Pi side gaps: {PI_X0 - (-HW + WALL):.1f} / {(HW - WALL) - (PI_X0 + PI_W):.1f} mm; rear boss face -> Pi edge: "
         f"{(HW - WALL - REAR_BOSS[0]) - (PI_X0 + PI_W):.1f} mm",
         f"plastic between rear pilot and boss face: {REAR_BOSS[0] - REAR_SCREW_FROM_WALL - M25_PILOT / 2:.1f} mm; "
         f"rear shank hole -> plate edge: {REAR_SCREW_FROM_WALL - PLATE_GAP - M25_CLEAR / 2:.1f} mm",
-        f"LCD bosses: {LCD_STACK} mm long, pilot {LCD_STACK + TOP - LCD_POCKET[2] - LCD_SKIN:.1f} mm deep (M2 x 4)",
+        f"LCD bosses: {LCD_STACK} mm long, pilot {LCD_STACK + TOP - LCD_POCKET[2] - LCD_SKIN:.1f} mm deep (M2 x 4); "
+        f"LED hole -> LCD PCB front edge: {(LCD_PCB_C[1] - LCD_PCB[1] / 2) - (LED_XY[1] + LED_HOLE / 2):.1f} mm",
     ]
     return lines
 

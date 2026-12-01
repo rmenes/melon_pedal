@@ -39,7 +39,7 @@ Planned from the simplest to the most complete ([details](docs/product-versions.
 
 | Folder | Contents |
 |---|---|
-| `docs/` | Architecture, decisions, DSP budget, product versions, backlog, images |
+| `docs/` | Architecture, decisions, DSP budget, product versions, backlog, datasheets, images |
 | `hardware/bom/` | Shopping list / bill of materials |
 | `hardware/enclosure/` | Enclosures and renders, one sub-folder per version (see each README) |
 | `hardware/kicad/` | Circuit boards: I/O board and control board (coming next) |
@@ -58,6 +58,7 @@ Planned from the simplest to the most complete ([details](docs/product-versions.
 - [Software architecture](docs/software-architecture.md): OS, JACK + mod-host, `melon-pedald`, LCD, app
 - [Multi-FX design](docs/multifx-design.md) and [DSP budget](docs/dsp-budget.md): how many effects fit, measured on the Pi
 - [USB audio interfaces](docs/usb-interfaces.md): requirements and the Zoom AMS-22 / AMS-24 comparison
+- [Datasheets](docs/datasheets/README.md): GMT020-02 2.0" LCD panel (PDF) and module drawing, with the numbers the enclosure uses
 - [System services](software/system/README.md): install, automatic audio interface, everyday commands
 - [Decision log](docs/decisions.md) and [optimization backlog](docs/optimization-backlog.md) (includes the ideas to adopt from Ardor: seamless preset changes, lower latency, scenes…)
 - [Shopping list](hardware/bom/shopping-list.csv)
