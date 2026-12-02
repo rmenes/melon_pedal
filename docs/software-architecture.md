@@ -135,7 +135,7 @@ Full screen design, tokens and control patterns: **[lcd-gui-design.md](lcd-gui-d
 ### 5.1 Screens (320 × 240)
 - **Play** (default): preset number and name, plugin name, **four parameter tiles laid out like the physical knobs** (1 and 2 on top, 3 and 4 below, matching hardware §8.2: K1/K2 sit near the back edge, which is the top of the screen), page dots. Header shows CPU load and buffer size, and a red **BYPASS** badge when bypassed.
 - **Value pop-up**: turning a knob shows its parameter large for ~1 s.
-- **Pages**: plugins with more than four parameters get pages of four. Example: Melon GraphicEQ with 31 bands → 8 pages; the graph highlights the 4 bands on the knobs.
+- **Pages**: plugins with more than four parameters get pages of four. Melon GraphicEQ publishes the bands of all three modes (JUCE can't add or remove parameters at run time), so `melon_pedald/views.py` shows only the bands of the chosen mode, then a settings page (Bands, Precise, Output): **7 bands → 3 pages** (4 bands · 3 bands + Level · settings), 10 → 4, 31 → 9. Changing the mode rebuilds the pages at once; hidden bands keep their values. The graph highlights the bands on the knobs. The app gets the same pages from the pedal (`layout` and `bands` in the state message).
 - **Preset browser**, **plugin browser**, **settings** (input mode, MIDI channel, Wi-Fi info, buffer size).
 
 ### 5.2 Controls

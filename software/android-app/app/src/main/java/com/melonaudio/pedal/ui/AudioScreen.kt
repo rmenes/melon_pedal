@@ -30,8 +30,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.melonaudio.pedal.PedalViewModel
-import com.melonaudio.pedal.data.AudioIo
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import com.melonaudio.pedal.data.IoOption
+import com.melonaudio.pedal.data.LibPath
+import com.melonaudio.pedal.data.PedalState
+import com.melonaudio.pedal.data.SplitState
 
 /**
  * Which inputs and outputs of the audio interface the pedal uses (for interfaces with many
@@ -39,18 +43,22 @@ import com.melonaudio.pedal.data.IoOption
  * and the pedal remembers it for that interface.
  */
 @Composable
-fun AudioScreen(a: AudioIo?, vm: PedalViewModel, onClose: () -> Unit) {
-    var tab by remember { mutableStateOf("in") }
+fun AudioScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
+    val a = s.audio
+    var tab by remember { mutableStateOf(if (s.audioSupported) "in" else "split") }
 
     BackHandler(onBack = onClose)
-    LaunchedEffect(Unit) { vm.audioRefresh() }
+    LaunchedEffect(Unit) {
+        vm.audioRefresh()
+        if (s.splitSupported) vm.splitRefresh()
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onClose) { Text("‹ Back", color = Melon.sage) }
             Text("Audio inputs & outputs", color = Melon.cream, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (a == null) {
+        if (a == null && tab != "split") {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = Melon.lime)
                 Spacer(Modifier.width(10.dp))
@@ -59,7 +67,7 @@ fun AudioScreen(a: AudioIo?, vm: PedalViewModel, onClose: () -> Unit) {
             return@Column
         }
 
-        Column(
+        if (a != null) Column(
             Modifier.fillMaxWidth().background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp),
         ) {
             Text(a.card, color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -74,7 +82,13 @@ fun AudioScreen(a: AudioIo?, vm: PedalViewModel, onClose: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("Input", tab == "in", Modifier.weight(1f)) { tab = "in" }
             Chip("Output", tab == "out", Modifier.weight(1f)) { tab = "out" }
+            if (s.splitSupported) Chip("Split", tab == "split", Modifier.weight(1f)) { tab = "split" }
         }
+        if (tab == "split") {
+            SplitTab(s, vm, Modifier.weight(1f))
+            return@Column
+        }
+        if (a == null) return@Column
         Text(
             if (tab == "in") "Mono: one input feeds both sides of the chain. Stereo: a pair of inputs."
             else "Stereo: a pair of outputs. Mono: the left side of the chain only.",
@@ -127,6 +141,116 @@ private fun OptionRow(o: IoOption, selected: Boolean, onClick: () -> Unit) {
         if (selected) {
             Spacer(Modifier.width(10.dp))
             Text("✓", color = Melon.lime, fontSize = 16.sp)
+        }
+    }
+}
+
+/**
+ * Split output: Left = the chain as it is (e.g. into a guitar amp), Right = the chain + Melon Cab
+ * (e.g. to the desk / headphones). Optional; a setting of the pedal, not of a preset.
+ */
+@Composable
+private fun SplitTab(s: PedalState, vm: PedalViewModel, modifier: Modifier) {
+    val sp = s.split
+    var browsing by remember { mutableStateOf<Int?>(null) }
+    if (sp == null) {
+        Row(modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            CircularProgressIndicator(color = Melon.lime)
+            Spacer(Modifier.width(10.dp))
+            Text("Reading the split output…", color = Melon.sage)
+        }
+        return
+    }
+    LazyColumn(modifier) {
+        item { SplitCard(sp, s.audio?.let { a -> a.outputs.firstOrNull { it.id == a.output } }) { vm.setSplitOn(it) } }
+        if (sp.controls.isNotEmpty()) {
+            item {
+                Text(
+                    "${sp.name.uppercase()} (RIGHT OUTPUT)" + (sp.cost?.let { " · DSP ${"%.1f".format(it)} %" } ?: ""),
+                    color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp,
+                    modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
+                )
+            }
+            items(sp.controls.indices.toList(), key = { "split$it" }) { i ->
+                val def = sp.controls[i]
+                ControlCard(
+                    def = def,
+                    value = sp.values.getOrElse(i) { def.default },
+                    knob = null,
+                    onChange = { v -> vm.setSplitValue(i, v) },
+                    onReset = { vm.setSplitValue(i, def.default) },
+                    file = sp.files.getOrNull(i),
+                    onBrowse = {
+                        browsing = i
+                        vm.openSplitFolder(i, LibPath.folder(sp.files.getOrNull(i)))
+                    },
+                )
+            }
+            item {
+                Text(
+                    "These settings are kept on the pedal, also while the split is off.",
+                    color = Melon.dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp),
+                )
+            }
+        }
+    }
+    browsing?.let { i ->
+        val def = sp.controls.getOrNull(i)
+        if (def?.lib == null) {
+            browsing = null
+        } else {
+            LibraryDialog(
+                title = def.label,
+                listing = s.splitListing?.takeIf { it.index == i },
+                current = sp.files.getOrNull(i),
+                onOpen = { folder -> vm.openSplitFolder(i, folder) },
+                onChoose = { path ->
+                    vm.chooseSplitFile(i, path)
+                    browsing = null
+                },
+                onDismiss = {
+                    vm.closeSplitLibrary()
+                    browsing = null
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitCard(sp: SplitState, output: IoOption?, onToggle: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Split output", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    when {
+                        sp.active -> "On"
+                        sp.on && !sp.available -> "On, waiting: ${sp.why}"
+                        sp.on -> "On (starting…)"
+                        else -> "Off: both outputs carry the chain"
+                    },
+                    color = if (sp.active) Melon.lime else if (sp.on) Melon.amber else Melon.sage, fontSize = 13.sp,
+                )
+            }
+            Switch(
+                checked = sp.on, onCheckedChange = onToggle,
+                colors = SwitchDefaults.colors(checkedThumbColor = Melon.ground, checkedTrackColor = Melon.lime),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        val pair = output?.takeIf { it.stereo }?.label?.removePrefix("Out ")?.split("+")
+        val left = pair?.getOrNull(0)?.let { "Out $it" } ?: "Left"
+        val right = pair?.getOrNull(1)?.let { "Out $it" } ?: "Right"
+        Text("$left (left, mono): the chain as it is", color = Melon.cream, fontSize = 14.sp)
+        Text("$right (right): the chain + ${sp.name}", color = Melon.cream, fontSize = 14.sp)
+        Text(
+            "E.g. left into a guitar amp, right to the desk or headphones. Not part of the presets; " +
+                "the cab stays on when the pedal is bypassed.",
+            color = Melon.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
+        )
+        if (!sp.available && sp.why.isNotEmpty()) {
+            Text(sp.why.replaceFirstChar { it.uppercase() }, color = Melon.amber, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

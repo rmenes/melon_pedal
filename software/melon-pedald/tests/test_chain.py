@@ -294,6 +294,90 @@ class RemoteTest(unittest.TestCase):
         s.close()
 
 
+class SplitTest(unittest.TestCase):
+    """Split output: Left = the chain, Right = the chain + Melon Cab (melon_pedald/split.py)."""
+
+    def setUp(self):
+        from melon_pedald.split import SplitStore
+        self.tmp = tempfile.mkdtemp()
+        self.path = os.path.join(self.tmp, "split.json")
+        self.engine = Recorder()
+        self.pedal = Pedal(self.engine, PLUGINS, ["system:capture_1"], ["system:playback_1", "system:playback_2"],
+                           Display(enabled=False), PresetStore(os.path.join(self.tmp, "p.json")), costs(COSTS),
+                           split=SplitStore(self.path))
+        self.pedal.load(IDX["Dirt"])
+        self.pedal.add_block(IDX["Chorus"])
+
+    def test_routing_on_off(self):
+        from melon_pedald.chain import SPLIT_INST
+        p, cab = self.pedal, f"effect_{SPLIT_INST}"
+        last = f"effect_{p.chain[-1].inst}"
+        p.set_split(on=True)
+        self.assertIsNotNone(p.split_block)
+        self.assertIn(f"add {BASE}cab {SPLIT_INST}", self.engine.log)
+        links = self.engine.links
+        self.assertIn((f"{last}:out_1", "system:playback_1"), links)          # L: the chain
+        self.assertNotIn((f"{last}:out_2", "system:playback_2"), links)       # R no longer the chain's right
+        self.assertIn((f"{last}:out_1", f"{cab}:in_1"), links)                # chain -> cab (both cab inputs)
+        self.assertIn((f"{last}:out_1", f"{cab}:in_2"), links)
+        self.assertIn((f"{cab}:out_1", "system:playback_2"), links)           # R: chain + cab
+        self.assertAlmostEqual(p.dsp()["predicted"], round(1.1 + 1.1 * (5.5 + 2.1 + 3.2), 1))
+        p.add_block(IDX["Delay 2290"])                                         # chain changes keep the split
+        self.assertIn((f"effect_{p.chain[-1].inst}:out_1", f"{cab}:in_1"), self.engine.links)
+        p.set_bypass(True)
+        self.assertNotIn(f"bypass {SPLIT_INST} 1", self.engine.log)            # the cab stays on
+        p.set_split(on=False)
+        self.assertIsNone(p.split_block)
+        self.assertIn(f"remove {SPLIT_INST}", self.engine.log)
+        self.assertFalse(any(cab in a or cab in b for a, b in self.engine.links))
+        self.assertIn((f"effect_{p.chain[-1].inst}:out_2", "system:playback_2"), self.engine.links)
+
+    def test_values_saved_and_mono_output(self):
+        from melon_pedald.split import SplitStore
+        p = self.pedal
+        p.set_split(control=1, value=40)                    # Melon Cab "Mix" while off: kept for later
+        p.set_split(on=True)
+        self.assertEqual(p.split_block.values[BASE + "cab:mix"], 40)
+        again = SplitStore(self.path)
+        self.assertTrue(again.on)
+        self.assertEqual(again.values[BASE + "cab:mix"], 40)
+        p.set_io(out="1")                                   # mono output: setting kept, cab unloaded
+        self.assertIsNone(p.split_block)
+        self.assertTrue(p.split.on)
+        self.assertFalse(p.split_status()[0])
+        p.set_io(out="1+2")                                 # back to a pair: cab again
+        self.assertIsNotNone(p.split_block)
+
+    def test_refused_over_budget(self):
+        p = self.pedal
+        p.costs.costs[BASE + "cab"] = 80.0
+        with self.assertRaises(ChainError):
+            p.set_split(on=True)
+        self.assertFalse(p.split.on)
+        self.assertIsNone(p.split_block)
+
+    def test_remote_messages(self):
+        hub = RemoteHub(port=0)
+        hub.pedal = self.pedal
+        m = hub.msg_split()
+        self.assertEqual((m["on"], m["active"], m["available"], m["name"]), (False, False, True, "Melon Cab"))
+        self.assertEqual([c["l"] for c in m["controls"]], ["Gain", "Mix"])
+        self.assertEqual(m["cost"], 3.2)
+        sent = []
+
+        class C:
+            def send(self, msg):
+                sent.append(msg)
+        hub._handle(C(), json.dumps({"op": "split_set", "on": True}).encode())
+        self.assertTrue(hub.msg_split()["active"])
+        hub._handle(C(), json.dumps({"op": "split_set", "i": 0, "v": 99}).encode())
+        self.assertEqual(self.pedal.split_block.values[BASE + "cab:gain"], 10.0)      # clamped
+        hub._handle(C(), json.dumps({"op": "hello"}).encode())
+        self.assertIn("split", sent[0]["features"])
+        self.assertTrue(any(x.get("ev") == "split" and x["active"] for x in sent))
+        self.assertFalse(any(x.get("ev") == "error" for x in sent), sent)
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -22,13 +22,17 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     audio_set    {"op":"audio_set","in":"1+2","out":"3+4"}   inputs / outputs of the interface (either may be
                                                              missing); ids from ev "audio". Instant, remembered
                                                              per interface
+    split_set    {"op":"split_set","on":true}                split output on/off (Left = chain, Right = chain +
+                 {"op":"split_set","i":1,"v":6000}           Melon Cab); i/v = a Melon Cab control (index into
+                 {"op":"split_set","i":3,"path":"A/B.wav"}   ev "split" controls); path = its IR (null = none)
+    split_lib    {"op":"split_lib","i":3,"folder":""}        IR library folder for the split cab -> ev "split_lib"
     wifi_status  {"op":"wifi_status"}                        -> ev "wifi" (status, saved)
     wifi_scan    {"op":"wifi_scan"}                          -> ev "wifi" (busy, then networks)
     wifi_connect {"op":"wifi_connect","ssid":"Studio","password":"...","hidden":false}
     wifi_forget  {"op":"wifi_forget","ssid":"Studio"}
 
   pedal -> app   {"ev": ...}
-    hello        {"ev":"hello","proto":1,"name":"Melon Pedal","version":"0.3"}
+    hello        {"ev":"hello","proto":1,"name":"Melon Pedal","version":"0.5","features":["chain","audio","split"]}
     plugins      {"ev":"plugins","list":[{"i","name","uri","n","cat","tag","cost"(,"cost_light")}],"current":i}
                  cost = DSP % one new block of it adds before the 1.1 chain factor (Melon NAM: with a model
                  at Full; cost_light = at Light)
@@ -38,6 +42,7 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  lib = "NAM" | "IR" for Melon NAM / Melon Cab file controls (model_index / ir_index)
     state        {"ev":"state","gen":3,"slot":0|null,"edited":bool,"bypass":bool,"page":0,"pages":8,
                   "mode":"play"|"browse"|"save","values":[...],
+                  "layout":[[i,i,i,-1],...],"bands":[i,...] (knob pages / GraphicEQ bands in use, control indices),
                   "files":[null | "Marshall/JCM800.nam", ...],    chosen file per control (lib controls)
                   "cur":2, "chain":[{"b","i","name","uri","cat","tag","on","cost"}],
                   "dsp":{"predicted","limit","load","peak","xruns"}}   values/files/plugin = selected block;
@@ -48,6 +53,10 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "outputs":[{"id":"1+2","label":"Out 1+2","stereo":true},...],"in":"1","out":"1+2"}
                  sent after hello, on get "audio", and whenever the inputs / outputs change
     bypass       {"ev":"bypass","on":true}
+    split        {"ev":"split","on":bool,"active":bool,"available":bool,"why":"...","name":"Melon Cab",
+                  "controls":[...as in ev plugin],"values":[...],"files":[...],"cost":3.2}
+                 on = the setting, active = the cab is loaded now (needs Melon Cab and a stereo output pair)
+    split_lib    like lib_list, for the split cab's IR control (no gen)
     lib_list     {"ev":"lib_list","gen":3,"i":8,"folder":"Marshall","dirs":[["Plexi",12],...],
                   "files":["JCM800.nam",...],"current":"Marshall/JCM800.nam"|null,"total":24}
     wifi         {"ev":"wifi","status":{...},"saved":[...],"networks":[...],"busy":"...","result":{"ok","msg"}}
@@ -72,7 +81,8 @@ from .wifi import Wifi
 WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 
 PROTO = 1
-VERSION = "0.4"
+VERSION = "0.5"
+FEATURES = ["chain", "audio", "split"]
 
 
 def _kind(c):
@@ -254,6 +264,39 @@ class RemoteHub:
         return {"ev": "audio", "card": audio_io.card(), "info": audio_io.card_info(),
                 "inputs": strip(ins), "outputs": strip(outs), "in": cur_in, "out": cur_out}
 
+    def msg_split(self):
+        p = self.pedal
+        cab = p.split_cab()
+        ok, why = p.split_status()
+        b = p.split_block
+        d = {"ev": "split", "on": p.split.on, "active": b is not None, "available": ok, "why": why}
+        if cab is not None:
+            vals = b.values if b else p.split.values
+            files = b.files if b else p.split.files
+            d.update(name=cab.name,
+                     controls=[control_info(c, self._lib_name(c)) for c in cab.controls],
+                     values=[float(vals.get(c.key, c.default)) for c in cab.controls],
+                     files=[files.get(c.key) for c in cab.controls],
+                     cost=round(p.costs.cost(b or p._split_trial()), 1))
+        return d
+
+    def _split_lib(self, msg):
+        p = self.pedal
+        cab = p.split_cab()
+        i = int(msg.get("i", -1))
+        if cab is None or not 0 <= i < len(cab.controls) or p.lib_of(cab.controls[i]) is None:
+            raise ValueError("not a Melon Cab file control")
+        c, lib = cab.controls[i], p.lib_of(cab.controls[i])
+        folder = str(msg.get("folder") or "").strip("/")
+        if not folder:
+            lib.refresh()
+        dirs, files = lib.list_folder(folder)
+        prefix = folder + "/" if folder else ""
+        counts = [[d, sum(1 for f in lib.files if f.startswith(f"{prefix}{d}/"))] for d in dirs]
+        cur = (p.split_block.files if p.split_block else p.split.files).get(c.key)
+        return {"ev": "split_lib", "i": i, "folder": folder, "dirs": counts, "files": files,
+                "current": cur, "total": len(lib.files)}
+
     def _lib_name(self, c):
         from .library import LIB_PARAMS
         return LIB_PARAMS.get(c.short_id) if self.pedal.lib_of(c) is not None else None
@@ -266,7 +309,20 @@ class RemoteHub:
                 "mode": "browse" if p.mode == "files" else p.mode,
                 "values": [p.values.get(c.key, c.default) for c in p.plugin.controls],
                 "files": [p.files.get(c.key) for c in p.plugin.controls],
+                **self._layout(),
                 "cur": p.cur, "chain": self._chain(), "dsp": p.dsp()}
+
+    def _layout(self):
+        """Knob pages and graph bands as control indices, so the app pages like the pedal
+        (GraphicEQ shows only the bands in use). -1 = empty knob."""
+        from . import views
+        p = self.pedal
+        index = {id(c): i for i, c in enumerate(p.plugin.controls)}
+        out = {"layout": [[index.get(id(c), -1) if c is not None else -1 for c in pg] for pg in p.layout()]}
+        eq = views.bands(p.plugin, p.values)
+        if eq is not None:
+            out["bands"] = [index[id(c)] for c in eq]
+        return out
 
     def _chain(self):
         p = self.pedal
@@ -319,14 +375,19 @@ class RemoteHub:
             with p.lock:
                 if op == "hello":
                     client.send({"ev": "hello", "proto": PROTO, "name": self.name, "version": VERSION,
-                                 "features": ["chain", "audio"]})
-                    for m in (self.msg_plugins(), self.msg_presets(), self.msg_plugin(), self.msg_state(),
-                              self.msg_audio()):
-                        client.send(m)
+                                 "features": FEATURES})
+                    # each part on its own: one that fails (e.g. jack_lsp hanging) must not hold back the rest
+                    for make in (self.msg_plugins, self.msg_presets, self.msg_plugin, self.msg_state,
+                                 self.msg_audio, self.msg_split):
+                        try:
+                            client.send(make())
+                        except Exception as e:
+                            print(f"! remote hello: {make.__name__}: {e!r}")
                 elif op == "get":
                     what = msg.get("what", "all")
                     makers = {"plugins": self.msg_plugins, "presets": self.msg_presets,
-                              "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio}
+                              "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio,
+                              "split": self.msg_split}
                     for k, make in makers.items():
                         if what in ("all", k):
                             client.send(make())
@@ -374,6 +435,19 @@ class RemoteHub:
                     client.send(self._lib_list(msg))
                 elif op == "set_file":
                     self._set_file(msg)
+                elif op == "split_set":
+                    if "path" in msg:
+                        p.set_split(control=msg.get("i"), file=True, path=msg.get("path") or None)
+                    elif "i" in msg:
+                        p.set_split(control=msg["i"], value=msg["v"])
+                    if "on" in msg:
+                        p.set_split(on=bool(msg["on"]))
+                    if p.mode == "play":
+                        p.show_page()             # LCD + the DSP number in the apps' state
+                    else:
+                        self._sync()
+                elif op == "split_lib":
+                    client.send(self._split_lib(msg))
                 elif op == "audio_set":
                     p.set_io(msg.get("in"), msg.get("out"))
                     if p.mode == "browse" and p.tab == "audio":
@@ -397,6 +471,7 @@ class RemoteHub:
         if abs(v - p.values.get(c.key, c.default)) < 1e-9:
             return
         was_edited = p.edited
+        before = p.layout()
         lib = p.lib_of(c)
         if lib is not None:           # Melon NAM / Melon Cab: the number is a position in the library
             p.set_file(c, lib.path_at(int(v)) if v >= 0 else None)
@@ -404,7 +479,17 @@ class RemoteHub:
         else:
             p.values[c.key] = v
             p.send(c, v)
+        if p.mode == "play" and p.relayout(before, c):
+            return                    # pages changed (GraphicEQ band mode): full state already sent
         page = p.page_controls()
+        if p.mode == "play" and c not in page:
+            # edited in the app on another page: the pedal follows, so the LCD shows the change
+            to = next((n for n, pg in enumerate(p.layout()) if c in pg), None)
+            if to is not None:
+                p.page = to
+                p.release_knobs()
+                p.show_page()             # LCD page (graph, tiles) + full state to the apps
+                page = p.page_controls()
         if p.mode == "play" and c in page:
             k = page.index(c)
             p.picked[k] = False       # the physical knob must pick the new value up again
@@ -501,6 +586,11 @@ class _HubDisplay:
     def audio(self, pedal):
         self._d.audio(pedal)
         self._hub.broadcast(self._hub.msg_audio())
+        self._hub.broadcast(self._hub.msg_split())     # the output decides whether the split can run
+
+    def split(self, pedal):
+        self._d.split(pedal)
+        self._hub.broadcast(self._hub.msg_split())
 
     def notice(self, text):
         self._d.notice(text)

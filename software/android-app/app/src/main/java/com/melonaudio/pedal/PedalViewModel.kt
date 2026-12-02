@@ -39,6 +39,9 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Parameter index -> time the user last moved it on the phone. */
     private val localEdits = HashMap<Int, Long>()
+    private var handshakeJob: Job? = null
+    private val splitPending = java.util.concurrent.ConcurrentHashMap<Int, Float>()
+    private var splitFlush: Job? = null
     /** Latest slider values not sent yet (sent ~30 times per second, newest value only). */
     private val pending = LinkedHashMap<Int, Pair<Int, Float>>()   // index -> (plugin gen, value)
 
@@ -52,7 +55,7 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
-            ble.status.collect { if (it == PedalBle.Status.Ready) ble.send(Protocol.hello()) }
+            ble.status.collect { if (it == PedalBle.Status.Ready) startHandshake() }
         }
         viewModelScope.launch {
             while (true) {
@@ -60,6 +63,29 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
                 flush()
             }
         }
+    }
+
+    /**
+     * Say hello, and say it again until the pedal answers: if the first hello or its answer is lost
+     * (Bluetooth busy right after connecting), the app would otherwise sync from the pedal's broadcasts
+     * alone and never learn its features (Chain tab, DSP meter, Audio, split output).
+     */
+    private fun startHandshake() {
+        handshakeJob?.cancel()
+        handshakeJob = viewModelScope.launch {
+            ble.send(Protocol.hello())
+            repeat(5) {
+                delay(2500)
+                if (_state.value.helloSeen) return@launch
+                ble.send(Protocol.hello())
+            }
+        }
+    }
+
+    /** "Reading the pedal…" for too long: ask again for everything. */
+    fun resync() {
+        ble.send(Protocol.hello())
+        ble.send(Protocol.getAll())
     }
 
     private fun isLocal(i: Int): Boolean {
@@ -106,6 +132,7 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun disconnect() {
+        handshakeJob?.cancel()
         ble.close()
         _state.value = PedalState()
     }
@@ -187,6 +214,48 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
         }
         ble.send(Protocol.audioSet(input, output))
     }
+
+    // ---------------------------------------------------------- split output
+    fun splitRefresh() = ble.send(Protocol.getSplit())
+
+    fun setSplitOn(on: Boolean) {
+        _state.update { st -> st.copy(split = st.split?.copy(on = on)) }   // the pedal's ev "split" confirms it
+        ble.send(Protocol.splitOn(on))
+    }
+
+    fun setSplitValue(i: Int, v: Float) {
+        _state.update { st ->
+            st.copy(split = st.split?.let { sp ->
+                sp.copy(values = sp.values.toMutableList().also { if (i in it.indices) it[i] = v })
+            })
+        }
+        splitPending[i] = v
+        if (splitFlush?.isActive != true) {
+            splitFlush = viewModelScope.launch {        // a slider sends ~15 values per second, newest only
+                while (splitPending.isNotEmpty()) {
+                    val batch = HashMap(splitPending).also { splitPending.clear() }
+                    for ((k, value) in batch) ble.send(Protocol.splitValue(k, value))
+                    delay(66)
+                }
+            }
+        }
+    }
+
+    fun openSplitFolder(i: Int, folder: String) {
+        _state.update { it.copy(splitListing = null) }
+        ble.send(Protocol.splitLib(i, folder))
+    }
+
+    fun chooseSplitFile(i: Int, path: String?) {
+        _state.update { st ->
+            st.copy(splitListing = null, split = st.split?.let { sp ->
+                sp.copy(files = sp.files.toMutableList().also { if (i in it.indices) it[i] = path })
+            })
+        }
+        ble.send(Protocol.splitFile(i, path))
+    }
+
+    fun closeSplitLibrary() = _state.update { it.copy(splitListing = null) }
 
     // ------------------------------------------------------------------ Wi-Fi
     fun wifiRefresh() = ble.send(Protocol.wifiStatus())

@@ -259,7 +259,9 @@ class PedalBle(private val context: Context, private val scope: CoroutineScope) 
 
     @Suppress("DEPRECATION")
     private suspend fun writeChunk(bytes: ByteArray): Boolean {
-        repeat(5) {
+        // Right after connecting the stack can stay busy for a while (subscribing, the connection
+        // priority update): keep trying for ~2 s, so the first line (the hello) isn't dropped.
+        repeat(40) {
             val g = gatt ?: return false
             val c = rx ?: return false
             val done = CompletableDeferred<Boolean>()
@@ -273,7 +275,7 @@ class PedalBle(private val context: Context, private val scope: CoroutineScope) 
                 g.writeCharacteristic(c)
             }
             if (started) return withTimeoutOrNull(3000) { done.await() } ?: false
-            delay(30)   // stack busy (e.g. still subscribing): try again
+            delay(50)   // stack busy (e.g. still subscribing): try again
         }
         return false
     }

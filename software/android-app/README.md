@@ -19,6 +19,12 @@ Edits the pedal over Bluetooth LE through `software/melon-ble`. Kotlin + Jetpack
 - **Plugins:** tap to put another plugin into the selected block.
 - Big **BYPASS / EFFECT ON** button, preset band with **EDITED** chip, same colours as the LCD.
 
+- **Audio** (top bar): input / output of the interface, and **Split**: on/off for the split output (Left = chain,
+  Right = chain + Melon Cab), the cab's IR (from the pedal's IR library) and its controls. Not part of presets.
+- **Wi-Fi** (top bar) is also reachable while the app is still "Reading the pedal…".
+- Connecting: the app repeats its hello until the pedal answers, and also turns on Chain / DSP / Audio when the
+  pedal's state shows them, so a hello lost right after connecting can't hide those features any more.
+
 Knob turns, MIDI and footswitch changes on the pedal show up in the app live; app changes show up on the LCD.
 
 ## Build

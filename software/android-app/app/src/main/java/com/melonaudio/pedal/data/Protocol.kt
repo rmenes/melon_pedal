@@ -177,6 +177,23 @@ data class AudioIo(
     val output: String,               // id of the output in use
 )
 
+/**
+ * Split output (ev "split"): Left = the chain, Right = the chain + Melon Cab. A setting of the pedal's
+ * outputs, not of a preset. [on] = the setting; [active] = the cab is running now (it needs Melon Cab
+ * installed and a stereo output pair; [why] says what is missing).
+ */
+data class SplitState(
+    val on: Boolean,
+    val active: Boolean,
+    val available: Boolean,
+    val why: String,
+    val name: String,
+    val controls: List<ControlDef>,
+    val values: List<Float>,
+    val files: List<String?>,
+    val cost: Float?,
+)
+
 data class PedalState(
     val pedalName: String = "Melon Pedal",
     val plugins: List<PluginInfo> = emptyList(),
@@ -189,6 +206,8 @@ data class PedalState(
     val bypass: Boolean = false,
     val page: Int = 0,
     val pages: Int = 1,
+    val layout: List<List<Int>>? = null,      // knob pages as control indices (-1 = empty knob); null = old pedal
+    val bandIdx: List<Int>? = null,           // GraphicEQ bands in use (pedal decides); null = guess from controls
     val mode: String = "play",
     val files: List<String?> = emptyList(),   // chosen file per control (library controls only)
     val listing: LibListing? = null,          // last folder listing asked for
@@ -201,6 +220,10 @@ data class PedalState(
     val wifi: WifiState = WifiState(),
     val audioSupported: Boolean = false,      // pedal can choose inputs / outputs (hello "features")
     val audio: AudioIo? = null,
+    val helloSeen: Boolean = false,           // the pedal answered our hello (features known)
+    val splitSupported: Boolean = false,      // pedal has the split output (hello "features" or ev "split")
+    val split: SplitState? = null,
+    val splitListing: LibListing? = null,     // IR folder for the split cab (gen unused)
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -234,6 +257,15 @@ object Protocol {
     fun selectBlock(b: Int) = op("select_block").put("b", b).toString()
 
     fun getAudio() = op("get").put("what", "audio").toString()
+    fun getAll() = op("get").put("what", "all").toString()
+
+    // split output: Left = chain, Right = chain + Melon Cab
+    fun getSplit() = op("get").put("what", "split").toString()
+    fun splitOn(on: Boolean) = op("split_set").put("on", on).toString()
+    fun splitValue(index: Int, value: Float) = op("split_set").put("i", index).put("v", value.toDouble()).toString()
+    fun splitFile(index: Int, path: String?) =
+        op("split_set").put("i", index).put("path", path ?: JSONObject.NULL).toString()
+    fun splitLib(index: Int, folder: String) = op("split_lib").put("i", index).put("folder", folder).toString()
     /** Use input [input] and/or output [output] (ids from AudioIo); null = leave as it is. */
     fun audioSet(input: String?, output: String?) = op("audio_set").apply {
         input?.let { put("in", it) }
@@ -334,6 +366,8 @@ object Protocol {
     private fun floats(arr: JSONArray?): List<Float> =
         if (arr == null) emptyList() else (0 until arr.length()).map { arr.optDouble(it, 0.0).toFloat() }
 
+    private fun ints(arr: JSONArray): List<Int> = (0 until arr.length()).map { arr.optInt(it, -1) }
+
     /**
      * Applies one event line to the state.
      * [keepLocal] says which parameter indexes the user is moving right now: incoming
@@ -345,8 +379,11 @@ object Protocol {
             "hello" -> {
                 val f = o.optJSONArray("features")
                 val has = { name: String -> f != null && (0 until f.length()).any { f.optString(it) == name } }
-                s.copy(pedalName = o.optString("name", s.pedalName), chainSupported = has("chain"),
-                       audioSupported = has("audio"))
+                // features only ever switch on: an older pedal simply doesn't list them
+                s.copy(pedalName = o.optString("name", s.pedalName), helloSeen = true,
+                       chainSupported = s.chainSupported || has("chain"),
+                       audioSupported = s.audioSupported || has("audio"),
+                       splitSupported = s.splitSupported || has("split"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -377,6 +414,8 @@ object Protocol {
                     values = controls.map { it.default },
                     files = controls.map { null },
                     listing = null,
+                    layout = null,
+                    bandIdx = null,
                 )
             }
             "state" -> {
@@ -390,12 +429,16 @@ object Protocol {
                     bypass = o.optBoolean("bypass"),
                     page = o.optInt("page"),
                     pages = o.optInt("pages", 1),
+                    layout = o.optJSONArray("layout")?.let { a -> (0 until a.length()).map { ints(a.getJSONArray(it)) } },
+                    bandIdx = o.optJSONArray("bands")?.let { ints(it) },
                     mode = o.optString("mode", "play"),
                     files = if (o.has("files")) strings(o.optJSONArray("files")) else s.files,
                     chain = if (o.has("chain")) parseChain(o.optJSONArray("chain")) else s.chain,
                     cur = o.optInt("cur", s.cur),
                     dsp = if (o.has("dsp")) parseDsp(o.optJSONObject("dsp")) else s.dsp,
                     synced = true,
+                    // a pedal that sends a chain speaks the chain API, even if its hello got lost on the way
+                    chainSupported = s.chainSupported || o.has("chain"),
                 )
             }
             "param" -> {
@@ -423,7 +466,7 @@ object Protocol {
                     val x = arr.getJSONObject(it)
                     IoOption(x.optString("id"), x.optString("label"), x.optBoolean("stereo"))
                 }
-                s.copy(audio = AudioIo(
+                s.copy(audioSupported = true, audio = AudioIo(
                     card = o.optString("card"),
                     info = o.optString("info"),
                     inputs = opts(o.optJSONArray("inputs")),
@@ -431,6 +474,37 @@ object Protocol {
                     input = o.optString("in"),
                     output = o.optString("out"),
                 ))
+            }
+            "split" -> {
+                val arr = o.optJSONArray("controls") ?: JSONArray()
+                s.copy(
+                    splitSupported = true,
+                    split = SplitState(
+                        on = o.optBoolean("on"),
+                        active = o.optBoolean("active"),
+                        available = o.optBoolean("available"),
+                        why = o.optString("why", ""),
+                        name = o.optString("name", "Melon Cab"),
+                        controls = (0 until arr.length()).map { parseControl(arr.getJSONObject(it)) },
+                        values = floats(o.optJSONArray("values")),
+                        files = strings(o.optJSONArray("files")),
+                        cost = optFloat(o, "cost"),
+                    ),
+                )
+            }
+            "split_lib" -> {
+                val d = o.optJSONArray("dirs") ?: JSONArray()
+                s.copy(
+                    splitListing = LibListing(
+                        gen = 0,
+                        index = o.optInt("i"),
+                        folder = o.optString("folder", ""),
+                        dirs = (0 until d.length()).map { d.getJSONArray(it).let { a -> a.getString(0) to a.optInt(1) } },
+                        files = strings(o.optJSONArray("files")).filterNotNull(),
+                        current = if (o.isNull("current")) null else o.optString("current"),
+                        total = o.optInt("total"),
+                    ),
+                )
             }
             "bypass" -> s.copy(bypass = o.optBoolean("on"))
             "wifi" -> s.copy(wifi = applyWifi(s.wifi, o))

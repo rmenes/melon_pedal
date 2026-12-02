@@ -7,6 +7,8 @@ import json
 import socket
 from collections import Counter
 
+from . import views
+
 
 class Display:
     def __init__(self, enabled=True, host="127.0.0.1", port=5600):
@@ -33,7 +35,8 @@ class Display:
         self.tuner_mute = None
         if getattr(pedal, "tuner_visible", False):
             return self._tuner_page(pedal)
-        self.bands = _bands(plugin.controls)
+        eq = views.bands(plugin, getattr(pedal, "values", {}))
+        self.bands = eq if eq is not None else _bands(plugin.controls)
         controls = pedal.page_controls()
         preset = pedal.presets.get(pedal.slot) if pedal.slot is not None else None
         chain = getattr(pedal, "chain", [])
@@ -185,6 +188,10 @@ class Display:
 
     def audio(self, pedal):
         """Inputs / outputs changed (the list screen is redrawn by browser(); apps get ev "audio")."""
+
+    def split(self, pedal):
+        """Split output changed (Left = chain, Right = chain + Melon Cab). Apps get ev "split"; the LCD
+        header's DSP number follows with the next page update."""
 
     def notice(self, text):
         """A short message (e.g. a refused chain change). melon-display may not show it yet."""

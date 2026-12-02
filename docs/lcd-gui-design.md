@@ -22,7 +22,7 @@ Display: 2.0" ST7789, used **landscape 320×240** (≈ 7.9 px/mm). **From hardwa
 | 1 | **Play** | Header (bank, page dots, MIDI activity, Wi-Fi, CPU), preset band (number box, name 26 px, plugin · page), amber **EDITED** chip when values differ from the saved preset, 2×2 tiles. Tile = 270° arc with knob number inside + label + value + unit. Enum params show option dots instead of an arc |
 | 2 | **Play — bypassed** | Red bar `BYPASS`, sub-line "Dry signal · relays in true bypass" |
 | 3 | **Value pop-up** | ~1 s after a knob moves: label, value at 68 px, range bar with default tick. **Fine** (K3 held): amber `FINE ×10` chip, zoomed ruler with 0.1 steps |
-| 4 | **GraphicEQ page** | 31-band graph (±12 dB, 3 px/dB), the 4 bands on the knobs highlighted, compact tiles with centre-zero bars. 8 pages |
+| 4 | **GraphicEQ page** | Graph of the bands in use (7 / 10 / 31; ±15 dB for GE-7, ±12 dB otherwise), the bands on the knobs highlighted, compact tiles with centre-zero bars. Only the active mode's bands get pages, then one settings page: 7 bands = 3 pages, 31 bands = 9 |
 | 5 | **Menu** | 3×2 grid: Presets, Plugins, Tuner, MIDI, Settings, System |
 | 6 | **Presets** | 6 rows, ▶ marks the loaded preset, empty slots shown, bank in header (K2) |
 | 7 | **Plugins** | Name + category + channel layout + control count, LOADED badge, hint to upload more at melon.local |

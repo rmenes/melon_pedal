@@ -13,7 +13,7 @@ import socket
 import threading
 import time
 
-MAX_INSTANCES = 10
+MAX_INSTANCES = 11              # 10 chain blocks + the split-output cab (chain.SPLIT_INST)
 
 
 class ModHostError(RuntimeError):
@@ -96,8 +96,12 @@ class ModHost:
         for inst in list(self.instances):
             self.remove(inst)
 
-    def route(self, insts, capture, playback):
-        """Connect capture -> instance 1 -> instance 2 -> ... -> playback (no instances: dry)."""
+    def route(self, insts, capture, playback, split=None):
+        """Connect capture -> instance 1 -> instance 2 -> ... -> playback (no instances: dry).
+
+        split: instance of a cab for the split output, or None. With it (and two or more outputs) the
+        chain's left output goes to playback[0] only, and also through the split instance to playback[1]:
+        Left = the chain as it is, Right = the chain + cab."""
         want, prev = [], list(capture)
         for inst in insts:
             plugin = self.instances.get(inst)
@@ -108,7 +112,14 @@ class ModHost:
             outs = [f"{fx}:{p}" for p in plugin.audio_out]
             want += link_ports(prev, ins)
             prev = outs or prev
-        want += link_ports(prev, list(playback))
+        cab = self.instances.get(split) if split is not None else None
+        if cab is not None and len(playback) >= 2 and cab.audio_in and cab.audio_out:
+            fx = f"effect_{split}"
+            want.append((prev[0], playback[0]))                                     # L: the chain
+            want += link_ports(prev[:1], [f"{fx}:{p}" for p in cab.audio_in])      # chain (left) -> cab
+            want.append((f"{fx}:{cab.audio_out[0]}", playback[1]))                  # R: chain + cab
+        else:
+            want += link_ports(prev, list(playback))
         want = set(want)
         for a, b in sorted(self.links - want):
             self.cmd(f"disconnect {a} {b}")
