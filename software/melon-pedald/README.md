@@ -1,4 +1,4 @@
-# melon-pedald 0.4 (test version)
+# melon-pedald 0.5 (test version)
 
 Controls a **multi-FX chain** of LV2 plugins in mod-host (up to 10 blocks in series, see
 `docs/multifx-design.md`) with a Livtra NexFoot (USB MIDI), the LCD and the phone app.
@@ -79,6 +79,18 @@ Options: `--capture system:capture_2` (other input), `--midi-port "Nexfoot MIDI:
   Version 1 presets load as a chain of one block. Loading a preset with the same plugins in the same order
   only sends the values (no gap); otherwise the chain is rebuilt.
 - Test without a Pi: `python3 -m unittest tests/test_chain.py -v` (fake plugins and a fake mod-host).
+
+## Split output (optional)
+
+Left = the chain as it is, Right = the chain + **Melon Cab** — e.g. left into a guitar amp, right to the desk or
+headphones. Off by default; switched on and set up in the app (Audio › Split). See `melon_pedald/split.py`.
+
+- The cab is its own mod-host instance (`effect_10`, `chain.SPLIT_INST`), outside the chain: presets don't
+  change it. The chain's left output feeds Out L and the cab; the cab feeds Out R.
+- Needs Melon Cab installed and a **stereo output pair**. With a mono output the setting is kept but the cab is
+  unloaded (and comes back with a pair). It stays on while the pedal is bypassed.
+- Its DSP cost counts in the predicted load and the 85 % limit (switching it on is refused when it doesn't fit).
+- Settings (on, the cab's values, the IR file) live in `~/.config/melon-pedald/split.json`.
 
 ## LCD
 

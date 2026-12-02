@@ -38,12 +38,13 @@ import sys
 import threading
 import time
 
-from . import audio_io, catalog, library, tuner
-from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, Block, CostTable, insert_position,
-                    open_meter)
+from . import audio_io, catalog, library, tuner, views
+from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, Block, CostTable, _slug,
+                    insert_position, open_meter)
 from .display import Display
 from .engine import FakeEngine, Feedback, ModHost, ModHostError
 from .presets import CHARSET, DEFAULT_PATH, NAME_LEN, SLOTS, PresetStore, chain_entries, chain_of, label
+from .split import CAB_SLUG, SPLIT_PATH, SplitStore
 from .state import STATE_PATH, StateKeeper
 from .remote import RemoteHub
 
@@ -67,7 +68,8 @@ class ChainError(RuntimeError):
 
 
 class Pedal:
-    def __init__(self, engine, plugins, capture, playback, display=None, presets=None, costs=None, meter=None):
+    def __init__(self, engine, plugins, capture, playback, display=None, presets=None, costs=None, meter=None,
+                 split=None):
         self.engine = engine
         self.plugins = plugins
         self.capture = capture
@@ -100,6 +102,8 @@ class Pedal:
         self.libs = library.libraries()  # NAM / IR files for Melon NAM / Melon Cab
         self.fb = None                   # file browser state (mode "files")
         self.fb_closed = (None, 0.0)     # (knob, time): ignore that knob briefly after choosing
+        self.split = split or SplitStore(path=None)   # split output settings (split.py)
+        self.split_block = None          # the loaded split cab (a Block outside the chain) or None
 
     # --- the selected block ---
     @property
@@ -140,6 +144,9 @@ class Pedal:
         and its settings follow on page 2 onwards. "Display" (needle/strobe) is only for
         the plugin's own window, so it is left out.
         """
+        custom = views.pages(self.plugin, self.values)      # e.g. GraphicEQ: only the bands in use
+        if custom is not None:
+            return [(p + [None] * 4)[:4] for p in custom] or [[None] * 4]
         controls = list(self.plugin.controls)
         pages = []
         if self.plugin.is_tuner:
@@ -153,6 +160,17 @@ class Pedal:
     @property
     def pages(self):
         return len(self.layout())
+
+    def relayout(self, before, control):
+        """After `control` changed: if that changed the pages (GraphicEQ band mode), stay on the
+        page that holds `control`, release the knobs and redraw everything. True if it did."""
+        after = self.layout()
+        if after == before:
+            return False
+        self.page = next((i for i, pg in enumerate(after) if control in pg), min(self.page, len(after) - 1))
+        self.release_knobs()
+        self.show_page()
+        return True
 
     def page_controls(self):
         pages = self.layout()
@@ -253,7 +271,104 @@ class Pedal:
         return next(i for i in range(MAX_BLOCKS) if i not in used)
 
     def route(self):
-        self.engine.route([b.inst for b in self.chain], self.capture, self.playback)
+        self.engine.route([b.inst for b in self.chain], self.capture, self.playback,
+                          split=self.split_block.inst if self.split_block else None)
+
+    # --- split output: Left = chain, Right = chain + Melon Cab (split.py) ---
+    def split_cab(self):
+        """The Melon Cab plugin, or None when it is not installed."""
+        return next((pl for pl in self.plugins if _slug(pl.uri) == CAB_SLUG), None)
+
+    def split_status(self):
+        """(available, reason when not): needs Melon Cab and a stereo output pair."""
+        if self.split_cab() is None:
+            return False, "Melon Cab is not installed on the pedal"
+        if len(self.playback) < 2:
+            return False, "needs a stereo output pair (Audio > Output)"
+        return True, ""
+
+    def _extra_blocks(self):
+        """Loaded instances outside the chain that still cost DSP (the split cab)."""
+        return [self.split_block] if self.split_block else []
+
+    def _split_trial(self):
+        cab = self.split_cab()
+        vals = {c.key: float(self.split.values.get(c.key, c.default)) for c in cab.controls}
+        return Block(cab, inst=SPLIT_INST, values=vals)
+
+    def apply_split(self):
+        """Load or unload the split cab so it matches the setting (and the output in use). Raises ChainError."""
+        ok, why = self.split_status()
+        want = self.split.on and ok
+        if want and self.split_block is None:
+            trial = self._split_trial()
+            self._check_budget(self.chain, self.costs.cost(trial), extra=[trial])
+            cab = trial.plugin
+            try:
+                self.engine.add(SPLIT_INST, cab)
+            except ModHostError as e:
+                raise ChainError(str(e))
+            b = Block(cab, inst=SPLIT_INST)
+            b.values = {c.key: c.default for c in cab.controls}
+            b.files = {}
+            for c in cab.controls:
+                if self.lib_of(c) is None and c.key in self.split.values:
+                    b.values[c.key] = float(self.split.values[c.key])
+                    self.send(c, b.values[c.key], b)
+            self.split_block = b
+            self._apply_files(self.split.values, self.split.files, b)
+            self.route()
+            ir = library.title(next(iter(b.files.values()), None)) if b.files else "None"
+            print(f"  split output ON: L = chain, R = chain + {cab.name} (IR {ir})")
+        elif not want and self.split_block is not None:
+            self.engine.remove(SPLIT_INST)
+            self.split_block = None
+            self.route()
+            print("  split output off" + (f" ({why})" if self.split.on and why else ""))
+        self.display.split(self)
+
+    def set_split(self, on=None, control=None, value=None, file=False, path=None):
+        """Change the split output: on/off, one Melon Cab control (index), or its IR file (file=True)."""
+        cab = self.split_cab()
+        if control is not None or file:
+            if cab is None:
+                raise ChainError("Melon Cab is not installed on the pedal")
+            i = int(control)
+            if not 0 <= i < len(cab.controls):
+                raise ChainError("no such Melon Cab control")
+            c = cab.controls[i]
+            if file:
+                if self.lib_of(c) is None:
+                    raise ChainError("not a file control")
+                lib = self.lib_of(c)
+                if path and lib.index_of(path) < 0:
+                    lib.refresh()
+                if self.split_block:
+                    self.set_file(c, path or None, self.split_block)
+                    self.split.files[c.key] = self.split_block.files.get(c.key)
+                else:
+                    self.split.files[c.key] = path if (path and lib.index_of(path) >= 0) else None
+            else:
+                lo, hi = min(c.minimum, c.maximum), max(c.minimum, c.maximum)
+                v = min(max(float(value), lo), hi)
+                if c.integer or c.toggled or c.choices:
+                    v = float(round(v))
+                self.split.values[c.key] = v
+                if self.split_block:
+                    self.split_block.values[c.key] = v
+                    self.send(c, v, self.split_block)
+        if on is not None and bool(on) != self.split.on:
+            self.split.on = bool(on)
+            try:
+                self.apply_split()
+            except ChainError:
+                self.split.on = False
+                raise
+            finally:
+                self.split.save()
+        else:
+            self.split.save()
+            self.display.split(self)
 
     def apply_bypass(self, b):
         """A block is bypassed in mod-host when it is off or the whole pedal is bypassed."""
@@ -284,18 +399,19 @@ class Pedal:
 
     def dsp(self):
         """DSP numbers for the LCD and the apps (% of the JACK period)."""
-        d = {"predicted": round(self.costs.predicted(self.chain), 1), "limit": LIMIT}
+        d = {"predicted": round(self.costs.predicted(self.chain + self._extra_blocks()), 1), "limit": LIMIT}
         if self.meter:
             d.update(load=round(self.meter.load(), 1), peak=round(self.meter.peak(2.0), 1),
                      xruns=self.meter.xruns)
         return d
 
-    def _check_budget(self, new_chain, delta):
+    def _check_budget(self, new_chain, delta, extra=None):
         """Refuse a change whose predicted DSP load is over the limit.
 
         new_chain: the chain after the change; delta: its cost minus the current chain's cost.
+        extra: instances outside the chain after the change (default: the split cab, if loaded).
         Uses the cost table, and the live JACK load when the meter runs (whichever is higher)."""
-        pred = self.costs.predicted(new_chain)
+        pred = self.costs.predicted(new_chain + (self._extra_blocks() if extra is None else extra))
         if self.meter:
             pred = max(pred, self.meter.peak(2.0) + CHAIN_FACTOR * delta)
         if pred <= LIMIT:
@@ -561,10 +677,13 @@ class Pedal:
         if abs(value - self.values[c.key]) < 1e-9:
             return
         was_edited = self.edited
+        before = self.layout()
         self.values[c.key] = value
         code = self.send(c, value)
         err = "" if code >= 0 else f"   ! mod-host error {code}"
         print(f"  {NAMES[k]}  {c.label:<22} {c.format(value)}{err}")
+        if self.relayout(before, c):
+            return
         self.display.value(k, c, value)
         if self.edited != was_edited:
             self.display.page(self, popup=False)   # EDITED chip on/off
@@ -657,6 +776,11 @@ class Pedal:
             if not o:
                 raise ChainError(f"no output {out} on this interface")
             self.playback = list(o["ports"])
+        if self.split.on:
+            try:
+                self.apply_split()          # a mono output can't carry the split (and back again)
+            except ChainError as e:
+                self.notice(f"split output: {e}")
         self.route()
         if self.ports:
             try:
@@ -961,7 +1085,8 @@ def main():
     playback = (args.playback.split(",") if args.playback else saved_pb
                 or (os.environ.get("MELON_PLAYBACK") or "system:playback_1,system:playback_2").split(","))
     print(f"Audio: {audio_io.card()} {audio_io.card_info()}  in {','.join(capture)}  out {','.join(playback)}")
-    pedal = Pedal(engine, plugins, capture, playback, display, store, costs, meter)
+    pedal = Pedal(engine, plugins, capture, playback, display, store, costs, meter,
+                  split=SplitStore(SPLIT_PATH if not args.fake else None))
     if audio_io.card() == "none":
         print("! no audio interface: running silent (JACK dummy driver) until one is plugged in")
         display.notice("No audio interface - plug one in")
@@ -983,6 +1108,11 @@ def main():
             pass
         elif args.plugin or not (keeper and pedal.restore(keeper.read())):
             pedal.load(start)
+        if pedal.split.on:
+            try:
+                pedal.apply_split()
+            except ChainError as e:
+                pedal.notice(f"split output: {e}")
     if keeper:
         keeper.start()
 

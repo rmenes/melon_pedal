@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,27 +66,49 @@ fun PedalScreen(vm: PedalViewModel) {
     var wifiOpen by rememberSaveable { mutableStateOf(false) }
     var audioOpen by rememberSaveable { mutableStateOf(false) }
 
-    if (!s.synced || s.plugin == null) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = Melon.lime)
-            Spacer(Modifier.height(12.dp))
-            Text("Reading the pedal…", color = Melon.sage)
-        }
-        return
-    }
-
+    // Wi-Fi works through the pedal's own service even before (or without) a full sync, e.g. to set
+    // up the network on a pedal with no audio interface plugged in.
     if (wifiOpen) {
         WifiScreen(s.wifi, vm) { wifiOpen = false }
         return
     }
+
+    if (!s.synced || s.plugin == null) {
+        var slow by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(6000)
+            slow = true
+        }
+        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            TopBar(s.pedalName, onWifi = { wifiOpen = true }, onAudio = null) { vm.disconnect() }
+            Column(
+                Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CircularProgressIndicator(color = Melon.lime)
+                Spacer(Modifier.height(12.dp))
+                Text("Reading the pedal…", color = Melon.sage)
+                if (slow) {
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "No full answer yet: the pedal's controller may be (re)starting.\nWi-Fi can still be opened above.",
+                        color = Melon.dim, fontSize = 13.sp, textAlign = TextAlign.Center,
+                    )
+                    TextButton(onClick = { vm.resync() }) { Text("Ask again", color = Melon.lime) }
+                }
+            }
+        }
+        return
+    }
+
     if (audioOpen) {
-        AudioScreen(s.audio, vm) { audioOpen = false }
+        AudioScreen(s, vm) { audioOpen = false }
         return
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         TopBar(s.pedalName, onWifi = { wifiOpen = true },
-               onAudio = if (s.audioSupported) ({ audioOpen = true }) else null) { vm.disconnect() }
+               onAudio = if (s.audioSupported || s.splitSupported) ({ audioOpen = true }) else null) { vm.disconnect() }
         PresetBand(s)
         if (s.chainSupported) ChainStrip(s) { b -> vm.selectBlock(b) }
         Spacer(Modifier.height(10.dp))
@@ -255,15 +278,19 @@ private fun BypassButton(bypassed: Boolean, onClick: () -> Unit) {
 private fun SoundTab(s: PedalState, vm: PedalViewModel, onBrowse: (Int) -> Unit) {
     val plugin = s.plugin ?: return
     val controls = plugin.controls
+    // The pedal's own knob pages (GraphicEQ: only the bands in use); older pedals: 4 per page in order
+    val pages: List<List<Int>> = s.layout?.map { pg -> pg.filter { it in controls.indices } }
+        ?: controls.indices.chunked(4)
+    val bands = s.bandIdx ?: plugin.bands
     LazyColumn(Modifier.fillMaxSize()) {
-        if (plugin.bands.isNotEmpty()) {
+        if (bands.isNotEmpty()) {
             item {
-                val onKnobs = (s.page * 4 until s.page * 4 + 4).toSet()
-                val first = plugin.bands.first()
+                val onKnobs = pages.getOrElse(s.page) { emptyList() }.toSet()
+                val first = bands.first()
                 BandGraph(
-                    values = plugin.bands.map { s.values.getOrElse(it) { 0f } },
+                    values = bands.map { s.values.getOrElse(it) { 0f } },
                     min = controls[first].min, max = controls[first].max,
-                    highlight = plugin.bands.indices.filter { plugin.bands[it] in onKnobs }.toSet(),
+                    highlight = bands.indices.filter { bands[it] in onKnobs }.toSet(),
                 )
                 Spacer(Modifier.height(4.dp))
             }
@@ -273,10 +300,9 @@ private fun SoundTab(s: PedalState, vm: PedalViewModel, onBrowse: (Int) -> Unit)
                       else "This plugin has no parameters."
             item { Text(msg, color = Melon.sage, modifier = Modifier.padding(16.dp)) }
         }
-        for (page in 0 until s.pages) {
-            val from = page * 4
-            if (from >= controls.size) break
-            item(key = "page$page") {
+        pages.forEachIndexed { page, members ->
+            if (members.isEmpty()) return@forEachIndexed
+            item(key = "page$page-${plugin.gen}") {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("PAGE ${page + 1}", color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
                     if (page == s.page) {
@@ -289,11 +315,12 @@ private fun SoundTab(s: PedalState, vm: PedalViewModel, onBrowse: (Int) -> Unit)
                     }
                 }
             }
-            items((from until minOf(from + 4, controls.size)).toList(), key = { "c$it-${plugin.gen}" }) { i ->
+            val knobOf = s.layout?.getOrNull(page)
+            items(members, key = { "c$it-${plugin.gen}" }) { i ->
                 ControlCard(
                     def = controls[i],
                     value = s.values.getOrElse(i) { controls[i].default },
-                    knob = if (page == s.page) i - from + 1 else null,
+                    knob = if (page == s.page) (knobOf?.indexOf(i) ?: members.indexOf(i)) + 1 else null,
                     onChange = { v -> vm.setValue(i, v) },
                     onReset = { vm.resetValue(i) },
                     file = s.files.getOrNull(i),
@@ -393,7 +420,7 @@ private fun PluginsTab(s: PedalState, vm: PedalViewModel) {
 
 /** Browse the pedal's NAM / IR library folder by folder and pick a file. */
 @Composable
-private fun LibraryDialog(
+internal fun LibraryDialog(
     title: String,
     listing: com.melonaudio.pedal.data.LibListing?,   // null = waiting for the pedal
     current: String?,

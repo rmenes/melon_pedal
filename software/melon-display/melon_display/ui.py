@@ -61,6 +61,9 @@ class Canvas:
         self.d = ImageDraw.Draw(self.im)
 
     def rect(self, x, y, w, h, fill=None, r=0, outline=None, width=1):
+        if w * S < 1 or h * S < 1:        # less than a pixel: nothing to draw (Pillow refuses x1 < x0)
+            return
+        r = min(r, w / 2, h / 2)
         box = [x * S, y * S, (x + w) * S - 1, (y + h) * S - 1]
         self.d.rounded_rectangle(box, radius=r * S, fill=fill, outline=outline,
                                  width=int(width * S))
@@ -285,7 +288,13 @@ def compact_tile(c, x, y, w, h, p, n, color=LIME):
         return
     fl, fv, fu = font("barlow", 600, 12), font("barlow", 600, 20), font("barlow", 500, 11)
     val, unit = fmt(p)
-    vw = c.textw(val, fv) + (c.textw(unit, fu) + 1 if unit else 0)
+    uw = c.textw(unit, fu) + 1 if unit else 0
+    room = w - 31 - 8 - 44                # keep at least 44 px for the label and bar
+    if c.textw(val, fv) + uw > room:      # long enum text, e.g. "7 bands (GE-7)"
+        fv = font("barlow", 600, 14)
+        if c.textw(val, fv) + uw > room:
+            val = c.fit(val, fv, room - uw)
+    vw = c.textw(val, fv) + uw
     c.text(x + w - 8 - vw, y + h / 2 + 7, val, fv, CREAM)
     if unit:
         c.text(x + w - 8 - c.textw(unit, fu), y + h / 2 + 7, unit, fu, SAGE)
