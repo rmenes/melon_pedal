@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Builds melon-pedald's factory_presets.json from melon_plugins' FactoryPresets.h files.
+
+Each plugin's FactoryPresets.h is compiled with g++ against a small JUCE-free stub
+(stub/MelonPresets.h), so the pedal gets exactly the presets the plugins have on the computer.
+
+    python3 extract.py ~/melon_plugins            # writes ../../melon-pedald/melon_pedald/factory_presets.json
+    python3 extract.py ~/melon_plugins out.json
+
+Output: {"Melon Chorus": [{"name": "...", "values": {"rate": 0.8, ...}}, ...], ...}
+keyed by the plugin's PRODUCT_NAME (= LV2 doap:name). Values are in real units by parameter id;
+parameters not listed take their default (as in the plugins). "Default" is not stored: the pedal adds it.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "..", "..", "melon-pedald", "melon_pedald", "factory_presets.json")
+
+MAIN = r"""
+#include <cstdio>
+#include "FactoryPresets.h"
+static void esc (const std::string& s) { std::putchar ('"'); for (char c : s) { if (c == '"' || c == '\\') std::putchar ('\\'); std::putchar (c); } std::putchar ('"'); }
+int main() {
+    auto list = NS::factoryPresets();
+    std::printf ("[");
+    for (size_t i = 0; i < list.size(); ++i) {
+        std::printf (i ? ",{\"name\":" : "{\"name\":"); esc (list[i].name); std::printf (",\"values\":{");
+        for (size_t j = 0; j < list[i].values.size(); ++j) {
+            if (j) std::printf (","); esc (list[i].values[j].first); std::printf (":%.9g", (double) list[i].values[j].second);
+        }
+        std::printf ("}}");
+    }
+    std::printf ("]\n");
+}
+"""
+
+
+def main():
+    src = os.path.abspath(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~/melon_plugins"))
+    out = sys.argv[2] if len(sys.argv) > 2 else OUT
+    result, failed = {}, []
+    plugins = os.path.join(src, "plugins")
+    for d in sorted(os.listdir(plugins)):
+        hdr = os.path.join(plugins, d, "Source", "FactoryPresets.h")
+        cml = os.path.join(plugins, d, "CMakeLists.txt")
+        if not (os.path.isfile(hdr) and os.path.isfile(cml)):
+            continue
+        with open(cml, encoding="utf-8") as f:
+            m = re.search(r'PRODUCT_NAME\s+"([^"]+)"', f.read())
+        with open(hdr, encoding="utf-8") as f:
+            ns = re.search(r"namespace\s+(\w+)\s*\{?\s*\n\s*(?:\{\s*)?inline\s+std::vector<melon::FactoryPreset>", f.read())
+        if not (m and ns):
+            failed.append(f"{d} (no product name / namespace)")
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            cpp, exe = os.path.join(tmp, "dump.cpp"), os.path.join(tmp, "dump")
+            with open(cpp, "w") as f:
+                f.write(MAIN.replace("NS::", ns.group(1) + "::"))
+            cc = subprocess.run(["g++", "-std=c++17", "-O0", "-w", "-I", os.path.join(HERE, "stub"),
+                                 "-I", os.path.join(plugins, d, "Source"), "-I", os.path.join(src, "shared"),
+                                 cpp, "-o", exe], capture_output=True, text=True)
+            if cc.returncode != 0:
+                failed.append(f"{d}: {cc.stderr.strip().splitlines()[0] if cc.stderr else 'g++ failed'}")
+                continue
+            run = subprocess.run([exe], capture_output=True, text=True, check=True)
+        result[m.group(1)] = json.loads(run.stdout)
+        print(f"  {m.group(1):<32} {len(result[m.group(1)])} presets")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=1, sort_keys=True)
+        f.write("\n")
+    print(f"wrote {out} ({len(result)} plugins)")
+    for x in failed:
+        print(f"  ! skipped {x}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

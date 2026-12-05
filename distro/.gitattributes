@@ -1,0 +1,4 @@
+# Everything here runs inside Linux (live-build, chroot hooks, systemd): keep Linux line endings
+* text=auto eol=lf
+*.png binary
+*.iso binary

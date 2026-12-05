@@ -1,0 +1,2557 @@
+{
+ "Melon Cab": [
+  {
+   "name": "Full Range",
+   "values": {
+    "highcut": 20000,
+    "lowcut": 20
+   }
+  },
+  {
+   "name": "Tight Low End",
+   "values": {
+    "lowcut": 90
+   }
+  },
+  {
+   "name": "Modern Metal",
+   "values": {
+    "highcut": 8500,
+    "lowcut": 80
+   }
+  },
+  {
+   "name": "Smooth Top",
+   "values": {
+    "highcut": 6500
+   }
+  },
+  {
+   "name": "Vintage Dark",
+   "values": {
+    "highcut": 5000,
+    "lowcut": 70
+   }
+  },
+  {
+   "name": "Bright & Open",
+   "values": {
+    "highcut": 16000,
+    "lowcut": 60
+   }
+  },
+  {
+   "name": "Mix Ready",
+   "values": {
+    "highcut": 9000,
+    "lowcut": 100
+   }
+  },
+  {
+   "name": "Lo-Fi Radio",
+   "values": {
+    "highcut": 3000,
+    "lowcut": 300
+   }
+  },
+  {
+   "name": "Half Blend",
+   "values": {
+    "mix": 50
+   }
+  },
+  {
+   "name": "Bass Cabinet",
+   "values": {
+    "highcut": 5000,
+    "lowcut": 30
+   }
+  }
+ ],
+ "Melon Chorus": [
+  {
+   "name": "Silky Clean",
+   "values": {
+    "depth": 40,
+    "mix": 45,
+    "rate": 0.600000024,
+    "tone": 10,
+    "width": 80
+   }
+  },
+  {
+   "name": "Eighties Shimmer",
+   "values": {
+    "depth": 65,
+    "mix": 55,
+    "rate": 1.10000002,
+    "tone": 35,
+    "width": 100
+   }
+  },
+  {
+   "name": "Subtle Doubler",
+   "values": {
+    "depth": 20,
+    "mix": 35,
+    "rate": 0.25,
+    "tone": 0,
+    "width": 90
+   }
+  },
+  {
+   "name": "Deep Swirl",
+   "values": {
+    "depth": 90,
+    "mix": 50,
+    "rate": 0.349999994,
+    "tone": -10,
+    "width": 100
+   }
+  },
+  {
+   "name": "Watery Lead",
+   "values": {
+    "depth": 70,
+    "mix": 50,
+    "rate": 1.60000002,
+    "tone": 20,
+    "width": 60
+   }
+  },
+  {
+   "name": "Vibrato",
+   "values": {
+    "depth": 60,
+    "mix": 100,
+    "rate": 5,
+    "tone": 0,
+    "width": 0
+   }
+  },
+  {
+   "name": "Rotary Fast",
+   "values": {
+    "depth": 45,
+    "mix": 60,
+    "rate": 6.5,
+    "tone": 15,
+    "width": 100
+   }
+  },
+  {
+   "name": "Dark Bass Chorus",
+   "values": {
+    "depth": 45,
+    "mix": 40,
+    "rate": 0.699999988,
+    "tone": -60,
+    "width": 30
+   }
+  },
+  {
+   "name": "Wide Pad",
+   "values": {
+    "depth": 75,
+    "mix": 60,
+    "rate": 0.200000003,
+    "tone": -20,
+    "width": 100
+   }
+  },
+  {
+   "name": "Seasick",
+   "values": {
+    "depth": 100,
+    "mix": 70,
+    "rate": 2.79999995,
+    "tone": 0,
+    "width": 80
+   }
+  }
+ ],
+ "Melon Comp": [
+  {
+   "name": "Country Squish",
+   "values": {
+    "blend": 90,
+    "level": 60,
+    "pickup": 0,
+    "sustain": 75,
+    "tone": 60
+   }
+  },
+  {
+   "name": "Transparent Sustain",
+   "values": {
+    "blend": 50,
+    "level": 55,
+    "pickup": 0,
+    "sustain": 45,
+    "tone": 50
+   }
+  },
+  {
+   "name": "Funk Snap",
+   "values": {
+    "blend": 70,
+    "level": 60,
+    "pickup": 0,
+    "sustain": 60,
+    "tone": 65
+   }
+  },
+  {
+   "name": "Humbucker Smoother",
+   "values": {
+    "blend": 70,
+    "level": 55,
+    "pickup": 1,
+    "sustain": 50,
+    "tone": 55
+   }
+  },
+  {
+   "name": "Clean Boost Comp",
+   "values": {
+    "blend": 60,
+    "level": 75,
+    "pickup": 0,
+    "sustain": 30,
+    "tone": 55
+   }
+  },
+  {
+   "name": "Lead Sustainer",
+   "values": {
+    "blend": 85,
+    "level": 55,
+    "pickup": 1,
+    "sustain": 90,
+    "tone": 50
+   }
+  },
+  {
+   "name": "Parallel Glue",
+   "values": {
+    "blend": 35,
+    "level": 55,
+    "pickup": 0,
+    "sustain": 55,
+    "tone": 50
+   }
+  },
+  {
+   "name": "Dark Jazz",
+   "values": {
+    "blend": 60,
+    "level": 55,
+    "pickup": 1,
+    "sustain": 40,
+    "tone": 30
+   }
+  },
+  {
+   "name": "Chicken Pickin'",
+   "values": {
+    "blend": 100,
+    "level": 60,
+    "pickup": 0,
+    "sustain": 80,
+    "tone": 70
+   }
+  },
+  {
+   "name": "Acoustic Even",
+   "values": {
+    "blend": 45,
+    "level": 55,
+    "pickup": 0,
+    "sustain": 35,
+    "tone": 55
+   }
+  }
+ ],
+ "Melon Delay 2290": [
+  {
+   "name": "Slapback",
+   "values": {
+    "feedback": 5,
+    "hicut": 6000,
+    "locut": 100,
+    "mix": 30,
+    "mode": 0,
+    "sync": 0,
+    "time": 110
+   }
+  },
+  {
+   "name": "Quarter Note",
+   "values": {
+    "feedback": 30,
+    "mix": 25,
+    "mode": 1,
+    "sync": 5
+   }
+  },
+  {
+   "name": "Dotted Eighth Rhythm",
+   "values": {
+    "feedback": 35,
+    "hicut": 8000,
+    "mix": 30,
+    "mode": 1,
+    "sync": 9
+   }
+  },
+  {
+   "name": "Ping-Pong Wide",
+   "values": {
+    "feedback": 45,
+    "mix": 30,
+    "mode": 2,
+    "sync": 0,
+    "time": 375
+   }
+  },
+  {
+   "name": "Ducked Lead",
+   "values": {
+    "duckamount": 12,
+    "duckrelease": 400,
+    "duckthresh": -35,
+    "feedback": 40,
+    "mix": 35,
+    "mode": 1,
+    "sync": 0,
+    "time": 450
+   }
+  },
+  {
+   "name": "Tape Echo Wobble",
+   "values": {
+    "feedback": 45,
+    "hicut": 3500,
+    "locut": 150,
+    "mix": 30,
+    "moddepth": 35,
+    "mode": 0,
+    "modspeed": 0.699999988,
+    "sync": 0,
+    "time": 320
+   }
+  },
+  {
+   "name": "Ambient Wash",
+   "values": {
+    "feedback": 70,
+    "hicut": 4500,
+    "mix": 40,
+    "moddepth": 25,
+    "mode": 2,
+    "modspeed": 0.300000012,
+    "spread": 40,
+    "sync": 0,
+    "time": 700
+   }
+  },
+  {
+   "name": "Stereo Doubler",
+   "values": {
+    "feedback": 0,
+    "mix": 40,
+    "moddepth": 50,
+    "mode": 1,
+    "modspeed": 1.20000005,
+    "spread": 60,
+    "sync": 0,
+    "time": 25
+   }
+  },
+  {
+   "name": "Runaway Feedback",
+   "values": {
+    "feedback": 92,
+    "hicut": 5000,
+    "locut": 200,
+    "mix": 40,
+    "mode": 1,
+    "sync": 0,
+    "time": 300
+   }
+  },
+  {
+   "name": "Eighth Ping-Pong",
+   "values": {
+    "feedback": 40,
+    "mix": 25,
+    "mode": 2,
+    "sync": 8
+   }
+  }
+ ],
+ "Melon Dirt": [
+  {
+   "name": "Emerald Blues",
+   "values": {
+    "drive": 35,
+    "level": 60,
+    "model": 0,
+    "tone": 55
+   }
+  },
+  {
+   "name": "Nine Boost",
+   "values": {
+    "drive": 15,
+    "level": 80,
+    "model": 1,
+    "tone": 60
+   }
+  },
+  {
+   "name": "Yellow Crunch",
+   "values": {
+    "drive": 60,
+    "level": 55,
+    "model": 2,
+    "tone": 50
+   }
+  },
+  {
+   "name": "Plexi in a Box",
+   "values": {
+    "drive": 70,
+    "level": 50,
+    "model": 3,
+    "tone": 55
+   }
+  },
+  {
+   "name": "Rodent Fuzz",
+   "values": {
+    "drive": 85,
+    "level": 50,
+    "model": 4,
+    "tone": 40
+   }
+  },
+  {
+   "name": "Hot Rod High Gain",
+   "values": {
+    "drive": 80,
+    "level": 50,
+    "model": 5,
+    "tone": 60
+   }
+  },
+  {
+   "name": "Golden Clean Boost",
+   "values": {
+    "drive": 20,
+    "level": 70,
+    "model": 6,
+    "tone": 55
+   }
+  },
+  {
+   "name": "Dawn Edge of Breakup",
+   "values": {
+    "drive": 40,
+    "level": 60,
+    "model": 7,
+    "tone": 50
+   }
+  },
+  {
+   "name": "Delta Grit",
+   "values": {
+    "drive": 55,
+    "level": 55,
+    "model": 8,
+    "tone": 45
+   }
+  },
+  {
+   "name": "Obsessive Rock",
+   "values": {
+    "drive": 65,
+    "level": 50,
+    "model": 9,
+    "tone": 55
+   }
+  }
+ ],
+ "Melon Flanger": [
+  {
+   "name": "Jet Plane",
+   "values": {
+    "manual": 2.5,
+    "mix": 50,
+    "regen": 75,
+    "speed": 0.150000006,
+    "width": 80
+   }
+  },
+  {
+   "name": "Classic Sweep",
+   "values": {
+    "manual": 2,
+    "mix": 50,
+    "regen": 50,
+    "speed": 0.400000006,
+    "width": 60
+   }
+  },
+  {
+   "name": "Metallic Ring",
+   "values": {
+    "manual": 0.600000024,
+    "mix": 50,
+    "regen": 90,
+    "speed": 0.200000003,
+    "width": 30
+   }
+  },
+  {
+   "name": "Near Zero",
+   "values": {
+    "manual": 0.400000006,
+    "mix": 50,
+    "regen": 40,
+    "speed": 0.119999997,
+    "width": 100
+   }
+  },
+  {
+   "name": "Slow Liquid",
+   "values": {
+    "manual": 4,
+    "mix": 45,
+    "regen": 35,
+    "speed": 0.0799999982,
+    "width": 70
+   }
+  },
+  {
+   "name": "Robot Voice",
+   "values": {
+    "manual": 1.20000005,
+    "mix": 50,
+    "regen": 85,
+    "speed": 0.0500000007,
+    "width": 0
+   }
+  },
+  {
+   "name": "Fast Warble",
+   "values": {
+    "manual": 3,
+    "mix": 50,
+    "regen": 30,
+    "speed": 4.5,
+    "width": 40
+   }
+  },
+  {
+   "name": "Subtle Motion",
+   "values": {
+    "manual": 3.5,
+    "mix": 30,
+    "regen": 20,
+    "speed": 0.300000012,
+    "width": 50
+   }
+  },
+  {
+   "name": "Chorused Flange",
+   "values": {
+    "manual": 7,
+    "mix": 50,
+    "regen": 25,
+    "speed": 0.600000024,
+    "width": 60
+   }
+  },
+  {
+   "name": "Screaming Jet",
+   "values": {
+    "manual": 1.5,
+    "mix": 55,
+    "regen": 95,
+    "speed": 0.25,
+    "width": 90
+   }
+  }
+ ],
+ "Melon Gates of Doom": [
+  {
+   "name": "Guitar Noise Killer",
+   "values": {
+    "attack": 0.5,
+    "hold": 20,
+    "mode": 2,
+    "range": 80,
+    "release": 120,
+    "threshold": -50
+   }
+  },
+  {
+   "name": "High-Gain Tight",
+   "values": {
+    "attack": 0.100000001,
+    "hold": 10,
+    "lookahead": 2,
+    "mode": 2,
+    "range": 100,
+    "release": 60,
+    "threshold": -40
+   }
+  },
+  {
+   "name": "Smooth Expander",
+   "values": {
+    "knee": 12,
+    "mode": 1,
+    "range": 25,
+    "ratio": 2,
+    "release": 300,
+    "threshold": -45
+   }
+  },
+  {
+   "name": "Drum Gate Tight",
+   "values": {
+    "attack": 0.0500000007,
+    "hold": 40,
+    "lookahead": 2,
+    "mode": 0,
+    "range": 60,
+    "release": 80,
+    "schp": 80,
+    "threshold": -30
+   }
+  },
+  {
+   "name": "Kick Isolator",
+   "values": {
+    "attack": 0.100000001,
+    "hold": 30,
+    "lookahead": 3,
+    "mode": 0,
+    "range": 80,
+    "release": 100,
+    "schp": 30,
+    "sclp": 1000,
+    "threshold": -25
+   }
+  },
+  {
+   "name": "Snare Focus",
+   "values": {
+    "attack": 0.100000001,
+    "hold": 50,
+    "lookahead": 2,
+    "mode": 0,
+    "range": 70,
+    "release": 150,
+    "schp": 400,
+    "sclp": 6000,
+    "threshold": -28
+   }
+  },
+  {
+   "name": "Vocal Cleanup",
+   "values": {
+    "attack": 5,
+    "hold": 80,
+    "knee": 10,
+    "mode": 1,
+    "range": 15,
+    "ratio": 3,
+    "release": 250,
+    "threshold": -50
+   }
+  },
+  {
+   "name": "Ducking Pump",
+   "values": {
+    "attack": 5,
+    "hold": 50,
+    "mode": 3,
+    "range": 12,
+    "release": 300,
+    "threshold": -30
+   }
+  },
+  {
+   "name": "Gated Reverb Chop",
+   "values": {
+    "attack": 0.100000001,
+    "hold": 180,
+    "mode": 0,
+    "range": 100,
+    "release": 20,
+    "threshold": -35
+   }
+  },
+  {
+   "name": "Gentle Room Gate",
+   "values": {
+    "knee": 15,
+    "mode": 1,
+    "range": 12,
+    "ratio": 1.79999995,
+    "release": 500,
+    "threshold": -55
+   }
+  }
+ ],
+ "Melon GraphicEQ": [
+  {
+   "name": "Smiley Face",
+   "values": {
+    "b10_0": 6,
+    "b10_1": 4,
+    "b10_2": 1,
+    "b10_3": -1,
+    "b10_4": -3,
+    "b10_5": -3,
+    "b10_6": -1,
+    "b10_7": 2,
+    "b10_8": 4,
+    "b10_9": 5,
+    "mode": 0
+   }
+  },
+  {
+   "name": "Mid Scoop (GE-7)",
+   "values": {
+    "b7_0": 4,
+    "b7_1": 2,
+    "b7_2": -3,
+    "b7_3": -7,
+    "b7_4": -4,
+    "b7_5": 3,
+    "b7_6": 4,
+    "level7": 2,
+    "mode": 2
+   }
+  },
+  {
+   "name": "Bass Boost",
+   "values": {
+    "b10_0": 6,
+    "b10_1": 6,
+    "b10_2": 3,
+    "b10_3": 1,
+    "b10_4": 0,
+    "b10_5": 0,
+    "b10_6": 0,
+    "b10_7": 0,
+    "b10_8": 0,
+    "b10_9": 0,
+    "mode": 0
+   }
+  },
+  {
+   "name": "Presence Lift",
+   "values": {
+    "b10_0": 0,
+    "b10_1": 0,
+    "b10_2": 0,
+    "b10_3": 0,
+    "b10_4": 0,
+    "b10_5": 1,
+    "b10_6": 3,
+    "b10_7": 4,
+    "b10_8": 2,
+    "b10_9": 1,
+    "mode": 0
+   }
+  },
+  {
+   "name": "Warm Vintage",
+   "values": {
+    "b10_0": 2,
+    "b10_1": 2,
+    "b10_2": 2,
+    "b10_3": 1,
+    "b10_4": 0,
+    "b10_5": -1,
+    "b10_6": -2,
+    "b10_7": -3,
+    "b10_8": -5,
+    "b10_9": -6,
+    "mode": 0
+   }
+  },
+  {
+   "name": "Telephone",
+   "values": {
+    "b10_0": -12,
+    "b10_1": -12,
+    "b10_2": -10,
+    "b10_3": -6,
+    "b10_4": 2,
+    "b10_5": 5,
+    "b10_6": 4,
+    "b10_7": -6,
+    "b10_8": -12,
+    "b10_9": -12,
+    "mode": 0
+   }
+  },
+  {
+   "name": "Mud Cleaner",
+   "values": {
+    "b10_0": 0,
+    "b10_1": -1,
+    "b10_2": -3,
+    "b10_3": -4,
+    "b10_4": -2,
+    "b10_5": 0,
+    "b10_6": 1,
+    "b10_7": 1,
+    "b10_8": 0,
+    "b10_9": 0,
+    "mode": 0
+   }
+  },
+  {
+   "name": "Lead Boost (GE-7)",
+   "values": {
+    "b7_0": -3,
+    "b7_1": 0,
+    "b7_2": 3,
+    "b7_3": 6,
+    "b7_4": 4,
+    "b7_5": 1,
+    "b7_6": -2,
+    "level7": 4,
+    "mode": 2
+   }
+  },
+  {
+   "name": "Acoustic Guitar (31)",
+   "values": {
+    "b31_0": -12,
+    "b31_1": -12,
+    "b31_10": -4,
+    "b31_11": -3,
+    "b31_12": -2,
+    "b31_13": -1,
+    "b31_14": 0,
+    "b31_15": 0,
+    "b31_16": 0,
+    "b31_17": 0,
+    "b31_18": 0,
+    "b31_19": 1,
+    "b31_2": -10,
+    "b31_20": 1,
+    "b31_21": 1,
+    "b31_22": 2,
+    "b31_23": 2,
+    "b31_24": 3,
+    "b31_25": 3,
+    "b31_26": 3,
+    "b31_27": 3,
+    "b31_28": 2,
+    "b31_29": 1,
+    "b31_3": -8,
+    "b31_30": 0,
+    "b31_4": -5,
+    "b31_5": -3,
+    "b31_6": -1,
+    "b31_7": 0,
+    "b31_8": -1,
+    "b31_9": -3,
+    "mode": 1
+   }
+  },
+  {
+   "name": "Bright Tilt (31)",
+   "values": {
+    "b31_0": -6,
+    "b31_1": -6,
+    "b31_10": -5.80000019,
+    "b31_11": -5,
+    "b31_12": -4.19999981,
+    "b31_13": -3.29999995,
+    "b31_14": -2.5,
+    "b31_15": -1.70000005,
+    "b31_16": -0.800000012,
+    "b31_17": 0,
+    "b31_18": 0.800000012,
+    "b31_19": 1.70000005,
+    "b31_2": -6,
+    "b31_20": 2.5,
+    "b31_21": 3.29999995,
+    "b31_22": 4.0999999,
+    "b31_23": 5,
+    "b31_24": 5.80000019,
+    "b31_25": 6,
+    "b31_26": 6,
+    "b31_27": 6,
+    "b31_28": 6,
+    "b31_29": 6,
+    "b31_3": -6,
+    "b31_30": 6,
+    "b31_4": -6,
+    "b31_5": -6,
+    "b31_6": -6,
+    "b31_7": -6,
+    "b31_8": -6,
+    "b31_9": -6,
+    "mode": 1
+   }
+  }
+ ],
+ "Melon Guitar Synth": [
+  {
+   "name": "Classic Synth Sweep",
+   "values": {
+    "attack": 0,
+    "guitar": 0,
+    "octave": 0,
+    "rate": 50,
+    "resonance": 70,
+    "square": 70,
+    "start": 3000,
+    "stop": 300,
+    "suboctave": 50
+   }
+  },
+  {
+   "name": "Synth Bass",
+   "values": {
+    "guitar": 0,
+    "octave": 0,
+    "rate": 60,
+    "resonance": 50,
+    "square": 40,
+    "start": 1200,
+    "stop": 150,
+    "suboctave": 90
+   }
+  },
+  {
+   "name": "Bowed Strings",
+   "values": {
+    "attack": 450,
+    "guitar": 40,
+    "octave": 40,
+    "rate": 20,
+    "resonance": 20,
+    "square": 30,
+    "start": 4000,
+    "stop": 2500,
+    "suboctave": 30
+   }
+  },
+  {
+   "name": "Funky Filter Up",
+   "values": {
+    "guitar": 30,
+    "octave": 20,
+    "rate": 70,
+    "resonance": 85,
+    "square": 60,
+    "start": 300,
+    "stop": 2500,
+    "suboctave": 30,
+    "trigger": 60
+   }
+  },
+  {
+   "name": "Octave Organ",
+   "values": {
+    "guitar": 50,
+    "octave": 60,
+    "rate": 50,
+    "resonance": 10,
+    "square": 0,
+    "start": 8000,
+    "stop": 8000,
+    "suboctave": 50
+   }
+  },
+  {
+   "name": "Squelch Lead",
+   "values": {
+    "guitar": 0,
+    "octave": 50,
+    "rate": 80,
+    "resonance": 90,
+    "square": 90,
+    "start": 5000,
+    "stop": 400,
+    "suboctave": 0
+   }
+  },
+  {
+   "name": "Slow Swell Pad",
+   "values": {
+    "attack": 1200,
+    "guitar": 20,
+    "octave": 40,
+    "rate": 10,
+    "resonance": 40,
+    "square": 50,
+    "start": 2000,
+    "stop": 600,
+    "suboctave": 40
+   }
+  },
+  {
+   "name": "Fuzz Synth",
+   "values": {
+    "guitar": 0,
+    "octave": 30,
+    "rate": 50,
+    "resonance": 30,
+    "square": 100,
+    "start": 6000,
+    "stop": 3000,
+    "suboctave": 20
+   }
+  },
+  {
+   "name": "Wah Pluck",
+   "values": {
+    "guitar": 60,
+    "octave": 0,
+    "rate": 85,
+    "resonance": 80,
+    "square": 30,
+    "start": 2500,
+    "stop": 400,
+    "suboctave": 0,
+    "trigger": 65
+   }
+  },
+  {
+   "name": "Half Dry Blend",
+   "values": {
+    "guitar": 50,
+    "mix": 50,
+    "octave": 0,
+    "rate": 55,
+    "resonance": 60,
+    "square": 50,
+    "start": 2500,
+    "stop": 350,
+    "suboctave": 60
+   }
+  }
+ ],
+ "Melon Monolithic Synthesis": [
+  {
+   "name": "Saw Lead",
+   "values": {
+    "mode": 0,
+    "param1": 55,
+    "param3": 55,
+    "sound": 0
+   }
+  },
+  {
+   "name": "Sync Scream",
+   "values": {
+    "mode": 0,
+    "param1": 65,
+    "sound": 2
+   }
+  },
+  {
+   "name": "Pad Under Guitar",
+   "values": {
+    "mix": 45,
+    "mode": 1,
+    "param1": 60,
+    "sound": 0
+   }
+  },
+  {
+   "name": "Ensemble Strings",
+   "values": {
+    "mode": 2,
+    "sound": 0
+   }
+  },
+  {
+   "name": "Crystal Bells",
+   "values": {
+    "mix": 75,
+    "mode": 3,
+    "param1": 60,
+    "sound": 0
+   }
+  },
+  {
+   "name": "Rock Organ",
+   "values": {
+    "mode": 4,
+    "param2": 60,
+    "sound": 1
+   }
+  },
+  {
+   "name": "Acid Bass",
+   "values": {
+    "mode": 5,
+    "param2": 60,
+    "sound": 1
+   }
+  },
+  {
+   "name": "Big Filter Sweep",
+   "values": {
+    "mode": 7,
+    "param3": 60,
+    "sound": 0
+   }
+  },
+  {
+   "name": "Acid Sequence",
+   "values": {
+    "mode": 10,
+    "sound": 3
+   }
+  },
+  {
+   "name": "Octave Arpeggio",
+   "values": {
+    "mix": 70,
+    "mode": 11,
+    "sound": 0
+   }
+  }
+ ],
+ "Melon Muffs": [
+  {
+   "name": "Triangle Sustain",
+   "values": {
+    "model": 0,
+    "sustain": 70,
+    "tone": 50,
+    "volume": 50
+   }
+  },
+  {
+   "name": "Ram's Head Lead",
+   "values": {
+    "model": 1,
+    "sustain": 75,
+    "tone": 60,
+    "volume": 50
+   }
+  },
+  {
+   "name": "Op-Amp Grind",
+   "values": {
+    "model": 2,
+    "sustain": 65,
+    "tone": 45,
+    "volume": 50
+   }
+  },
+  {
+   "name": "Russian Doom",
+   "values": {
+    "model": 3,
+    "sustain": 90,
+    "tone": 35,
+    "volume": 50
+   }
+  },
+  {
+   "name": "NYC Wall",
+   "values": {
+    "model": 4,
+    "sustain": 80,
+    "tone": 50,
+    "volume": 50
+   }
+  },
+  {
+   "name": "Pi 2 Modern",
+   "values": {
+    "model": 5,
+    "sustain": 70,
+    "tone": 55,
+    "volume": 50
+   }
+  },
+  {
+   "name": "Scooped Stoner",
+   "values": {
+    "model": 3,
+    "sustain": 100,
+    "tone": 25,
+    "volume": 50
+   }
+  },
+  {
+   "name": "Bright Singing Lead",
+   "values": {
+    "model": 1,
+    "sustain": 85,
+    "tone": 75,
+    "volume": 50
+   }
+  },
+  {
+   "name": "Parallel Bass Fuzz",
+   "values": {
+    "mix": 55,
+    "model": 3,
+    "sustain": 80,
+    "tone": 40,
+    "volume": 50
+   }
+  },
+  {
+   "name": "Low Gain Muff",
+   "values": {
+    "model": 0,
+    "sustain": 30,
+    "tone": 55,
+    "volume": 55
+   }
+  }
+ ],
+ "Melon Multi Delay": [
+  {
+   "name": "Studio Slapback",
+   "values": {
+    "depth": 8,
+    "filter": 70,
+    "grit": 20,
+    "machine": 1,
+    "mix": 35,
+    "param1": 35,
+    "param2": 25,
+    "repeats": 12,
+    "speed": 25,
+    "time": 110
+   }
+  },
+  {
+   "name": "Warm Analog Lead",
+   "values": {
+    "depth": 20,
+    "filter": 100,
+    "machine": 2,
+    "mix": 30,
+    "param1": 35,
+    "param2": 10,
+    "repeats": 40,
+    "speed": 25,
+    "time": 420
+   }
+  },
+  {
+   "name": "Dotted Eighth Shimmer",
+   "values": {
+    "depth": 12,
+    "filter": 85,
+    "machine": 0,
+    "mix": 38,
+    "param1": 25,
+    "param2": 25,
+    "repeats": 38,
+    "speed": 30,
+    "sync": 9,
+    "time": 375
+   }
+  },
+  {
+   "name": "Wide Dual Stereo",
+   "values": {
+    "depth": 10,
+    "filter": 80,
+    "machine": 3,
+    "mix": 35,
+    "param1": 50,
+    "param2": 16.666666,
+    "repeats": 40,
+    "time": 320
+   }
+  },
+  {
+   "name": "Gallop Rhythm",
+   "values": {
+    "filter": 75,
+    "machine": 4,
+    "mix": 35,
+    "param1": 18.75,
+    "param2": 70,
+    "repeats": 30,
+    "sync": 5,
+    "time": 500
+   }
+  },
+  {
+   "name": "Backwards Dream",
+   "values": {
+    "depth": 15,
+    "filter": 75,
+    "machine": 5,
+    "mix": 50,
+    "param1": 70,
+    "param2": 0,
+    "repeats": 30,
+    "time": 650
+   }
+  },
+  {
+   "name": "Crystal Octaves",
+   "values": {
+    "depth": 10,
+    "filter": 80,
+    "machine": 6,
+    "mix": 40,
+    "param1": 64.2857132,
+    "param2": 60,
+    "repeats": 45,
+    "time": 450
+   }
+  },
+  {
+   "name": "Ducked Vocal Echo",
+   "values": {
+    "filter": 75,
+    "machine": 7,
+    "mix": 40,
+    "param1": 60,
+    "param2": 40,
+    "repeats": 45,
+    "time": 350
+   }
+  },
+  {
+   "name": "Violin Swell Pad",
+   "values": {
+    "depth": 25,
+    "filter": 70,
+    "machine": 8,
+    "mix": 45,
+    "param1": 65,
+    "param2": 100,
+    "repeats": 60,
+    "speed": 20,
+    "time": 700
+   }
+  },
+  {
+   "name": "Broken Radio",
+   "values": {
+    "filter": 90,
+    "grit": 40,
+    "machine": 11,
+    "mix": 40,
+    "param1": 45,
+    "param2": 40,
+    "repeats": 45,
+    "time": 280
+   }
+  }
+ ],
+ "Melon MultiMod": [
+  {
+   "name": "Lush Stereo Chorus",
+   "values": {
+    "depth": 55,
+    "machine": 0,
+    "mix": 50,
+    "param1": 83.3333359,
+    "param2": 75,
+    "speed": 0.699999988,
+    "wave": 0,
+    "width": 75
+   }
+  },
+  {
+   "name": "Jet Flanger",
+   "values": {
+    "depth": 85,
+    "machine": 1,
+    "mix": 50,
+    "param1": 88,
+    "param2": 45,
+    "speed": 0.180000007,
+    "wave": 1,
+    "width": 25
+   }
+  },
+  {
+   "name": "Fast Rotary",
+   "values": {
+    "depth": 70,
+    "machine": 2,
+    "mix": 100,
+    "param1": 40,
+    "param2": 55,
+    "speed": 6.5,
+    "width": 70
+   }
+  },
+  {
+   "name": "Machine Gun Vibe",
+   "values": {
+    "depth": 75,
+    "machine": 3,
+    "mix": 100,
+    "param1": 55,
+    "param2": 25,
+    "speed": 4.5,
+    "wave": 0,
+    "width": 0
+   }
+  },
+  {
+   "name": "Orange Four Stage",
+   "values": {
+    "depth": 70,
+    "machine": 4,
+    "mix": 50,
+    "param1": 25,
+    "param2": 20,
+    "speed": 0.449999988,
+    "wave": 0,
+    "width": 0
+   }
+  },
+  {
+   "name": "Funky Auto Wah",
+   "values": {
+    "depth": 75,
+    "machine": 5,
+    "mix": 100,
+    "param1": 65,
+    "param2": 70,
+    "speed": 3,
+    "width": 0
+   }
+  },
+  {
+   "name": "Talking Vowels",
+   "values": {
+    "depth": 100,
+    "machine": 6,
+    "mix": 100,
+    "param1": 31.25,
+    "param2": 55,
+    "speed": 0.600000024,
+    "wave": 1,
+    "width": 20
+   }
+  },
+  {
+   "name": "Brownface Harmonic",
+   "values": {
+    "depth": 75,
+    "machine": 7,
+    "mix": 100,
+    "param1": 50,
+    "param2": 15,
+    "speed": 5,
+    "wave": 0,
+    "width": 0
+   }
+  },
+  {
+   "name": "Sixteenth Stutter",
+   "values": {
+    "depth": 100,
+    "machine": 8,
+    "mix": 100,
+    "param1": 93.75,
+    "param2": 12,
+    "speed": 8,
+    "sync": 13,
+    "width": 0
+   }
+  },
+  {
+   "name": "Violin Swells",
+   "values": {
+    "depth": 100,
+    "machine": 9,
+    "mix": 100,
+    "param1": 55,
+    "param2": 55
+   }
+  }
+ ],
+ "Melon NAM": [
+  {
+   "name": "Flat (EQ Off)",
+   "values": {
+    "eq_on": 0
+   }
+  },
+  {
+   "name": "Tight High Gain",
+   "values": {
+    "bass": 4,
+    "gate_thr": -60,
+    "middle": 6,
+    "treble": 6
+   }
+  },
+  {
+   "name": "Scooped Metal",
+   "values": {
+    "bass": 7,
+    "gate_thr": -58,
+    "middle": 2.5,
+    "treble": 7
+   }
+  },
+  {
+   "name": "Warm Blues",
+   "values": {
+    "bass": 6,
+    "gate_on": 0,
+    "middle": 6,
+    "treble": 3.5
+   }
+  },
+  {
+   "name": "Bright Clean",
+   "values": {
+    "bass": 4.5,
+    "gate_on": 0,
+    "treble": 7
+   }
+  },
+  {
+   "name": "Mid Push Lead",
+   "values": {
+    "bass": 4,
+    "gate_thr": -65,
+    "middle": 8,
+    "treble": 5.5
+   }
+  },
+  {
+   "name": "Dark Jazz",
+   "values": {
+    "bass": 6,
+    "gate_on": 0,
+    "middle": 4.5,
+    "treble": 2
+   }
+  },
+  {
+   "name": "Hot Input",
+   "values": {
+    "gate_thr": -60,
+    "input": 6
+   }
+  },
+  {
+   "name": "Hot Pickups (-6 dB)",
+   "values": {
+    "input": -6
+   }
+  },
+  {
+   "name": "Raw Model",
+   "values": {
+    "eq_on": 0,
+    "gate_on": 0,
+    "normalize": 0
+   }
+  }
+ ],
+ "Melon Pro EQ": [
+  {
+   "name": "Vocal Presence",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 80,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 2,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 250,
+    "b2_gain": -2.5,
+    "b2_q": 1.20000005,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 3500,
+    "b3_gain": 2.5,
+    "b3_q": 0.899999976,
+    "b3_slope": 1,
+    "b3_stereo": 0,
+    "b3_type": 0,
+    "b3_used": 1,
+    "b4_dynrange": 0,
+    "b4_dynthr": -30,
+    "b4_freq": 12000,
+    "b4_gain": 2,
+    "b4_q": 0.699999988,
+    "b4_slope": 1,
+    "b4_stereo": 0,
+    "b4_type": 3,
+    "b4_used": 1
+   }
+  },
+  {
+   "name": "Kick Punch",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 30,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 3,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 60,
+    "b2_gain": 4,
+    "b2_q": 1.20000005,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 350,
+    "b3_gain": -5,
+    "b3_q": 1.5,
+    "b3_slope": 1,
+    "b3_stereo": 0,
+    "b3_type": 0,
+    "b3_used": 1,
+    "b4_dynrange": 0,
+    "b4_dynthr": -30,
+    "b4_freq": 4000,
+    "b4_gain": 3,
+    "b4_q": 1,
+    "b4_slope": 1,
+    "b4_stereo": 0,
+    "b4_type": 0,
+    "b4_used": 1
+   }
+  },
+  {
+   "name": "Snare Crack",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 80,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 2,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 200,
+    "b2_gain": 2,
+    "b2_q": 1,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 900,
+    "b3_gain": -3,
+    "b3_q": 2,
+    "b3_slope": 1,
+    "b3_stereo": 0,
+    "b3_type": 0,
+    "b3_used": 1,
+    "b4_dynrange": 0,
+    "b4_dynthr": -30,
+    "b4_freq": 5000,
+    "b4_gain": 3,
+    "b4_q": 1,
+    "b4_slope": 1,
+    "b4_stereo": 0,
+    "b4_type": 0,
+    "b4_used": 1,
+    "b5_dynrange": 0,
+    "b5_dynthr": -30,
+    "b5_freq": 10000,
+    "b5_gain": 2,
+    "b5_q": 0.699999988,
+    "b5_slope": 1,
+    "b5_stereo": 0,
+    "b5_type": 3,
+    "b5_used": 1
+   }
+  },
+  {
+   "name": "Acoustic Guitar",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 90,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 2,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 200,
+    "b2_gain": -3,
+    "b2_q": 1,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 3000,
+    "b3_gain": 1.5,
+    "b3_q": 1,
+    "b3_slope": 1,
+    "b3_stereo": 0,
+    "b3_type": 0,
+    "b3_used": 1,
+    "b4_dynrange": 0,
+    "b4_dynthr": -30,
+    "b4_freq": 10000,
+    "b4_gain": 2.5,
+    "b4_q": 0.699999988,
+    "b4_slope": 1,
+    "b4_stereo": 0,
+    "b4_type": 3,
+    "b4_used": 1
+   }
+  },
+  {
+   "name": "Bass Definition",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 35,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 3,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 80,
+    "b2_gain": 2,
+    "b2_q": 1,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 250,
+    "b3_gain": -2.5,
+    "b3_q": 1,
+    "b3_slope": 1,
+    "b3_stereo": 0,
+    "b3_type": 0,
+    "b3_used": 1,
+    "b4_dynrange": 0,
+    "b4_dynthr": -30,
+    "b4_freq": 800,
+    "b4_gain": 2,
+    "b4_q": 1.20000005,
+    "b4_slope": 1,
+    "b4_stereo": 0,
+    "b4_type": 0,
+    "b4_used": 1,
+    "b5_dynrange": 0,
+    "b5_dynthr": -30,
+    "b5_freq": 8000,
+    "b5_gain": 0,
+    "b5_q": 0.699999988,
+    "b5_slope": 1,
+    "b5_stereo": 0,
+    "b5_type": 4,
+    "b5_used": 1
+   }
+  },
+  {
+   "name": "Electric Guitar Cleanup",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 100,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 3,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 400,
+    "b2_gain": -2,
+    "b2_q": 1.39999998,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 2500,
+    "b3_gain": 1.5,
+    "b3_q": 1,
+    "b3_slope": 1,
+    "b3_stereo": 0,
+    "b3_type": 0,
+    "b3_used": 1,
+    "b4_dynrange": 0,
+    "b4_dynthr": -30,
+    "b4_freq": 7000,
+    "b4_gain": 0,
+    "b4_q": 0.699999988,
+    "b4_slope": 2,
+    "b4_stereo": 0,
+    "b4_type": 4,
+    "b4_used": 1
+   }
+  },
+  {
+   "name": "Master Air & Weight",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 20,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 4,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 80,
+    "b2_gain": 1.5,
+    "b2_q": 0.699999988,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 1,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 12000,
+    "b3_gain": 2,
+    "b3_q": 0.699999988,
+    "b3_slope": 1,
+    "b3_stereo": 0,
+    "b3_type": 3,
+    "b3_used": 1
+   }
+  },
+  {
+   "name": "Telephone",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 400,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 6,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 1500,
+    "b2_gain": 6,
+    "b2_q": 1.5,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 3000,
+    "b3_gain": 0,
+    "b3_q": 0.699999988,
+    "b3_slope": 6,
+    "b3_stereo": 0,
+    "b3_type": 4,
+    "b3_used": 1
+   }
+  },
+  {
+   "name": "De-Harsh (Dynamic)",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 30,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 3,
+    "b1_stereo": 0,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": -6,
+    "b2_dynthr": -30,
+    "b2_freq": 3200,
+    "b2_gain": 0,
+    "b2_q": 2,
+    "b2_slope": 1,
+    "b2_stereo": 0,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": -4,
+    "b3_dynthr": -35,
+    "b3_freq": 7000,
+    "b3_gain": 0,
+    "b3_q": 3,
+    "b3_slope": 1,
+    "b3_stereo": 0,
+    "b3_type": 0,
+    "b3_used": 1
+   }
+  },
+  {
+   "name": "Mid/Side Master",
+   "values": {
+    "b1_dynrange": 0,
+    "b1_dynthr": -30,
+    "b1_freq": 120,
+    "b1_gain": 0,
+    "b1_q": 0.699999988,
+    "b1_slope": 1,
+    "b1_stereo": 4,
+    "b1_type": 2,
+    "b1_used": 1,
+    "b2_dynrange": 0,
+    "b2_dynthr": -30,
+    "b2_freq": 300,
+    "b2_gain": -1.5,
+    "b2_q": 1,
+    "b2_slope": 1,
+    "b2_stereo": 3,
+    "b2_type": 0,
+    "b2_used": 1,
+    "b3_dynrange": 0,
+    "b3_dynthr": -30,
+    "b3_freq": 8000,
+    "b3_gain": 2.5,
+    "b3_q": 0.699999988,
+    "b3_slope": 1,
+    "b3_stereo": 4,
+    "b3_type": 3,
+    "b3_used": 1
+   }
+  }
+ ],
+ "Melon Rack": [
+  {
+   "name": "Clean Studio",
+   "values": {
+    "cab_mode": 0,
+    "cab_on": 1,
+    "eq_on": 0,
+    "gate_on": 0
+   }
+  },
+  {
+   "name": "High-Gain Tight",
+   "values": {
+    "eq_1": -3,
+    "eq_2": -1,
+    "eq_4": 2,
+    "eq_on": 1,
+    "eq_pos": 0,
+    "gate_on": 1,
+    "gate_thr": -55
+   }
+  },
+  {
+   "name": "Scooped Metal",
+   "values": {
+    "eq_1": 2,
+    "eq_3": -4,
+    "eq_4": -2,
+    "eq_5": 2,
+    "eq_6": 1,
+    "eq_on": 1,
+    "eq_pos": 2,
+    "gate_on": 1,
+    "gate_thr": -60
+   }
+  },
+  {
+   "name": "Warm Blues",
+   "values": {
+    "eq_1": 1,
+    "eq_2": 1,
+    "eq_5": -2,
+    "eq_6": -3,
+    "eq_on": 1,
+    "eq_pos": 2
+   }
+  },
+  {
+   "name": "Bright Clean",
+   "values": {
+    "eq_2": -2,
+    "eq_5": 2,
+    "eq_6": 3,
+    "eq_on": 1,
+    "eq_pos": 2
+   }
+  },
+  {
+   "name": "Mid Push Lead",
+   "values": {
+    "eq_1": -2,
+    "eq_3": 2,
+    "eq_4": 4,
+    "eq_5": 1,
+    "eq_on": 1,
+    "eq_pos": 1
+   }
+  },
+  {
+   "name": "Amp Only (No Cab)",
+   "values": {
+    "cab_on": 0
+   }
+  },
+  {
+   "name": "Blended Cabinets",
+   "values": {
+    "cab_blend": 50,
+    "cab_mode": 1,
+    "cab_on": 1
+   }
+  },
+  {
+   "name": "Pedal Off",
+   "values": {
+    "a_on": 0
+   }
+  },
+  {
+   "name": "Quiet Bedroom",
+   "values": {
+    "eq_1": -2,
+    "eq_6": -4,
+    "eq_on": 1,
+    "eq_pos": 2,
+    "gate_on": 1,
+    "gate_thr": -65,
+    "output": -6
+   }
+  }
+ ],
+ "Melon Reverberare": [
+  {
+   "name": "Small Studio Room",
+   "values": {
+    "decay": 0.800000012,
+    "machine": 0,
+    "mix": 25,
+    "mod": 15,
+    "param1": 35,
+    "param2": 55,
+    "predelay": 5,
+    "tone": 55
+   }
+  },
+  {
+   "name": "Concert Hall",
+   "values": {
+    "decay": 3.5,
+    "machine": 1,
+    "mix": 30,
+    "mod": 25,
+    "param1": 70,
+    "param2": 55,
+    "predelay": 25,
+    "tone": 45
+   }
+  },
+  {
+   "name": "Vocal Plate",
+   "values": {
+    "decay": 2.20000005,
+    "machine": 2,
+    "mix": 25,
+    "mod": 20,
+    "param1": 55,
+    "param2": 45,
+    "predelay": 30,
+    "tone": 60
+   }
+  },
+  {
+   "name": "Surf Spring",
+   "values": {
+    "decay": 2.5,
+    "machine": 3,
+    "mix": 35,
+    "mod": 10,
+    "param1": 70,
+    "param2": 75,
+    "predelay": 0,
+    "tone": 60
+   }
+  },
+  {
+   "name": "Blooming Ambience",
+   "values": {
+    "decay": 6,
+    "machine": 5,
+    "mix": 40,
+    "mod": 45,
+    "param1": 60,
+    "param2": 50,
+    "predelay": 40,
+    "tone": 40
+   }
+  },
+  {
+   "name": "Endless Cloud",
+   "values": {
+    "decay": 12,
+    "machine": 6,
+    "mix": 50,
+    "mod": 50,
+    "param1": 85,
+    "param2": 50,
+    "predelay": 50,
+    "tone": 40
+   }
+  },
+  {
+   "name": "Angelic Choir",
+   "values": {
+    "decay": 5,
+    "machine": 7,
+    "mix": 40,
+    "mod": 35,
+    "param1": 50,
+    "param2": 60,
+    "predelay": 30,
+    "tone": 50
+   }
+  },
+  {
+   "name": "Octave Shimmer",
+   "values": {
+    "decay": 8,
+    "machine": 8,
+    "mix": 40,
+    "mod": 40,
+    "param1": 50,
+    "param2": 55,
+    "predelay": 40,
+    "tone": 55
+   }
+  },
+  {
+   "name": "Tape Echo Verb",
+   "values": {
+    "decay": 3,
+    "machine": 9,
+    "mix": 35,
+    "mod": 30,
+    "param1": 45,
+    "param2": 50,
+    "predelay": 0,
+    "tone": 40
+   }
+  },
+  {
+   "name": "Gated 80s Drums",
+   "values": {
+    "decay": 0.449999988,
+    "machine": 10,
+    "mix": 30,
+    "mod": 0,
+    "param1": 50,
+    "param2": 70,
+    "predelay": 0,
+    "tone": 55
+   }
+  }
+ ],
+ "Melon Shifter": [
+  {
+   "name": "Octave Up",
+   "values": {
+    "mix": 45,
+    "mode": 1,
+    "pitchA": 12,
+    "tone": 12000,
+    "voiceB": 0
+   }
+  },
+  {
+   "name": "Octave Down",
+   "values": {
+    "mix": 55,
+    "mode": 1,
+    "pitchA": -12,
+    "tone": 8000,
+    "voiceB": 0
+   }
+  },
+  {
+   "name": "Octaves Both Ways",
+   "values": {
+    "mix": 50,
+    "mode": 1,
+    "pitchA": 12,
+    "pitchB": -12,
+    "voiceB": 1,
+    "width": 40
+   }
+  },
+  {
+   "name": "Fifth Above",
+   "values": {
+    "mix": 40,
+    "mode": 0,
+    "pitchA": 7,
+    "voiceB": 0
+   }
+  },
+  {
+   "name": "Major Triad",
+   "values": {
+    "mix": 45,
+    "mode": 2,
+    "pitchA": 4,
+    "pitchB": 7,
+    "voiceB": 1,
+    "width": 50
+   }
+  },
+  {
+   "name": "Wide Doubler",
+   "values": {
+    "delay": 18,
+    "detuneA": 9,
+    "detuneB": -9,
+    "mix": 45,
+    "mode": 0,
+    "pitchA": 0,
+    "pitchB": 0,
+    "voiceB": 1,
+    "width": 100
+   }
+  },
+  {
+   "name": "Down a Whole Step",
+   "values": {
+    "mix": 100,
+    "mode": 0,
+    "pitchA": -2,
+    "voiceB": 0
+   }
+  },
+  {
+   "name": "Baritone",
+   "values": {
+    "mix": 100,
+    "mode": 1,
+    "pitchA": -5,
+    "pitchB": -12,
+    "tone": 9000,
+    "voiceB": 1,
+    "width": 20
+   }
+  },
+  {
+   "name": "Shimmer Climb",
+   "values": {
+    "delay": 250,
+    "feedback": 55,
+    "mix": 35,
+    "mode": 2,
+    "pitchA": 12,
+    "tone": 9000,
+    "voiceB": 0
+   }
+  },
+  {
+   "name": "Spiral Fifths",
+   "values": {
+    "delay": 320,
+    "feedback": 50,
+    "mix": 35,
+    "mode": 1,
+    "pitchA": 7,
+    "pitchB": -5,
+    "tone": 7000,
+    "voiceB": 1,
+    "width": 90
+   }
+  }
+ ],
+ "Melon Simple Gate": [
+  {
+   "name": "High-Gain Rhythm",
+   "values": {
+    "hold": 20,
+    "instrument": 0,
+    "release": 60,
+    "threshold": -50
+   }
+  },
+  {
+   "name": "Djent Staccato",
+   "values": {
+    "hold": 5,
+    "instrument": 0,
+    "release": 25,
+    "threshold": -42
+   }
+  },
+  {
+   "name": "Lead Sustain",
+   "values": {
+    "hold": 80,
+    "instrument": 0,
+    "release": 400,
+    "threshold": -68
+   }
+  },
+  {
+   "name": "Clean Hum Cut",
+   "values": {
+    "hold": 50,
+    "instrument": 0,
+    "release": 250,
+    "threshold": -72
+   }
+  },
+  {
+   "name": "Fuzz Tamer",
+   "values": {
+    "hold": 30,
+    "instrument": 0,
+    "release": 120,
+    "threshold": -55
+   }
+  },
+  {
+   "name": "Doom Ring-Out",
+   "values": {
+    "hold": 120,
+    "instrument": 0,
+    "release": 600,
+    "threshold": -60
+   }
+  },
+  {
+   "name": "Bass Pick Tight",
+   "values": {
+    "hold": 30,
+    "instrument": 1,
+    "release": 80,
+    "threshold": -50
+   }
+  },
+  {
+   "name": "Bass Fingerstyle",
+   "values": {
+    "hold": 60,
+    "instrument": 1,
+    "release": 200,
+    "threshold": -62
+   }
+  },
+  {
+   "name": "Bass Drive Gate",
+   "values": {
+    "hold": 25,
+    "instrument": 1,
+    "release": 70,
+    "threshold": -48
+   }
+  },
+  {
+   "name": "Slap & Pop",
+   "values": {
+    "hold": 15,
+    "instrument": 1,
+    "release": 50,
+    "threshold": -52
+   }
+  }
+ ],
+ "Melon Trem": [
+  {
+   "name": "Surf Shimmer",
+   "values": {
+    "depth": 60,
+    "rate": 6,
+    "wave": 0
+   }
+  },
+  {
+   "name": "Vintage Amp Trem",
+   "values": {
+    "depth": 45,
+    "rate": 4.5,
+    "wave": 20
+   }
+  },
+  {
+   "name": "Slow Pulse",
+   "values": {
+    "depth": 50,
+    "rate": 1.5,
+    "wave": 10
+   }
+  },
+  {
+   "name": "Gentle Throb",
+   "values": {
+    "depth": 30,
+    "rate": 2.5,
+    "wave": 35
+   }
+  },
+  {
+   "name": "Choppy Square",
+   "values": {
+    "depth": 90,
+    "rate": 6.5,
+    "wave": 90
+   }
+  },
+  {
+   "name": "Helicopter",
+   "values": {
+    "depth": 100,
+    "rate": 12,
+    "wave": 100
+   }
+  },
+  {
+   "name": "Eighth Chop",
+   "values": {
+    "depth": 100,
+    "sync": 10,
+    "wave": 100
+   }
+  },
+  {
+   "name": "Triplet Swing",
+   "values": {
+    "depth": 75,
+    "sync": 12,
+    "wave": 60
+   }
+  },
+  {
+   "name": "Stereo Swirl",
+   "values": {
+    "depth": 70,
+    "rate": 3,
+    "stereo": 1,
+    "wave": 20
+   }
+  },
+  {
+   "name": "Ambient Pan",
+   "values": {
+    "depth": 80,
+    "rate": 0.600000024,
+    "stereo": 1,
+    "wave": 0
+   }
+  }
+ ],
+ "Melon Tuner": [
+  {
+   "name": "Guitar Standard",
+   "values": {
+    "tuning": 1
+   }
+  },
+  {
+   "name": "Guitar Drop D",
+   "values": {
+    "tuning": 4
+   }
+  },
+  {
+   "name": "Guitar Eb Standard",
+   "values": {
+    "tuning": 2
+   }
+  },
+  {
+   "name": "Guitar Drop C",
+   "values": {
+    "threshold": -65,
+    "tuning": 5
+   }
+  },
+  {
+   "name": "Guitar DADGAD",
+   "values": {
+    "tuning": 6
+   }
+  },
+  {
+   "name": "Guitar Open G",
+   "values": {
+    "tuning": 7
+   }
+  },
+  {
+   "name": "7-String Standard",
+   "values": {
+    "threshold": -65,
+    "tuning": 9
+   }
+  },
+  {
+   "name": "Bass Standard",
+   "values": {
+    "smoothing": 60,
+    "tuning": 10
+   }
+  },
+  {
+   "name": "Bass 5-String",
+   "values": {
+    "smoothing": 65,
+    "threshold": -65,
+    "tuning": 11
+   }
+  },
+  {
+   "name": "Silent Stage Strobe",
+   "values": {
+    "display": 1,
+    "mute": 1,
+    "smoothing": 30,
+    "tuning": 0
+   }
+  }
+ ]
+}

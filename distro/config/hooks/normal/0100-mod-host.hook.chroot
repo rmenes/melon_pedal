@@ -1,0 +1,26 @@
+#!/bin/sh
+# Builds mod-host (MOD Audio's headless LV2 host, GPL-3) from source: Debian doesn't package it.
+# Pinned to a known commit so every ISO gets the same host; bump MOD_HOST_REF to update.
+set -e
+
+MOD_HOST_REF=12335c2653740be7fe9ce5b4e017f4086bd5c071     # moddevices/mod-host master, 2026-10-19
+BUILD_DEPS="build-essential git pkg-config libjack-jackd2-dev liblilv-dev lv2-dev libreadline-dev libfftw3-dev"
+
+apt-get install -y --no-install-recommends $BUILD_DEPS
+rm -rf /tmp/mod-host
+git clone -q https://github.com/moddevices/mod-host /tmp/mod-host
+cd /tmp/mod-host
+git checkout -q "$MOD_HOST_REF"
+make -j"$(nproc)"
+make install PREFIX=/usr/local
+cd /
+rm -rf /tmp/mod-host
+
+# drop the compilers and headers again (the runtime libraries are in the package list, so they stay)
+apt-mark auto $BUILD_DEPS >/dev/null
+apt-get autoremove -y --purge
+
+if ldd /usr/local/bin/mod-host | grep "not found"; then
+    echo "mod-host is missing libraries (see above)"; exit 1
+fi
+echo "mod-host installed: $(command -v mod-host)"

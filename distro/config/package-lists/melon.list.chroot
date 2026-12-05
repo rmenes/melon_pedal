@@ -1,0 +1,59 @@
+# Melon StudioFX packages (Debian 13 "trixie", amd64). The RT kernel comes from auto/config.
+
+# live system
+live-boot
+live-config
+live-config-systemd
+systemd-sysv
+sudo
+
+# audio engine: JACK2 + runtime libraries of mod-host (built from source by hook 0100)
+jackd2
+alsa-utils
+libjack-jackd2-0
+liblilv-0-0
+libreadline8t64
+libfftw3-single3
+libfftw3-double3
+lilv-utils
+
+# what the Melon Plugins (JUCE, LV2) link against
+libasound2t64
+libfreetype6
+libfontconfig1
+libcurl4t64
+
+# melon-pedald, melon-display, melon-ble
+python3
+python3-lilv
+python3-numpy
+python3-pil
+python3-jack-client
+python3-dbus
+python3-gi
+bluez
+fonts-dejavu-core
+
+# network: Wi-Fi/Ethernet, melon.local, SSH (off by default)
+network-manager
+wpasupplicant
+avahi-daemon
+libnss-mdns
+openssh-server
+iw
+rfkill
+ca-certificates
+
+# PC hardware: laptop audio (SOF), CPU microcode
+firmware-sof-signed
+intel-microcode
+amd64-microcode
+pciutils
+usbutils
+
+# tools for a terminal on tty2
+nano
+less
+unzip
+curl
+htop

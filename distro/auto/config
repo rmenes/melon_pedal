@@ -1,0 +1,21 @@
+#!/bin/sh
+# live-build settings for Melon StudioFX (run by "lb config"; see ../README.md)
+set -e
+
+lb config noauto \
+    --mode debian \
+    --distribution trixie \
+    --architectures amd64 \
+    --archive-areas "main contrib non-free non-free-firmware" \
+    --linux-flavours rt-amd64 \
+    --binary-images iso-hybrid \
+    --debian-installer none \
+    --apt-recommends false \
+    --firmware-chroot true \
+    --memtest none \
+    --iso-application "Melon StudioFX" \
+    --iso-publisher "Melon Audio" \
+    --iso-volume "MELON_STUDIOFX" \
+    --image-name melon-studiofx \
+    --bootappend-live "boot=live components persistence hostname=melon username=melon quiet loglevel=3 systemd.show_status=false consoleblank=0 vt.global_cursor_default=0 threadirqs" \
+    "${@}"

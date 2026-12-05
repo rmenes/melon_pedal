@@ -124,6 +124,24 @@ object LibPath {
 
 data class PresetInfo(val name: String, val pluginName: String)
 
+/** One preset of a plugin (ev "pp"): factory presets are read-only, user presets are .melonpreset files. */
+data class PluginPreset(val name: String, val factory: Boolean)
+
+/**
+ * Presets of the selected block's plugin, like the preset row of Melon Plugins on the computer (ev "pp").
+ * [cur] = the block's preset in [list] (-1 = none); [edited] = changed since it was loaded or saved.
+ */
+data class PluginPresets(
+    val gen: Int,
+    val plugin: String,
+    val list: List<PluginPreset>,
+    val cur: Int,
+    val name: String,
+    val edited: Boolean,
+) {
+    val userNames: Set<String> get() = list.filter { !it.factory }.map { it.name.lowercase() }.toSet()
+}
+
 data class LoadedPlugin(
     val gen: Int,
     val index: Int,
@@ -224,6 +242,8 @@ data class PedalState(
     val splitSupported: Boolean = false,      // pedal has the split output (hello "features" or ev "split")
     val split: SplitState? = null,
     val splitListing: LibListing? = null,     // IR folder for the split cab (gen unused)
+    val pluginPresetsSupported: Boolean = false,   // pedal has per-plugin presets (hello "features")
+    val pp: PluginPresets? = null,            // presets of the selected block's plugin
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -255,6 +275,11 @@ object Protocol {
     fun moveBlock(b: Int, to: Int) = op("move_block").put("b", b).put("to", to).toString()
     fun blockOn(b: Int, on: Boolean) = op("block_on").put("b", b).put("on", on).toString()
     fun selectBlock(b: Int) = op("select_block").put("b", b).toString()
+
+    // presets of the selected block's plugin (gen = the plugin they are meant for)
+    fun ppLoad(gen: Int, i: Int) = op("pp_load").put("gen", gen).put("i", i).toString()
+    fun ppSave(gen: Int, name: String) = op("pp_save").put("gen", gen).put("name", name).toString()
+    fun ppDelete(gen: Int, i: Int) = op("pp_delete").put("gen", gen).put("i", i).toString()
 
     fun getAudio() = op("get").put("what", "audio").toString()
     fun getAll() = op("get").put("what", "all").toString()
@@ -383,7 +408,8 @@ object Protocol {
                 s.copy(pedalName = o.optString("name", s.pedalName), helloSeen = true,
                        chainSupported = s.chainSupported || has("chain"),
                        audioSupported = s.audioSupported || has("audio"),
-                       splitSupported = s.splitSupported || has("split"))
+                       splitSupported = s.splitSupported || has("split"),
+                       pluginPresetsSupported = s.pluginPresetsSupported || has("plugin_presets"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -416,6 +442,7 @@ object Protocol {
                     listing = null,
                     layout = null,
                     bandIdx = null,
+                    pp = null,
                 )
             }
             "state" -> {
@@ -503,6 +530,23 @@ object Protocol {
                         files = strings(o.optJSONArray("files")).filterNotNull(),
                         current = if (o.isNull("current")) null else o.optString("current"),
                         total = o.optInt("total"),
+                    ),
+                )
+            }
+            "pp" -> {
+                if (s.plugin != null && o.optInt("gen") != s.plugin.gen) return s
+                val arr = o.optJSONArray("list") ?: JSONArray()
+                s.copy(
+                    pluginPresetsSupported = true,
+                    pp = PluginPresets(
+                        gen = o.optInt("gen"),
+                        plugin = o.optString("plugin"),
+                        list = (0 until arr.length()).map {
+                            arr.getJSONObject(it).let { p -> PluginPreset(p.optString("name"), p.optBoolean("f")) }
+                        },
+                        cur = o.optInt("cur", -1),
+                        name = o.optString("name", ""),
+                        edited = o.optBoolean("edited"),
                     ),
                 )
             }

@@ -17,6 +17,11 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     select_block {"op":"select_block","b":3}                 the block on the knobs / Sound screen
     load_preset  {"op":"load_preset","slot":0}               0-23
     save_preset  {"op":"save_preset","slot":0,"name":"Crunch"}
+    pp_load      {"op":"pp_load","gen":3,"i":2}              plugin preset i (index into ev "pp" list) into the
+                                                             selected block
+    pp_save      {"op":"pp_save","gen":3,"name":"My Lead"}   save the selected block as a user preset of its plugin
+                                                             (same name = replace; factory names are refused)
+    pp_delete    {"op":"pp_delete","gen":3,"i":12}           delete a user preset (factory ones can't be)
     lib_list     {"op":"lib_list","gen":3,"i":8,"folder":"Marshall"}  folder of a library control ("" = top)
     set_file     {"op":"set_file","gen":3,"i":8,"path":"Marshall/JCM800.nam"}   path null = no file
     audio_set    {"op":"audio_set","in":"1+2","out":"3+4"}   inputs / outputs of the interface (either may be
@@ -37,6 +42,12 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  cost = DSP % one new block of it adds before the 1.1 chain factor (Melon NAM: with a model
                  at Full; cost_light = at Light)
     presets      {"ev":"presets","bank_size":6,"slots":[null | {"name","plugin_name","plugin"}]}
+    pp           {"ev":"pp","gen":3,"plugin":"Melon Chorus","list":[{"name":"Default","f":true},...],
+                  "cur":2,"name":"Wide","edited":false}       presets of the selected block's plugin (f = factory,
+                                                             read-only; then the user's .melonpreset files, as on the
+                                                             computer). cur = the block's preset (-1 = none). Sent
+                                                             after hello, on get "pp", and when the list or cur /
+                                                             edited changes
     plugin       {"ev":"plugin","gen":3,"i":4,"name","uri","controls":[{"l","min","max","d","u","k","log","o"}]}
                  k = "float" | "int" | "toggle" | "enum";  o = [[value,label],...] for enums
                  lib = "NAM" | "IR" for Melon NAM / Melon Cab file controls (model_index / ir_index)
@@ -82,7 +93,7 @@ WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 
 PROTO = 1
 VERSION = "0.5"
-FEATURES = ["chain", "audio", "split"]
+FEATURES = ["chain", "audio", "split", "plugin_presets"]
 
 
 def _kind(c):
@@ -168,6 +179,7 @@ class RemoteHub:
         self.gen = 0
         self._plugin = None          # (block, plugin) last announced
         self._presets_sig = None
+        self._pp_sig = None
         self._mode_sent = None
         self.wifi = None
 
@@ -248,6 +260,21 @@ class RemoteHub:
             slots.append({"name": pr["name"], "plugin_name": pr.get("plugin_name", ""),
                           "plugin": pr["plugin"]} if pr else None)
         return {"ev": "presets", "bank_size": BANK_SIZE, "slots": slots}
+
+    def msg_pp(self):
+        p = self.pedal
+        entries = p.pp_entries()
+        cur, name, edited = p.pp_state(entries)
+        return {"ev": "pp", "gen": self.gen, "plugin": p.plugin.name if p.chain else "",
+                "list": [{"name": e["name"], "f": e["factory"]} for e in entries],
+                "cur": cur, "name": name, "edited": edited}
+
+    def _send_pp(self, force=False):
+        msg = self.msg_pp()
+        sig = json.dumps(msg)
+        if force or sig != self._pp_sig:
+            self._pp_sig = sig
+            self.broadcast(msg)
 
     def msg_plugin(self):
         p = self.pedal
@@ -347,6 +374,10 @@ class RemoteHub:
             self._presets_sig = sig
             self.broadcast(self.msg_presets())
         self.broadcast(self.msg_state())
+        try:
+            self._send_pp()
+        except Exception as e:              # a broken preset folder must not stop the app updates
+            print(f"! remote pp: {e!r}")
 
     def mode_changed(self):
         """Pedal opened its browser / save screen: apps show it (only once per change)."""
@@ -360,6 +391,11 @@ class RemoteHub:
         except (AttributeError, ValueError):
             return
         self.broadcast({"ev": "param", "gen": self.gen, "i": i, "v": value})
+        if p.block is not None and p.block.preset:     # the "*" of the plugin preset may have changed
+            try:
+                self._send_pp()
+            except Exception as e:
+                print(f"! remote pp: {e!r}")
 
     # ------------------------------------------------------------- messages in
     def _handle(self, client, line):
@@ -378,7 +414,7 @@ class RemoteHub:
                                  "features": FEATURES})
                     # each part on its own: one that fails (e.g. jack_lsp hanging) must not hold back the rest
                     for make in (self.msg_plugins, self.msg_presets, self.msg_plugin, self.msg_state,
-                                 self.msg_audio, self.msg_split):
+                                 self.msg_audio, self.msg_split, self.msg_pp):
                         try:
                             client.send(make())
                         except Exception as e:
@@ -387,7 +423,7 @@ class RemoteHub:
                     what = msg.get("what", "all")
                     makers = {"plugins": self.msg_plugins, "presets": self.msg_presets,
                               "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio,
-                              "split": self.msg_split}
+                              "split": self.msg_split, "pp": self.msg_pp}
                     for k, make in makers.items():
                         if what in ("all", k):
                             client.send(make())
@@ -431,6 +467,8 @@ class RemoteHub:
                         client.send({"ev": "error", "msg": "a plugin of this preset is not installed"})
                 elif op == "save_preset":
                     self._save(msg)
+                elif op in ("pp_load", "pp_save", "pp_delete"):
+                    self._pp(client, op, msg)
                 elif op == "lib_list":
                     client.send(self._lib_list(msg))
                 elif op == "set_file":
@@ -532,6 +570,24 @@ class RemoteHub:
             p.show_page()                 # LCD + full state to the apps (file name, EDITED)
         else:
             self._sync()
+
+    def _pp(self, client, op, msg):
+        p = self.pedal
+        if msg.get("gen", self.gen) != self.gen:
+            return client.send({"ev": "error", "msg": "the block changed; try again"})
+        if op == "pp_load":
+            p.mode = "play"
+            p.load_plugin_preset(int(msg["i"]))
+        elif op == "pp_save":
+            name = " ".join(str(msg.get("name", "")).split())[:64]
+            p.save_plugin_preset(name)
+            if p.mode == "play":
+                p.show_page()
+        else:
+            p.delete_plugin_preset(int(msg["i"]))
+            if p.mode == "play":
+                p.show_page()
+        self._send_pp(force=True)
 
     def _save(self, msg):
         p = self.pedal

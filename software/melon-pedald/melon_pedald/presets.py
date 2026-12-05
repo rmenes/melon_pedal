@@ -84,6 +84,8 @@ def chain_entries(blocks):
         files = {k: v for k, v in b.files.items() if v}
         if files:
             entry["files"] = files
+        if getattr(b, "preset", ""):
+            entry["preset"] = b.preset        # the block's plugin preset (name only, for the LCD / apps)
         chain.append(entry)
     return chain
 

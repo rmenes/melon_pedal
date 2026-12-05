@@ -42,6 +42,8 @@ class Display:
         chain = getattr(pedal, "chain", [])
         blk = f"{pedal.cur + 1}/{len(chain)} · " if len(chain) > 1 else ""
         off = " · OFF" if chain and not pedal.block.on else ""
+        pp = pedal.pp_label() if chain and hasattr(pedal, "pp_label") else ""
+        off += f" · {pp}" if pp else ""            # the block's plugin preset ("Saw Lead *")
         if preset:
             bank = f"BANK {pedal.slot // 6 + 1}"
             band = {"number": f"{pedal.slot % 6 + 1:02d}", "name": preset["name"], "edited": pedal.edited}
@@ -99,7 +101,22 @@ class Display:
                              "meta": (p.get("plugin_name", "").replace("Melon ", "") if p else ""),
                              "mark": "▶" if i == pedal.slot else ""})
             lst = {"title": "Presets", "right": f"BANK {pedal.sel // BANK_SIZE + 1} of {BANKS}",
-                   "hints": [["1", "move · back"], ["2", "plugins"], ["4", "push: load", True]]}
+                   "hints": [["1", "move · back"], ["2", "plugin presets"], ["3", "plugins"], ["4", "push: load", True]]}
+        elif pedal.tab == "pp":
+            entries = pedal.browser_rows()
+            cur, _, edited = pedal.pp_state(entries[1:])
+            rows = [{"n": "+", "name": "Save as new preset", "meta": ""}]
+            for i, e in enumerate(entries[1:]):
+                rows.append({"n": "F" if e["factory"] else f"{sum(1 for x in entries[1:i + 1] if not x['factory']) + 1:02d}",
+                             "name": e["name"], "meta": "factory" if e["factory"] else "user",
+                             "mark": "▶" if i == cur else ""})
+            sel = entries[pedal.sel] if 0 <= pedal.sel < len(entries) else None
+            hints = [["1", "move · back"], ["2", "plugins"]]
+            if sel is not None and not sel["factory"]:
+                hints.append(["3", "push: overwrite"])
+            hints.append(["4", "push: save" if sel is None else "push: load", True])
+            lst = {"title": f"{pedal.plugin.name.replace('Melon ', '')} presets"[:22],
+                   "right": f"{len(entries) - 1} presets", "hints": hints}
         elif pedal.tab == "audio":
             from . import audio_io
             cur_in, cur_out = pedal.io_current()
@@ -158,7 +175,8 @@ class Display:
             "tiles": [
                 {"label": "cursor · push: cancel", "value": f"◂ {cur + 1}/{len(name)} ▸"},
                 {"label": "turn: character", "value": "space" if ch == " " else ch},
-                {"label": "turn: slot", "value": where},
+                {"label": "plugin preset" if getattr(pedal, "save_kind", "chain") == "pp" else "turn: slot",
+                 "value": where},
                 {"label": "push", "value": "Save", "accent": True},
             ]}})
 

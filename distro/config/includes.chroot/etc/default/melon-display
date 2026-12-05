@@ -1,0 +1,4 @@
+# Melon StudioFX: draw the pedal screen on the monitor (framebuffer) instead of the SPI LCD.
+# After a change: sudo systemctl restart melon-display
+#   --fb-scale 3      fixed zoom (default: as large as fits)
+MELON_DISPLAY_ARGS="--fb /dev/fb0"

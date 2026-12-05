@@ -1,0 +1,35 @@
+#!/bin/sh
+# Turns the Melon pedal software (copied in by build.sh) into the services that start at boot:
+# JACK -> mod-host -> melon-pedald, plus melon-display (on the monitor) and melon-ble (phone app).
+set -e
+
+U=melon                                   # live-config creates this user at boot (username=melon)
+UNITS=/usr/share/melon-studiofx/units
+
+for f in "$UNITS"/*.service; do
+    sed -e "s#__USER__#$U#g" \
+        -e "s#__MODHOST__#/usr/local/bin/mod-host#g" \
+        -e "s#__PEDALD_DIR__#/opt/melon-pedald#g" \
+        -e "s#__BLE_DIR__#/opt/melon-ble#g" \
+        "$f" > "/etc/systemd/system/$(basename "$f")"
+done
+cp "$UNITS/melon-pedal.target" /etc/systemd/system/
+
+systemctl enable melon-pedal.target melon-jack.service melon-modhost.service \
+    melon-pedald.service melon-display.service melon-ble.service
+systemctl enable NetworkManager.service avahi-daemon.service bluetooth.service
+systemctl disable ssh.service 2>/dev/null || true      # turn on with: sudo systemctl enable --now ssh
+systemctl mask getty@tty1.service                       # tty1 belongs to the pedal screen
+
+# Checks: fail the build here rather than on the stage
+python3 -c "import lilv, numpy, PIL, jack, dbus, gi" || { echo "a Python package is missing"; exit 1; }
+n=0
+for so in /usr/lib/lv2/*.lv2/*.so; do
+    [ -e "$so" ] || continue
+    n=$((n + 1))
+    if ldd "$so" | grep -q "not found"; then
+        echo "missing libraries for $so:"; ldd "$so" | grep "not found"; exit 1
+    fi
+done
+[ "$n" -gt 0 ] || { echo "no LV2 plugins in /usr/lib/lv2"; exit 1; }
+echo "Melon StudioFX: $n LV2 plugin binaries checked"

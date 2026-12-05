@@ -4,6 +4,7 @@
     python3 -m melon_display --test          # colour bars + TOP arrow (set rotation/invert/bgr)
     python3 -m melon_display --demo          # fake knob moves, no controller needed
     python3 -m melon_display --png out/      # render sample screens to PNG files (no hardware)
+    python3 -m melon_display --fb /dev/fb0   # monitor instead of the LCD (Melon StudioFX on a PC)
 """
 import argparse
 import copy
@@ -275,6 +276,8 @@ def main():
     ap.add_argument("--rst", type=int, default=24)
     ap.add_argument("--offset-x", type=int, default=0)
     ap.add_argument("--offset-y", type=int, default=0)
+    ap.add_argument("--fb", metavar="DEV", help="draw on a Linux framebuffer (e.g. /dev/fb0) instead of the SPI LCD")
+    ap.add_argument("--fb-scale", type=float, default=0, help="zoom on the framebuffer (0 = fit the screen)")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--test", action="store_true")
     g.add_argument("--demo", action="store_true")
@@ -285,10 +288,15 @@ def main():
         render_pngs(a.png)
         return
 
-    from .st7789 import ST7789
-    lcd = ST7789(dc=a.dc, rst=a.rst, speed_hz=a.spi_hz, rotation=a.rotation,
-                 invert=not a.no_invert, bgr=a.bgr, offset_x=a.offset_x, offset_y=a.offset_y)
-    lcd.settings = (a.rotation, not a.no_invert, a.bgr)
+    if a.fb:
+        from .fbdev import FrameBuffer
+        lcd = FrameBuffer(a.fb, scale=a.fb_scale)
+        lcd.settings = (90, True, False)              # test pattern: no panel options on a monitor
+    else:
+        from .st7789 import ST7789
+        lcd = ST7789(dc=a.dc, rst=a.rst, speed_hz=a.spi_hz, rotation=a.rotation,
+                     invert=not a.no_invert, bgr=a.bgr, offset_x=a.offset_x, offset_y=a.offset_y)
+        lcd.settings = (a.rotation, not a.no_invert, a.bgr)
     screen = Screen(lcd)
     try:
         if a.test:

@@ -13,7 +13,11 @@ Footswitch-knobs A-D (play screen):
   hold C     -> save preset
   hold D     -> preset / plugin browser
 
-Browser:  turn A = move · press A = back · press B = presets <-> plugins · press D = load
+Browser:  turn A = move · press A = back · press B = next tab (presets > plugin presets > plugins > audio)
+          presets tab: press D = load · press C = plugins tab
+          plugin presets tab (presets of the selected block's plugin, like the plugin's preset row on
+          the computer): press D = load (first row: save the block's sound as a new preset)
+          · press C = overwrite the selected user preset with the block's sound
           plugins tab: press D = replace the selected block · press C = add as a new block
 Files:    (turning the Library Model / Library IR knob of Melon NAM / Melon Cab opens it)
           that knob: turn = one by one, press = open folder / choose file
@@ -38,7 +42,7 @@ import sys
 import threading
 import time
 
-from . import audio_io, catalog, library, tuner, views
+from . import audio_io, catalog, library, plugin_presets, tuner, views
 from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, Block, CostTable, _slug,
                     insert_position, open_meter)
 from .display import Display
@@ -69,7 +73,7 @@ class ChainError(RuntimeError):
 
 class Pedal:
     def __init__(self, engine, plugins, capture, playback, display=None, presets=None, costs=None, meter=None,
-                 split=None):
+                 split=None, plugin_presets_store=None):
         self.engine = engine
         self.plugins = plugins
         self.capture = capture
@@ -104,6 +108,8 @@ class Pedal:
         self.fb_closed = (None, 0.0)     # (knob, time): ignore that knob briefly after choosing
         self.split = split or SplitStore(path=None)   # split output settings (split.py)
         self.split_block = None          # the loaded split cab (a Block outside the chain) or None
+        self.pp = plugin_presets_store or plugin_presets.PluginPresets()   # presets of one plugin
+        self.save_kind = "chain"         # save screen: "chain" (24 slots) or "pp" (plugin preset)
 
     # --- the selected block ---
     @property
@@ -388,6 +394,7 @@ class Pedal:
         b.plugin = plugin
         b.values = {c.key: c.default for c in plugin.controls}
         b.files = {}
+        b.preset, b.preset_ref = "", {}
         for c in plugin.controls:
             if values and c.key in values and self.lib_of(c) is None:
                 b.values[c.key] = float(values[c.key])
@@ -511,6 +518,7 @@ class Pedal:
                         b.values[c.key] = v
                         self.send(c, v, b)
                 self._apply_files(saved, e.get("files"), b)
+                self._pp_from_entry(b, e)
                 if b.on != e.get("on", True):
                     b.on = e.get("on", True)
                     self.apply_bypass(b)
@@ -523,6 +531,7 @@ class Pedal:
                 self.chain.append(b)
                 try:
                     self._load_block(b, b.plugin, e.get("values"), e.get("files"))
+                    self._pp_from_entry(b, e)
                 except ModHostError as err:
                     print(f"! {err}")
                     self.chain.remove(b)
@@ -624,6 +633,103 @@ class Pedal:
             raise ChainError("the chain is empty: add a block before saving")
         self.presets.put(slot, name, self.chain, self.cur)
         self.slot = slot
+
+    # --- plugin presets: the selected block's plugin, like its preset row on the computer ---
+    def _pp_libs(self, b=None):
+        b = b or self.block
+        return {c.short_id: self.lib_of(c) for c in b.plugin.controls if self.lib_of(c) is not None}
+
+    def _pp_ref(self, b):
+        """The block's current sound, as a plugin preset would store it."""
+        libs = self._pp_libs(b)
+        return {"values": {c.key: b.values[c.key] for c in b.plugin.controls
+                           if c.short_id not in libs and c.short_id != "bypass"},
+                "files": {c.key: b.files.get(c.key) for c in b.plugin.controls if c.short_id in libs}}
+
+    def _pp_from_entry(self, b, e):
+        """After a chain preset set a block: remember the plugin preset it was saved with."""
+        b.preset = str(e.get("preset") or "")
+        b.preset_ref = self._pp_ref(b) if b.preset else {}
+
+    def pp_entries(self):
+        """Presets of the selected block's plugin: Default, factory, then user (plugin_presets.entries)."""
+        return self.pp.entries(self.plugin) if self.chain else []
+
+    def pp_state(self, entries=None):
+        """(index in pp_entries() or -1, preset name or "", edited since it was loaded / saved)."""
+        b = self.block
+        if b is None or not b.preset:
+            return -1, "", False
+        names = [e["name"].lower() for e in (self.pp_entries() if entries is None else entries)]
+        i = names.index(b.preset.lower()) if b.preset.lower() in names else -1
+        ref = b.preset_ref or {}
+        edited = (any(abs(b.values.get(k, v) - v) > 1e-6 * max(1.0, abs(v)) for k, v in ref.get("values", {}).items())
+                  or any(b.files.get(k) != v for k, v in ref.get("files", {}).items()))
+        return i, b.preset, edited
+
+    def pp_label(self):
+        """'Saw Lead' / 'Saw Lead *' (edited) / '' : shown under the preset name on the LCD."""
+        _, name, edited = self.pp_state()
+        return f"{name} *" if name and edited else name
+
+    def load_plugin_preset(self, i):
+        """Load entry i of pp_entries() into the selected block. Returns its name. Raises ChainError."""
+        b = self.block
+        if b is None:
+            raise ChainError("the chain is empty: add a block first")
+        entries = self.pp_entries()
+        if not 0 <= int(i) < len(entries):
+            raise ChainError("no such plugin preset")
+        e = entries[int(i)]
+        try:
+            values, files = self.pp.read(b.plugin, e, self._pp_libs(b))
+        except Exception as err:                     # unreadable file: say so, keep playing
+            raise ChainError(f"could not read preset {e['name']}: {err}")
+        trial = Block(b.plugin, inst=b.inst, values={**b.values, **values}, files={**b.files, **files})
+        self._check_budget([trial if x is b else x for x in self.chain], self.costs.cost(trial) - self.costs.cost(b))
+        for c in b.plugin.controls:
+            if c.key in values and abs(values[c.key] - b.values.get(c.key, c.default)) > 1e-9:
+                b.values[c.key] = values[c.key]
+                self.send(c, values[c.key], b)
+        for c in b.plugin.controls:
+            if c.key in files and files[c.key] != b.files.get(c.key):
+                self.set_file(c, files[c.key], b)
+        b.preset = e["name"]
+        b.preset_ref = self._pp_ref(b)
+        missing = [k for k, v in files.items() if v is None and e.get("file")]
+        print(f"  {b.short_name} preset: {e['name']}" + (" (its model / IR is not on the pedal)" if missing else ""))
+        self.page = min(self.page, self.pages - 1)
+        self.release_knobs()
+        self.show_page()
+        return e["name"]
+
+    def save_plugin_preset(self, name):
+        """Save the selected block's sound as a user preset of its plugin. Returns the saved name."""
+        b = self.block
+        if b is None:
+            raise ChainError("the chain is empty: add a block first")
+        try:
+            path = self.pp.save(b.plugin, name, b.values, b.files, self._pp_libs(b))
+        except (OSError, ValueError) as err:
+            raise ChainError(f"preset not saved: {err}")
+        b.preset = os.path.basename(path)[:-len(plugin_presets.EXT)]
+        b.preset_ref = self._pp_ref(b)
+        print(f"  saved {b.short_name} preset {b.preset}  ({path})")
+        return b.preset
+
+    def delete_plugin_preset(self, i):
+        entries = self.pp_entries()
+        if not 0 <= int(i) < len(entries):
+            raise ChainError("no such plugin preset")
+        e = entries[int(i)]
+        try:
+            self.pp.delete(e)
+        except (OSError, ValueError) as err:
+            raise ChainError(f"not deleted: {err}")
+        if self.block is not None and self.block.preset.lower() == e["name"].lower():
+            self.block.preset, self.block.preset_ref = "", {}
+        print(f"  deleted {self.plugin.name} preset {e['name']}")
+        return e["name"]
 
     def release_knobs(self):
         self.picked = [False] * 4
@@ -749,6 +855,8 @@ class Pedal:
     def browser_rows(self):
         if self.tab == "presets":
             return [self.presets.get(i) for i in range(SLOTS)]
+        if self.tab == "pp":
+            return [None] + self.pp_entries()          # row 0: save as a new preset
         if self.tab == "audio":
             return self.io_rows
         return self.plugins
@@ -799,6 +907,11 @@ class Pedal:
             elif self.tab == "audio":
                 kind, o = self.io_rows[self.sel]
                 print(f"  > {o['label']}")
+            elif self.tab == "pp":
+                rows = self.browser_rows()
+                self.sel = min(self.sel, len(rows) - 1)
+                e = rows[self.sel]
+                print(f"  > {'+ save as new preset' if e is None else e['name'] + (' (factory)' if e['factory'] else '')}")
             else:
                 print(f"  > {self.plugins[self.sel].name}")
             self.display.browser(self)
@@ -808,6 +921,13 @@ class Pedal:
             shown = {"none": "- none -", "dir": f"[{name}]"}.get(kind, name)
             print(f"  > {where}: {shown}")
             self.display.files(self)
+        elif self.mode == "save" and self.save_kind == "pp":
+            name = "".join(self.save_name).strip()
+            legal = plugin_presets.legal_name(name).lower()
+            old = next((e for e in self.pp_entries() if not e["factory"] and e["name"].lower() == legal), None)
+            where = f"{self.block.short_name} preset" + (" (replaces)" if old else "")
+            print(f"  save {where}: [{name}]")
+            self.display.save(self, where)
         elif self.mode == "save":
             name = "".join(self.save_name)
             old = self.presets.get(self.save_slot)
@@ -842,7 +962,7 @@ class Pedal:
                 self.save_cursor = int(n * NAME_LEN)
             elif k == 1:
                 self.save_name[self.save_cursor] = CHARSET[int(n * len(CHARSET))]
-            elif k == 2:
+            elif k == 2 and self.save_kind == "chain":
                 self.save_slot = int(n * SLOTS)
             else:
                 return
@@ -855,10 +975,13 @@ class Pedal:
             if k == 0:
                 self.back()
             elif k == 1 or (k == 2 and self.tab == "presets"):
-                self.tab = {"presets": "plugins", "plugins": "audio", "audio": "presets"}[self.tab]
-                if k == 2:
+                self.tab = {"presets": "pp", "pp": "plugins", "plugins": "audio", "audio": "presets"}[self.tab]
+                if k == 2 or (self.tab == "pp" and not self.chain):
                     self.tab = "plugins"
-                if self.tab == "plugins":
+                if self.tab == "pp":
+                    cur, _, _ = self.pp_state()
+                    self.sel = cur + 1 if cur >= 0 else 1
+                elif self.tab == "plugins":
                     self.sel = self.idx
                 elif self.tab == "audio":
                     ins, outs = self.io_options()
@@ -869,11 +992,25 @@ class Pedal:
                     self.sel = self.slot or 0
                 print(f"\n[ {self.tab} ]" + {"plugins": "  press D = replace the selected block · "
                                                         "press C = add as a new block",
+                                             "pp": f"  {self.plugin.name}: press D = load · "
+                                                   "press C = overwrite a user preset",
                                              "audio": "  turn A = move · press D = use this input / output"
                                              }.get(self.tab, ""))
                 self.show_menu()
             elif k == 2 and self.tab == "audio":
                 return
+            elif k == 2 and self.tab == "pp":              # overwrite the selected user preset
+                e = self.browser_rows()[self.sel]
+                if e is None or e["factory"]:
+                    return
+                self.save_plugin_preset(e["name"])
+                self.show_menu()
+            elif k == 3 and self.tab == "pp":
+                e = self.browser_rows()[self.sel]
+                if e is None:
+                    return self.open_save("pp")
+                self.mode = "play"
+                self.load_plugin_preset(self.sel - 1)
             elif k == 2:                                   # plugins tab: add as a new block
                 self.mode = "play"
                 self.add_block(self.sel)
@@ -891,6 +1028,13 @@ class Pedal:
         elif self.mode == "save":
             if k == 0:
                 print("  save cancelled")
+                self.back()
+            elif k == 3 and self.save_kind == "pp":
+                name = "".join(self.save_name).strip() or self.block.short_name
+                try:
+                    self.save_plugin_preset(name)
+                except ChainError as e:
+                    self.notice(str(e))
                 self.back()
             elif k == 3:
                 name = "".join(self.save_name).strip() or self.plugin.name
@@ -956,8 +1100,16 @@ class Pedal:
         self.fb = None
         self.back()
 
-    def open_save(self):
-        self.mode = "save"
+    def open_save(self, kind="chain"):
+        self.mode, self.save_kind = "save", kind
+        if kind == "pp":                 # a plugin preset: name only (no slot)
+            _, cur, _ = self.pp_state()
+            user = {e["name"] for e in self.pp_entries() if not e["factory"]}
+            name = (cur if cur in user else self.block.short_name)[:NAME_LEN]
+            self.save_name = list(name.ljust(NAME_LEN))
+            self.save_cursor = min(len(name.rstrip()), NAME_LEN - 1)
+            print(f"\n[ save {self.plugin.name} preset ]  turn A = cursor · B = letter · press D = save · press A = cancel")
+            return self.show_menu()
         cur = self.presets.get(self.slot) if self.slot is not None else None
         name = (cur["name"] if cur else self.plugin.name.replace("Melon ", ""))[:NAME_LEN]
         self.save_name = list(name.ljust(NAME_LEN))

@@ -67,6 +67,8 @@ class Block:
     values: dict = field(default_factory=dict)  # control key -> value
     files: dict = field(default_factory=dict)   # control key -> library path (Melon NAM / Melon Cab)
     on: bool = True
+    preset: str = ""                           # plugin preset it came from ("" = none), see plugin_presets.py
+    preset_ref: dict = field(default_factory=dict)   # {"values", "files"} of that preset: for the "*" mark
 
     @property
     def category(self):

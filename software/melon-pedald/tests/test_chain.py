@@ -471,7 +471,9 @@ class AudioIoTest(unittest.TestCase):
     def test_pedal_menu_audio_tab(self):
         p = self.pedal
         p.open_browser()
-        p.menu_press(1)                 # presets -> plugins
+        p.menu_press(1)                 # presets -> plugin presets
+        self.assertEqual(p.tab, "pp")
+        p.menu_press(1)                 # plugin presets -> plugins
         p.menu_press(1)                 # plugins -> audio
         self.assertEqual(p.tab, "audio")
         self.assertEqual(p.io_rows[p.sel][1]["id"], "1")          # starts on the current input

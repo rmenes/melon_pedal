@@ -1,0 +1,7 @@
+Melon StudioFX \n (\l)
+
+The pedal screen is on Ctrl+Alt+F1. User "melon", password "live".
+  journalctl -u melon-pedald -f            controller log
+  /usr/local/lib/melon-pedal/melon-audio list    sound cards
+  sudo systemctl restart melon-pedal.target      restart the pedal
+

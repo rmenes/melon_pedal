@@ -164,6 +164,21 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     fun savePreset(slot: Int, name: String) = ble.send(Protocol.savePreset(slot, Protocol.cleanName(name)))
     fun clearError() = _state.update { it.copy(error = null) }
 
+    // presets of the selected block's plugin (like the preset row of the plugin on the computer)
+    private fun ppGen() = _state.value.pp?.gen ?: _state.value.plugin?.gen
+    fun loadPluginPreset(i: Int) { ppGen()?.let { ble.send(Protocol.ppLoad(it, i)) } }
+    fun stepPluginPreset(delta: Int) {
+        val pp = _state.value.pp ?: return
+        if (pp.list.isEmpty()) return
+        val from = if (pp.cur >= 0) pp.cur else if (delta > 0) -1 else 0
+        loadPluginPreset(Math.floorMod(from + delta, pp.list.size))
+    }
+    fun savePluginPreset(name: String) {
+        val clean = name.trim()
+        if (clean.isNotEmpty()) ppGen()?.let { ble.send(Protocol.ppSave(it, clean)) }
+    }
+    fun deletePluginPreset(i: Int) { ppGen()?.let { ble.send(Protocol.ppDelete(it, i)) } }
+
     // ------------------------------------------------------ multi-FX chain
     /** Add plugin [plugin] as a new block; the pedal puts it at its category's place and selects it. */
     fun addBlock(plugin: Int) = ble.send(Protocol.addBlock(plugin))

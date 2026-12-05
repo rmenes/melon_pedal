@@ -282,7 +282,24 @@ private fun SoundTab(s: PedalState, vm: PedalViewModel, onBrowse: (Int) -> Unit)
     val pages: List<List<Int>> = s.layout?.map { pg -> pg.filter { it in controls.indices } }
         ?: controls.indices.chunked(4)
     val bands = s.bandIdx ?: plugin.bands
+    var ppDialog by remember { mutableStateOf<String?>(null) }      // "list" | "save" | null
+    val pp = s.pp?.takeIf { s.pluginPresetsSupported && controls.isNotEmpty() && it.gen == plugin.gen }
     LazyColumn(Modifier.fillMaxSize()) {
+        if (pp != null) {
+            item(key = "pp-${plugin.gen}") {
+                PluginPresetRow(
+                    pp = pp,
+                    onPrev = { vm.stepPluginPreset(-1) },
+                    onNext = { vm.stepPluginPreset(1) },
+                    onList = { ppDialog = "list" },
+                    onSave = {
+                        val mine = pp.list.getOrNull(pp.cur)?.takeIf { !it.factory }
+                        if (mine != null) vm.savePluginPreset(mine.name) else ppDialog = "save"
+                    },
+                    onSaveAs = { ppDialog = "save" },
+                )
+            }
+        }
         if (bands.isNotEmpty()) {
             item {
                 val onKnobs = pages.getOrElse(s.page) { emptyList() }.toSet()
@@ -330,6 +347,156 @@ private fun SoundTab(s: PedalState, vm: PedalViewModel, onBrowse: (Int) -> Unit)
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+    if (pp != null && ppDialog == "list") {
+        PluginPresetListDialog(
+            pp = pp,
+            onDismiss = { ppDialog = null },
+            onLoad = { i -> vm.loadPluginPreset(i); ppDialog = null },
+            onDelete = { i -> vm.deletePluginPreset(i) },
+        )
+    }
+    if (pp != null && ppDialog == "save") {
+        PluginPresetSaveDialog(
+            pp = pp,
+            onDismiss = { ppDialog = null },
+            onSave = { name -> vm.savePluginPreset(name); ppDialog = null },
+        )
+    }
+}
+
+/** The plugin's preset row, as on the computer:  ◀ [ Preset name * ] ▶  Save  Save as */
+@Composable
+private fun PluginPresetRow(
+    pp: com.melonaudio.pedal.data.PluginPresets,
+    onPrev: () -> Unit, onNext: () -> Unit, onList: () -> Unit, onSave: () -> Unit, onSaveAs: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Text("PLUGIN PRESET", color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier.fillMaxWidth().background(Melon.surface, RoundedCornerShape(8.dp)).padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onPrev) { Text("◀", color = Melon.cream, fontSize = 16.sp) }
+            Column(
+                Modifier.weight(1f).clickable(onClick = onList).padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    (pp.name.ifEmpty { "— no preset —" }) + if (pp.edited) " *" else "",
+                    color = if (pp.name.isEmpty()) Melon.sage else Melon.cream, fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                val kind = pp.list.getOrNull(pp.cur)?.let { if (it.factory) "factory" else "user" }
+                Text(
+                    listOfNotNull(kind, "${pp.list.size} presets · tap for the list").joinToString(" · "),
+                    color = Melon.sage, fontSize = 11.sp,
+                )
+            }
+            TextButton(onClick = onNext) { Text("▶", color = Melon.cream, fontSize = 16.sp) }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            val canOverwrite = pp.list.getOrNull(pp.cur)?.factory == false
+            TextButton(onClick = onSave) { Text(if (canOverwrite) "Save" else "Save…", color = Melon.lime) }
+            TextButton(onClick = onSaveAs) { Text("Save as…", color = Melon.lime) }
+        }
+    }
+}
+
+@Composable
+private fun PluginPresetListDialog(
+    pp: com.melonaudio.pedal.data.PluginPresets,
+    onDismiss: () -> Unit, onLoad: (Int) -> Unit, onDelete: (Int) -> Unit,
+) {
+    var confirm by remember { mutableStateOf<Int?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Melon.surface,
+        title = { Text("${pp.plugin.removePrefix("Melon ")} presets", color = Melon.cream) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                pp.list.forEachIndexed { i, p ->
+                    val header = when {
+                        i == 0 -> "FACTORY"
+                        !p.factory && pp.list[i - 1].factory -> "MY PRESETS"
+                        else -> null
+                    }
+                    if (header != null) item(key = "h$i") {
+                        Text(header, color = Melon.sage, fontSize = 11.sp, letterSpacing = 2.sp,
+                             modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+                    }
+                    item(key = "p$i") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                                .background(if (i == pp.cur) Melon.rind else Melon.ground, RoundedCornerShape(6.dp))
+                                .clickable { onLoad(i) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(p.name, color = Melon.cream, fontSize = 15.sp, maxLines = 1,
+                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            if (i == pp.cur) Text("▶ ", color = Melon.lime, fontSize = 14.sp)
+                            if (!p.factory) Text(
+                                "✕", color = Melon.sage, fontSize = 15.sp,
+                                modifier = Modifier.clickable { confirm = i }.padding(horizontal = 6.dp),
+                            )
+                        }
+                    }
+                }
+                if (pp.list.none { !it.factory }) item {
+                    Text("No presets of your own yet: use Save as…", color = Melon.sage, fontSize = 13.sp,
+                         modifier = Modifier.padding(top = 10.dp))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+    confirm?.let { i ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            containerColor = Melon.surface,
+            title = { Text("Delete preset?", color = Melon.cream) },
+            text = { Text("\"${pp.list.getOrNull(i)?.name}\" will be deleted from the pedal. This can't be undone.", color = Melon.sage) },
+            confirmButton = { Button(onClick = { onDelete(i); confirm = null }) { Text("Delete") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun PluginPresetSaveDialog(pp: com.melonaudio.pedal.data.PluginPresets, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    val start = pp.list.getOrNull(pp.cur)?.takeIf { !it.factory }?.name ?: ""
+    var name by remember { mutableStateOf(start) }
+    val clean = name.trim()
+    val factoryClash = pp.list.any { it.factory && it.name.equals(clean, ignoreCase = true) }
+    val replaces = clean.lowercase() in pp.userNames
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Melon.surface,
+        title = { Text("Save ${pp.plugin.removePrefix("Melon ")} preset", color = Melon.cream) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.filter { ch -> ch !in "\\/:*?\"<>|" }.take(64) },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    when {
+                        factoryClash -> "That is a factory preset name: choose another."
+                        replaces -> "Replaces your preset \"$clean\"."
+                        else -> "Saved on the pedal as a .melonpreset file, like on the computer."
+                    },
+                    color = if (factoryClash || replaces) Melon.amber else Melon.sage, fontSize = 12.sp,
+                )
+            }
+        },
+        confirmButton = { Button(enabled = clean.isNotEmpty() && !factoryClash, onClick = { onSave(clean) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
