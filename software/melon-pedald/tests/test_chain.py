@@ -182,7 +182,7 @@ class ChainTest(unittest.TestCase):
         self.assertFalse(p.edited)
         with open(self.store.path) as fh:
             data = json.load(fh)
-        self.assertEqual(data["version"], 2)
+        self.assertEqual(data["version"], 3)
         self.assertEqual(data["presets"]["1"]["plugin_name"], "Dirt + Chorus")
         p.remove_block(1)
         self.assertTrue(p.edited)

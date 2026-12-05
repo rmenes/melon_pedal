@@ -75,7 +75,34 @@ Builds on [lcd-gui-design.md](lcd-gui-design.md) (tokens, list pattern, corner =
 4. **Quick knobs**, MIDI CC → block on/off.
 5. Later: pedal tempo, scenes/snapshots, parallel paths, Melon Multimod, web UI.
 
-## 7. Open points
+## 7. Signal paths and splits (melon-pedald 0.6)
+
+Up to **4 paths**, each from its own input to its own output (as many as the interface has mono inputs
+and outputs: a PreSonus iOne allows 2). Inside a path the signal can **split into 2–4 parallel branches**
+that merge again:
+
+```
+path 1:  In 2 ─ Dirt ─┬─ NAM (Fender) ─┬─ Reverb ─ Out 1+2
+                      └─ NAM (Vox) ────┘
+path 2:  In 1 ─ Comp ─ Reverb ─ Out 3            (e.g. vocals)
+```
+
+- Every block stays its own mod-host instance; paths and branches are only JACK links (`engine.route_paths`).
+  A split feeds one output to several inputs; at the merge JACK adds the branches (each branch at full level:
+  turn a branch's last block down if the sum is too loud). An empty branch carries the dry signal.
+- `Pedal.chain` is still one flat list (path by path: before the split, branch A, B…, after the merge), so the
+  knobs, the LCD, the footswitch ("next block" walks through every path) and older apps keep working.
+  Each block has `path`, `seg` (`pre` / `branch` / `post`) and `lane`.
+- Up to 10 blocks per path and 16 in all; the DSP budget counts every block of every path.
+- A preset holds the whole rig (version 3: `paths` and each block's place). Path 1 keeps the pedal's own
+  input / output setting per interface; the other paths' inputs and outputs are part of the preset.
+  Presets from before load as one path; an older controller loads a version 3 preset as one series chain.
+- Remote API: `add_block` with `path` / `seg` / `lane`, `place_block`, `path_add`, `path_remove`, `path_io`,
+  `branches`, `branch_remove`; the state has `paths` and `max_paths` (see `remote.py`).
+- The check after adding a block only removes it for dropouts it adds: xruns while it loads are ignored, and
+  an interface that already drops out (buffer too small) at the same rate doesn't count against the block.
+
+## 8. Open points
 
 - Max chain length 10 is a starting point; check DSP with real presets.
 - Exact chip colours per category on the LCD (within the existing tokens).

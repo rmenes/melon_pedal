@@ -13,7 +13,7 @@ import socket
 import threading
 import time
 
-MAX_INSTANCES = 11              # 10 chain blocks + the split-output cab (chain.SPLIT_INST)
+MAX_INSTANCES = 17              # 16 chain blocks (all paths) + the split-output cab (chain.SPLIT_INST)
 
 
 class ModHostError(RuntimeError):
@@ -97,12 +97,16 @@ class ModHost:
             self.remove(inst)
 
     def route(self, insts, capture, playback, split=None):
-        """Connect capture -> instance 1 -> instance 2 -> ... -> playback (no instances: dry).
-
+        """One path: capture -> instance 1 -> instance 2 -> ... -> playback (no instances: dry).
         split: instance of a cab for the split output, or None. With it (and two or more outputs) the
         chain's left output goes to playback[0] only, and also through the split instance to playback[1]:
         Left = the chain as it is, Right = the chain + cab."""
-        want, prev = [], list(capture)
+        self.route_paths([{"capture": capture, "playback": playback, "pre": list(insts), "cab": split}])
+
+    def _series(self, insts, sources):
+        """Links for instances in series fed by `sources` (lists of ports; JACK adds what meets at one input).
+        Returns (links, outputs): outputs = a list of port lists (the sources again when nothing is loaded)."""
+        want = []
         for inst in insts:
             plugin = self.instances.get(inst)
             if plugin is None:
@@ -110,16 +114,46 @@ class ModHost:
             fx = f"effect_{inst}"
             ins = [f"{fx}:{p}" for p in plugin.audio_in]
             outs = [f"{fx}:{p}" for p in plugin.audio_out]
-            want += link_ports(prev, ins)
-            prev = outs or prev
-        cab = self.instances.get(split) if split is not None else None
-        if cab is not None and len(playback) >= 2 and cab.audio_in and cab.audio_out:
-            fx = f"effect_{split}"
-            want.append((prev[0], playback[0]))                                     # L: the chain
-            want += link_ports(prev[:1], [f"{fx}:{p}" for p in cab.audio_in])      # chain (left) -> cab
-            want.append((f"{fx}:{cab.audio_out[0]}", playback[1]))                  # R: chain + cab
-        else:
-            want += link_ports(prev, list(playback))
+            for src in sources:
+                want += link_ports(src, ins)
+            if outs:
+                sources = [outs]
+        return want, sources
+
+    def route_paths(self, paths):
+        """Connect every signal path and only change the links that differ.
+
+        paths: list of {"capture": [ports], "playback": [ports], "pre": [inst], "branches": [[inst], ...],
+        "post": [inst], "cab": inst | None}. The branches start at the end of "pre" and merge into the first
+        block of "post" (or the outputs): JACK adds signals that meet at one input. An empty branch carries
+        the dry signal of the split point. "cab" = the split-output cab (Left = path, Right = path + cab),
+        used with a stereo output pair."""
+        want = []
+        for spec in paths:
+            links, srcs = self._series(spec.get("pre") or [], [list(spec["capture"])])
+            want += links
+            branches = spec.get("branches") or []
+            if branches:
+                merged = []
+                for br in branches:
+                    links, outs = self._series(br, srcs)
+                    want += links
+                    merged += outs
+                srcs = merged
+            links, srcs = self._series(spec.get("post") or [], srcs)
+            want += links
+            playback = list(spec["playback"])
+            split = spec.get("cab")
+            cab = self.instances.get(split) if split is not None else None
+            if cab is not None and len(playback) >= 2 and cab.audio_in and cab.audio_out:
+                fx = f"effect_{split}"
+                for src in srcs:
+                    want.append((src[0], playback[0]))                                  # L: the path
+                    want += link_ports(src[:1], [f"{fx}:{p}" for p in cab.audio_in])   # path (left) -> cab
+                want.append((f"{fx}:{cab.audio_out[0]}", playback[1]))                 # R: path + cab
+            else:
+                for src in srcs:
+                    want += link_ports(src, playback)
         want = set(want)
         for a, b in sorted(self.links - want):
             self.cmd(f"disconnect {a} {b}")

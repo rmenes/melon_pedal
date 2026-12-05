@@ -39,8 +39,8 @@ import threading
 import time
 
 from . import audio_io, catalog, library, tuner, views
-from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, Block, CostTable, _slug,
-                    insert_position, open_meter)
+from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, MAX_BRANCHES, MAX_PATHS, MAX_TOTAL, NAM_COST, SEGS,
+                    SPLIT_INST, Block, CostTable, _slug, insert_position, open_meter, sort_key)
 from .display import Display
 from .engine import FakeEngine, Feedback, ModHost, ModHostError
 from .presets import CHARSET, DEFAULT_PATH, NAME_LEN, SLOTS, PresetStore, chain_entries, chain_of, label
@@ -57,6 +57,7 @@ HOLD_SECONDS = 0.7
 
 CC_LINE = re.compile(r"Control change\s+(\d+),\s*controller\s+(\d+),\s*value\s+(\d+)")
 WATCH_SECONDS = 1.5            # after adding a block: watch the live DSP load this long
+LOAD_GRACE = 0.4               # ... ignoring xruns this long after loading it (instantiating is not playing)
 
 
 # The "plugin" of an empty chain (a blank preset: dry signal, no blocks yet). No controls, no ports.
@@ -72,8 +73,9 @@ class Pedal:
                  split=None):
         self.engine = engine
         self.plugins = plugins
-        self.capture = capture
-        self.playback = playback
+        # signal paths (chain.py): path 0's ports are remembered per interface (audio_io.PortStore);
+        # the other paths' inputs / outputs are part of the preset. branches: 0 = no split, else 2-4.
+        self.paths = [{"capture": list(capture), "playback": list(playback), "branches": 0}]
         self.display = display or Display(enabled=False)
         self.presets = presets or PresetStore()
         self.costs = costs or CostTable()
@@ -104,6 +106,23 @@ class Pedal:
         self.fb_closed = (None, 0.0)     # (knob, time): ignore that knob briefly after choosing
         self.split = split or SplitStore(path=None)   # split output settings (split.py)
         self.split_block = None          # the loaded split cab (a Block outside the chain) or None
+
+    # --- path 0's ports (the pedal's input / output before there were paths) ---
+    @property
+    def capture(self):
+        return self.paths[0]["capture"]
+
+    @capture.setter
+    def capture(self, ports):
+        self.paths[0]["capture"] = list(ports)
+
+    @property
+    def playback(self):
+        return self.paths[0]["playback"]
+
+    @playback.setter
+    def playback(self, ports):
+        self.paths[0]["playback"] = list(ports)
 
     # --- the selected block ---
     @property
@@ -210,7 +229,15 @@ class Pedal:
         if not p:
             return False
         entries = chain_of(p)
-        if [b.plugin.uri for b in self.chain] != [e["plugin"] for e in entries]:
+        if [(b.plugin.uri, b.loc) for b in self.chain] != \
+                [(e["plugin"], (int(e.get("path", 0)), e.get("seg", "pre"), int(e.get("lane", 0)))) for e in entries]:
+            return True
+        saved_paths = p.get("paths") or [{}]
+        if len(saved_paths) != len(self.paths) or any(
+                int(sp.get("branches", 0) or 0) != cp["branches"] for sp, cp in zip(saved_paths, self.paths)):
+            return True
+        if any(sp.get("in") != self.path_io(n)[0] or sp.get("out") != self.path_io(n)[1]
+               for n, sp in enumerate(saved_paths) if n > 0):
             return True
         for b, e in zip(self.chain, entries):
             if b.on != e.get("on", True):
@@ -268,11 +295,163 @@ class Pedal:
     # --- chain plumbing ---
     def _free_inst(self):
         used = {b.inst for b in self.chain}
-        return next(i for i in range(MAX_BLOCKS) if i not in used)
+        return next(i for i in range(MAX_TOTAL) if i not in used)
 
     def route(self):
-        self.engine.route([b.inst for b in self.chain], self.capture, self.playback,
-                          split=self.split_block.inst if self.split_block else None)
+        specs = []
+        for n, path in enumerate(self.paths):
+            mine = [b for b in self.chain if b.path == n]
+            specs.append({
+                "capture": path["capture"], "playback": path["playback"],
+                "pre": [b.inst for b in mine if b.seg == "pre"],
+                "branches": [[b.inst for b in mine if b.seg == "branch" and b.lane == k]
+                             for k in range(path["branches"])],
+                "post": [b.inst for b in mine if b.seg == "post"],
+                "cab": self.split_block.inst if (self.split_block and n == 0) else None})
+        self.engine.route_paths(specs)
+
+    # --- signal paths and branches (chain.py) ---
+    def _sort(self):
+        """Keep self.chain in display order (path, pre, branch A..D, post) and the same block selected."""
+        sel = self.block
+        self.chain.sort(key=sort_key)
+        if sel in self.chain:
+            self.cur = self.chain.index(sel)
+
+    def _check_loc(self, path, seg, lane):
+        path, lane = int(path), int(lane or 0)
+        if not 0 <= path < len(self.paths):
+            raise ChainError(f"no path {path + 1}")
+        if seg not in SEGS:
+            raise ChainError(f"no such place {seg!r}")
+        n = self.paths[path]["branches"]
+        if seg == "branch" and not 0 <= lane < n:
+            raise ChainError(f"path {path + 1} has no branch {chr(65 + lane)}")
+        if seg == "post" and not n:
+            seg = "pre"                     # without a split there is no "after the merge"
+        return path, seg, (lane if seg == "branch" else 0)
+
+    def max_paths(self):
+        """Paths this interface can carry: one per input (and per output), at most MAX_PATHS."""
+        ins, outs = self.io_options()
+        n_in = sum(1 for o in ins if not o["stereo"])
+        n_out = sum(1 for o in outs if not o["stereo"])
+        return max(1, min(MAX_PATHS, n_in, n_out))
+
+    def path_io(self, n):
+        """(input id, output id) of path n, e.g. ("2", "1+2")."""
+        p = self.paths[n]
+        return audio_io.option_id(p["capture"]), audio_io.option_id(p["playback"])
+
+    def add_path(self):
+        """A new path, empty (dry), on the first input and output no other path uses."""
+        if len(self.paths) >= self.max_paths():
+            raise ChainError(f"this interface allows {self.max_paths()} path"
+                             f"{'s' if self.max_paths() > 1 else ''} (one per input)")
+        ins, outs = self.io_options()
+        used_in = {x for p in self.paths for x in p["capture"]}
+        used_out = {x for p in self.paths for x in p["playback"]}
+        mono_in = [o for o in ins if not o["stereo"]]
+        mono_out = [o for o in outs if not o["stereo"]]
+        cap = next((o for o in mono_in if not set(o["ports"]) & used_in), mono_in[-1])
+        pb = next((o for o in mono_out if not set(o["ports"]) & used_out), mono_out[-1])
+        self.paths.append({"capture": list(cap["ports"]), "playback": list(pb["ports"]), "branches": 0})
+        self.route()
+        print(f"+++ path {len(self.paths)}: {cap['label']} -> {pb['label']}")
+        self.show_page()
+        return len(self.paths) - 1
+
+    def remove_path(self, n):
+        n = int(n)
+        if n == 0 or not 0 < n < len(self.paths):
+            raise ChainError("path 1 can't be removed" if n == 0 else f"no path {n + 1}")
+        for b in [b for b in self.chain if b.path == n]:
+            self.engine.remove(b.inst)
+            self.chain.remove(b)
+        for b in self.chain:
+            if b.path > n:
+                b.path -= 1
+        del self.paths[n]
+        self.cur = min(self.cur, max(len(self.chain) - 1, 0))
+        self._sort()
+        self.route()
+        print(f"--- removed path {n + 1}")
+        self.show_page()
+
+    def set_path_io(self, n, inp=None, out=None):
+        """Input / output of path n (ids like "2", "1+2"). Path 0: the pedal's own setting (set_io)."""
+        n = int(n)
+        if n == 0:
+            return self.set_io(inp, out)
+        if not 0 < n < len(self.paths):
+            raise ChainError(f"no path {n + 1}")
+        ins, outs = self.io_options()
+        if inp is not None:
+            o = audio_io.find(ins, str(inp))
+            if not o:
+                raise ChainError(f"no input {inp} on this interface")
+            self.paths[n]["capture"] = list(o["ports"])
+        if out is not None:
+            o = audio_io.find(outs, str(out))
+            if not o:
+                raise ChainError(f"no output {out} on this interface")
+            self.paths[n]["playback"] = list(o["ports"])
+        self.route()
+        i, o = self.path_io(n)
+        print(f"  path {n + 1}: input {i} · output {o}")
+        self.show_page()
+
+    def set_branches(self, n, count):
+        """Split path n into `count` parallel branches (2-4), or 0 = no split.
+        Fewer branches: the blocks of the dropped branches are removed. No split: branch A and the blocks
+        after the merge join the path in series (pre, branch A, post); the other branches' blocks are removed."""
+        n, count = int(n), int(count)
+        if not 0 <= n < len(self.paths):
+            raise ChainError(f"no path {n + 1}")
+        if count == 1 or not 0 <= count <= MAX_BRANCHES:
+            raise ChainError(f"a split has 2 to {MAX_BRANCHES} branches")
+        path = self.paths[n]
+        keep_lanes = count if count else 1
+        for b in [b for b in self.chain if b.path == n and b.seg == "branch" and b.lane >= keep_lanes]:
+            self.engine.remove(b.inst)
+            self.chain.remove(b)
+        if not count:
+            for b in self.chain:
+                if b.path == n:
+                    b.seg, b.lane = "pre", 0     # sort order pre < branch < post keeps their sequence
+            # one series: renumbering in the old order (pre, A, post)
+        path["branches"] = count
+        self.cur = min(self.cur, max(len(self.chain) - 1, 0))
+        self._sort()
+        self.route()
+        print(f"  path {n + 1}: " + (f"split into {count} branches" if count else "no split"))
+        self.show_page()
+
+    def remove_branch(self, n, lane):
+        """Remove branch `lane` of path n with its blocks (the next branches move up)."""
+        n, _, lane = self._check_loc(n, "branch", lane)
+        path = self.paths[n]
+        if path["branches"] <= 2:
+            # two branches -> no split: the other branch stays, in series between pre and post
+            for b in [b for b in self.chain if b.path == n and b.seg == "branch" and b.lane == lane]:
+                self.engine.remove(b.inst)
+                self.chain.remove(b)
+            for b in self.chain:
+                if b.path == n and b.seg == "branch":
+                    b.lane = 0
+            return self.set_branches(n, 0)
+        for b in [b for b in self.chain if b.path == n and b.seg == "branch" and b.lane == lane]:
+            self.engine.remove(b.inst)
+            self.chain.remove(b)
+        for b in self.chain:
+            if b.path == n and b.seg == "branch" and b.lane > lane:
+                b.lane -= 1
+        path["branches"] -= 1
+        self.cur = min(self.cur, max(len(self.chain) - 1, 0))
+        self._sort()
+        self.route()
+        print(f"  path {n + 1}: branch {chr(65 + lane)} removed")
+        self.show_page()
 
     # --- split output: Left = chain, Right = chain + Melon Cab (split.py) ---
     def split_cab(self):
@@ -476,7 +655,7 @@ class Pedal:
     def snapshot(self):
         """The live sound (chain, values, selected block, bypass, preset it came from): see state.py."""
         return {"slot": self.slot, "cur": self.cur, "bypassed": self.bypassed,
-                "chain": chain_entries(self.chain)}
+                "chain": chain_entries(self.chain), "paths": self.paths_entries()}
 
     def restore(self, state):
         """Bring back a snapshot() (after a restart: new audio interface, crash, reboot)."""
@@ -500,7 +679,11 @@ class Pedal:
             return False
         self.slot = slot
         print(f"\n>>> {title}  ({len(entries)} block{'s' if len(entries) > 1 else ''})")
-        if [b.plugin.uri for b in self.chain] == [e["plugin"] for e in entries]:
+        layout_changed = self._apply_paths(p.get("paths"))
+        locs = [(int(e.get("path", 0)), e.get("seg", "pre"), int(e.get("lane", 0))) for e in entries]
+        locs = [self._safe_loc(loc) for loc in locs]
+        if not layout_changed and [(b.plugin.uri, b.loc) for b in self.chain] == \
+                [(e["plugin"], loc) for e, loc in zip(entries, locs)]:
             for b, e in zip(self.chain, entries):     # same chain: just set the values (no gap)
                 saved = e.get("values", {})
                 for c in b.plugin.controls:
@@ -518,8 +701,9 @@ class Pedal:
             for b in self.chain:
                 self.engine.remove(b.inst)
             self.chain = []
-            for e in entries:
-                b = Block(by_uri[e["plugin"]], inst=self._free_inst(), on=e.get("on", True))
+            for e, loc in zip(entries, locs):
+                b = Block(by_uri[e["plugin"]], inst=self._free_inst(), on=e.get("on", True),
+                          path=loc[0], seg=loc[1], lane=loc[2])
                 self.chain.append(b)
                 try:
                     self._load_block(b, b.plugin, e.get("values"), e.get("files"))
@@ -528,6 +712,7 @@ class Pedal:
                     self.chain.remove(b)
             if not self.chain:
                 raise SystemExit("no plugin of the preset could be loaded")
+            self.chain.sort(key=sort_key)
             self.route()
         pred = self.costs.predicted(self.chain)
         if pred > LIMIT:
@@ -539,6 +724,37 @@ class Pedal:
         self.show_page()
         return True
 
+    def _apply_paths(self, entries):
+        """Set up the paths of a preset / the last sound. None (presets from before paths): one path,
+        no split. Path 1 keeps the interface's own input / output; an input or output this interface
+        doesn't have falls back to the first one. Returns True when the layout changed."""
+        entries = [e for e in (entries or []) if isinstance(e, dict)][:min(MAX_PATHS, self.max_paths())] or [{}]
+        ins, outs = self.io_options()
+        before = [(p["capture"], p["playback"], p["branches"]) for p in self.paths]
+        new = []
+        for n, e in enumerate(entries):
+            br = int(e.get("branches", 0) or 0)
+            br = br if 2 <= br <= MAX_BRANCHES else 0
+            if n == 0:
+                cap, pb = self.paths[0]["capture"], self.paths[0]["playback"]
+            else:
+                ci = audio_io.find(ins, str(e.get("in"))) or next(o for o in ins if not o["stereo"])
+                co = audio_io.find(outs, str(e.get("out"))) or next(o for o in outs if not o["stereo"])
+                cap, pb = list(ci["ports"]), list(co["ports"])
+            new.append({"capture": list(cap), "playback": list(pb), "branches": br})
+        for b in [b for b in self.chain if b.path >= len(new)]:
+            self.engine.remove(b.inst)
+            self.chain.remove(b)
+        self.paths = new
+        return before != [(p["capture"], p["playback"], p["branches"]) for p in self.paths]
+
+    def _safe_loc(self, loc):
+        """A saved place that still exists (fewer paths on this interface: path 1)."""
+        try:
+            return self._check_loc(*loc)
+        except (ChainError, ValueError, TypeError):
+            return (0, "pre", 0)
+
     # --- chain editing ---
     def _block_index(self, i):
         i = int(i)
@@ -546,63 +762,122 @@ class Pedal:
             raise ChainError(f"no block {i + 1} (the chain has {len(self.chain)})")
         return i
 
-    def add_block(self, plugin_idx, pos=None):
-        """Add plugin `plugin_idx` as a new block: at its category's place, or at `pos`."""
-        if len(self.chain) >= MAX_BLOCKS:
-            raise ChainError(f"the chain is full ({MAX_BLOCKS} blocks)")
+    def add_block(self, plugin_idx, pos=None, path=None, seg=None, lane=None):
+        """Add plugin `plugin_idx` as a new block.
+
+        Where: path / seg / lane (see chain.py; default: the selected block's place, else path 1), at its
+        category's place in that section. pos (older apps, one path): a position in the whole chain."""
+        if len(self.chain) >= MAX_TOTAL:
+            raise ChainError(f"the rig is full ({MAX_TOTAL} blocks in all paths)")
         plugin = self.plugins[int(plugin_idx)]
-        b = Block(plugin, inst=self._free_inst(), values={c.key: c.default for c in plugin.controls})
+        if path is None:
+            near = self.block
+            if pos is not None and self.chain:
+                near = self.chain[min(max(int(pos), 0), len(self.chain)) - 1] if int(pos) > 0 else self.chain[0]
+            loc = near.loc if near else (0, "pre", 0)
+        else:
+            loc = (int(path), seg or "pre", int(lane or 0))
+        loc = self._check_loc(*loc)
+        if sum(1 for x in self.chain if x.path == loc[0]) >= MAX_BLOCKS:
+            raise ChainError(f"path {loc[0] + 1} is full ({MAX_BLOCKS} blocks)")
+        b = Block(plugin, inst=self._free_inst(), values={c.key: c.default for c in plugin.controls},
+                  path=loc[0], seg=loc[1], lane=loc[2])
         self._check_budget(self.chain + [b], self.costs.cost(b))
-        pos = insert_position(self.chain, plugin) if pos is None else min(max(int(pos), 0), len(self.chain))
-        xruns = self.meter.xruns if self.meter else 0
+        section = [x for x in self.chain if x.loc == b.loc]
+        if pos is not None and path is None:
+            at = min(max(int(pos), 0), len(self.chain))
+        else:
+            k = insert_position(section, plugin)
+            at = self.chain.index(section[k]) if k < len(section) else (
+                self.chain.index(section[-1]) + 1 if section else len(self.chain))
+        xruns, rate = (self.meter.xruns, self.meter.xrun_rate()) if self.meter else (0, 0.0)
         try:
             ms = self._load_block(b, plugin)
         except ModHostError as e:
             raise ChainError(str(e))
-        self.chain.insert(pos, b)
+        t_loaded = time.time()
+        self.chain.insert(at, b)
+        self._sort()
         self.route()
-        print(f"\n+++ block {pos + 1}/{len(self.chain)}: {plugin.name} (loaded in {ms:.0f} ms, "
+        pos = self.chain.index(b)
+        where = f"path {b.path + 1}" + (f" branch {chr(65 + b.lane)}" if b.seg == "branch" else "")
+        print(f"\n+++ block {pos + 1}/{len(self.chain)} ({where}): {plugin.name} (loaded in {ms:.0f} ms, "
               f"predicted DSP {self.costs.predicted(self.chain):.0f}%)")
         self.select_block(pos)
         if self.meter:
-            t = threading.Timer(WATCH_SECONDS, self._after_add, (b, xruns))
+            t = threading.Timer(WATCH_SECONDS, self._after_add, (b, rate, t_loaded))
             t.daemon = True
             t.start()
         return pos
 
-    def _after_add(self, b, xruns_before):
-        """A moment after adding a block: take it out again if the Pi can't keep up."""
+    def _after_add(self, b, rate_before, t_loaded):
+        """A moment after adding a block: take it out again if the computer can't keep up.
+
+        Only dropouts the block adds count: xruns while it was being loaded are ignored (LOAD_GRACE), and an
+        interface that already drops out (buffer too small) at the same rate is not the block's fault."""
         with self.lock:
             if b not in self.chain or len(self.chain) < 2:
                 return
-            peak, xr = self.meter.peak(WATCH_SECONDS), self.meter.xruns - xruns_before
-            if peak <= LIMIT and xr == 0:
+            peak = self.meter.peak(WATCH_SECONDS)
+            rate = self.meter.xrun_rate(since=t_loaded + LOAD_GRACE)
+            more = rate > max(1.0, 2 * rate_before)          # clearly more dropouts than before
+            if peak <= LIMIT and not more:
+                if rate_before >= 1.0:
+                    print(f"  (audio drops out {rate_before:.0f}x/s with or without {b.short_name}: buffer too small?)")
                 return
             self.remove_block(self.chain.index(b))
             self.notice(f"{b.short_name} removed again: DSP {peak:.0f}%"
-                        + (f", {xr} xruns" if xr else "") + f" (limit {LIMIT:.0f}%)")
+                        + (f", {rate:.0f} xruns/s" if more else "") + f" (limit {LIMIT:.0f}%)")
 
     def remove_block(self, i):
         i = self._block_index(i)
-        if len(self.chain) == 1:
+        if len(self.chain) == 1 and len(self.paths) == 1:
             raise ChainError("the last block can't be removed (load another plugin instead)")
         b = self.chain.pop(i)
         self.engine.remove(b.inst)
         self.route()
         print(f"--- removed block {i + 1}: {b.plugin.name}")
+        if not self.chain:
+            self.cur = self.page = 0
+            return self.show_page()
         self.select_block(min(self.cur if i > self.cur else max(self.cur - 1, 0), len(self.chain) - 1))
 
     def move_block(self, i, to):
+        """Move block i to position `to` in the chain, inside its own path / branch (see place_block)."""
         i = self._block_index(i)
         to = min(max(int(to), 0), len(self.chain) - 1)
         if i == to:
             return
+        if self.chain[to].loc != self.chain[i].loc:
+            raise ChainError("that's the end of this section: use Move to... for another path or branch")
         sel = self.block
         b = self.chain.pop(i)
         self.chain.insert(to, b)
         self.route()
         self.cur = self.chain.index(sel)
         print(f"<-> {b.plugin.name}: block {i + 1} -> {to + 1}")
+        self.show_page()
+
+    def place_block(self, i, path, seg="pre", lane=0):
+        """Move block i to another path / branch / side of the split (at its category's place there)."""
+        i = self._block_index(i)
+        loc = self._check_loc(path, seg, lane)
+        b = self.chain[i]
+        if b.loc == loc:
+            return
+        if b.path != loc[0] and sum(1 for x in self.chain if x.path == loc[0]) >= MAX_BLOCKS:
+            raise ChainError(f"path {loc[0] + 1} is full ({MAX_BLOCKS} blocks)")
+        self.chain.remove(b)
+        section = [x for x in self.chain if x.loc == loc]
+        k = insert_position(section, b.plugin)
+        at = self.chain.index(section[k]) if k < len(section) else (
+            self.chain.index(section[-1]) + 1 if section else len(self.chain))
+        b.path, b.seg, b.lane = loc
+        self.chain.insert(at, b)
+        self.chain.sort(key=sort_key)
+        self.cur = self.chain.index(b)                 # the moved block stays on the knobs
+        self.route()
+        print(f"<-> {b.plugin.name} -> path {b.path + 1} {b.seg}" + (f" {chr(65 + b.lane)}" if b.seg == "branch" else ""))
         self.show_page()
 
     def block_on(self, i, on=None):
@@ -619,10 +894,15 @@ class Pedal:
         self.release_knobs()
         self.show_page()
 
+    def paths_entries(self):
+        """The paths part of presets / the live state: [{"in", "out", "branches"}] (ids as in audio_io)."""
+        return [{"in": self.path_io(n)[0], "out": self.path_io(n)[1], "branches": p["branches"]}
+                for n, p in enumerate(self.paths)]
+
     def save_preset(self, slot, name):
         if not self.chain:
             raise ChainError("the chain is empty: add a block before saving")
-        self.presets.put(slot, name, self.chain, self.cur)
+        self.presets.put(slot, name, self.chain, self.cur, paths=self.paths_entries())
         self.slot = slot
 
     def release_knobs(self):

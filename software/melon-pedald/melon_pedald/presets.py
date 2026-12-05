@@ -7,6 +7,11 @@ Melon Cab as a path inside the library folder (the index alone would point at an
 once files are added). "plugin" / "plugin_name" at the top level stay for the apps: the first
 block's URI and a short summary of the chain ("Dirt + NAM + Cab").
 
+Version 3 (signal paths, chain.py): each block entry may also have "path", "seg" and "lane" (missing =
+path 1, before any split), and the preset has "paths": [{"in": "2", "out": "1+2", "branches": 0}, ...]
+(path 1's in / out are informative: the pedal keeps its own setting per interface). Older versions read
+the blocks in series on path 1, and older controllers read a version 3 preset as one series chain.
+
 Version 1 presets (one plugin: "plugin" + "values" + "files") are read as a chain of one block.
 
 The file is written to a temporary file first and then renamed, so pulling the plug can't
@@ -49,7 +54,7 @@ class PresetStore:
 
     def save_file(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        data = {"version": 2,
+        data = {"version": 3,
                 "presets": {str(i + 1): p for i, p in enumerate(self.slots) if p}}
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -61,14 +66,16 @@ class PresetStore:
     def get(self, slot):
         return self.slots[slot] if 0 <= slot < SLOTS else None
 
-    def put(self, slot, name, blocks, cur=0):
-        """Save a chain (list of chain.Block) as preset `slot`."""
+    def put(self, slot, name, blocks, cur=0, paths=None):
+        """Save a chain (list of chain.Block) as preset `slot`. paths: Pedal.paths_entries()."""
         chain = chain_entries(blocks)
         self.slots[slot] = {
             "name": name, "chain": chain, "cur": int(cur),
             "plugin": chain[0]["plugin"] if chain else "", "plugin_name": summary(chain),
             "saved": time.strftime("%Y-%m-%d %H:%M"),
         }
+        if paths and (len(paths) > 1 or any(p.get("branches") for p in paths)):
+            self.slots[slot]["paths"] = paths
         self.save_file()
 
     def first_empty(self):
@@ -84,6 +91,8 @@ def chain_entries(blocks):
         files = {k: v for k, v in b.files.items() if v}
         if files:
             entry["files"] = files
+        if (getattr(b, "path", 0), getattr(b, "seg", "pre")) != (0, "pre"):
+            entry.update(path=b.path, seg=b.seg, lane=b.lane)
         chain.append(entry)
     return chain
 

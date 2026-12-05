@@ -1,7 +1,16 @@
 """Multi-FX chain: blocks, plugin categories (default order) and the DSP budget.
 
-A preset is a chain of up to MAX_BLOCKS blocks in series. Each block is its own
-mod-host instance. See docs/multifx-design.md and docs/dsp-budget.md.
+A preset is a chain of blocks. Each block is its own mod-host instance. See docs/multifx-design.md
+and docs/dsp-budget.md.
+
+Signal paths (0.6): up to MAX_PATHS paths, each from its own input to its own output. Inside a path
+the signal can split into 2-4 parallel branches that merge again:
+
+    IN -> pre blocks -> [ branch A blocks | branch B blocks | ... ] -> post blocks -> OUT
+
+Pedal.chain stays one flat list in display order (path by path: pre, branch A, B..., post). Each Block
+knows where it is: path (0-based), seg ("pre" | "branch" | "post") and lane (the branch, 0 otherwise).
+A path without a split keeps every block in "pre". One path without a split is the pedal as before.
 """
 import collections
 import json
@@ -11,8 +20,12 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-MAX_BLOCKS = 10
-SPLIT_INST = MAX_BLOCKS     # mod-host instance of the split-output cab (never a chain block)
+MAX_BLOCKS = 10            # per path
+MAX_TOTAL = 16             # all paths together (mod-host instances 0..15)
+MAX_PATHS = 4
+MAX_BRANCHES = 4
+SPLIT_INST = MAX_TOTAL     # mod-host instance of the split-output cab (never a chain block)
+SEGS = ("pre", "branch", "post")
 
 # --- categories: where "add block" puts a plugin --------------------------------------------------
 CATEGORY_ORDER = ["gate", "pitch", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq"]
@@ -67,6 +80,13 @@ class Block:
     values: dict = field(default_factory=dict)  # control key -> value
     files: dict = field(default_factory=dict)   # control key -> library path (Melon NAM / Melon Cab)
     on: bool = True
+    path: int = 0                              # signal path (0-based)
+    seg: str = "pre"                           # "pre" | "branch" | "post" (see the module docstring)
+    lane: int = 0                              # branch (0 = A) when seg == "branch"
+
+    @property
+    def loc(self):
+        return (self.path, self.seg, self.lane)
 
     @property
     def category(self):
@@ -79,6 +99,11 @@ class Block:
     @property
     def short_name(self):
         return self.plugin.name.replace("Melon ", "")
+
+
+def sort_key(b):
+    """Display / signal order of a block's place: path, then pre < branch A < branch B ... < post."""
+    return (b.path, SEGS.index(b.seg), b.lane if b.seg == "branch" else 0)
 
 
 def insert_position(chain, plugin):
@@ -156,6 +181,7 @@ class DspMeter:
         import jack                                   # ImportError -> caller runs without a meter
         self.client = jack.Client("melon-dsp", no_start_server=True)
         self.xruns = 0
+        self.xrun_times = collections.deque(maxlen=2000)
         self.client.set_xrun_callback(self._xrun)
         self.client.activate()
         self.samples = collections.deque(maxlen=60)   # (time, load) for the last ~3 s
@@ -163,6 +189,14 @@ class DspMeter:
 
     def _xrun(self, delay):
         self.xruns += 1
+        self.xrun_times.append(time.time())
+
+    def xrun_rate(self, since=None, seconds=3.0):
+        """Xruns per second: since a moment (time.time()) until now, or over the last `seconds`."""
+        now = time.time()
+        start = since if since is not None else now - seconds
+        n = sum(1 for t in list(self.xrun_times) if t >= start)
+        return n / max(now - start, 0.25)
 
     def _run(self):
         while True:

@@ -11,6 +11,16 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     load_plugin  {"op":"load_plugin","i":4}                  put plugin i into the selected block
     add_block    {"op":"add_block","i":4,"pos":2}            add plugin i as a new block (pos missing =
                                                              its category's place in the chain)
+                 {"op":"add_block","i":4,"path":1,"seg":"branch","lane":0}   ... in a path / branch:
+                                                             seg "pre" | "branch" | "post" (chain.py)
+    place_block  {"op":"place_block","b":3,"path":1,"seg":"post","lane":0}   move a block to another
+                                                             path / branch (category's place there)
+    path_add     {"op":"path_add"}                           new signal path (first free input / output)
+    path_remove  {"op":"path_remove","path":1}               path 1 (index 0) can't be removed
+    path_io      {"op":"path_io","path":1,"in":"2","out":"2"}  input / output of a path (path 0 = audio_set)
+    branches     {"op":"branches","path":0,"n":2}            split a path into n parallel branches (2-4)
+                                                             that merge again; n 0 = no split
+    branch_remove {"op":"branch_remove","path":0,"lane":1}  remove one branch with its blocks
     remove_block {"op":"remove_block","b":3}                 blocks are 0-based positions in the chain
     move_block   {"op":"move_block","b":3,"to":1}
     block_on     {"op":"block_on","b":3,"on":false}          ("on" missing = toggle)
@@ -44,7 +54,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "mode":"play"|"browse"|"save","values":[...],
                   "layout":[[i,i,i,-1],...],"bands":[i,...] (knob pages / GraphicEQ bands in use, control indices),
                   "files":[null | "Marshall/JCM800.nam", ...],    chosen file per control (lib controls)
-                  "cur":2, "chain":[{"b","i","name","uri","cat","tag","on","cost"}],
+                  "cur":2, "chain":[{"b","i","name","uri","cat","tag","on","cost","path","seg","lane"}],
+                  "paths":[{"in":"2","out":"1+2","branches":0}], "max_paths":2,
                   "dsp":{"predicted","limit","load","peak","xruns"}}   values/files/plugin = selected block;
                                                              i = plugin index; cost and dsp in % of the JACK period
     param        {"ev":"param","gen":3,"i":5,"v":-2.5}       a knob, MIDI or another app moved it
@@ -74,6 +85,7 @@ import json
 import queue
 import socket
 import threading
+import time
 
 from .presets import BANK_SIZE, CHARSET, NAME_LEN, SLOTS
 from .wifi import Wifi
@@ -81,8 +93,8 @@ from .wifi import Wifi
 WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 
 PROTO = 1
-VERSION = "0.5"
-FEATURES = ["chain", "audio", "split"]
+VERSION = "0.6"
+FEATURES = ["chain", "audio", "split", "paths"]
 
 
 def _kind(c):
@@ -170,6 +182,7 @@ class RemoteHub:
         self._presets_sig = None
         self._mode_sent = None
         self.wifi = None
+        self._max_paths_t, self._max_paths_v = 0.0, 1
 
     # ------------------------------------------------------------------ setup
     def wrap(self, display):
@@ -310,7 +323,19 @@ class RemoteHub:
                 "values": [p.values.get(c.key, c.default) for c in p.plugin.controls],
                 "files": [p.files.get(c.key) for c in p.plugin.controls],
                 **self._layout(),
-                "cur": p.cur, "chain": self._chain(), "dsp": p.dsp()}
+                "cur": p.cur, "chain": self._chain(), "dsp": p.dsp(),
+                "paths": p.paths_entries(), "max_paths": self._max_paths()}
+
+    def _max_paths(self):
+        # asks JACK for the interface's ports: remembered for a few seconds (the state goes out often)
+        now = time.time()
+        if now - self._max_paths_t > 5:
+            try:
+                self._max_paths_v = self.pedal.max_paths()
+            except Exception:
+                self._max_paths_v = 1
+            self._max_paths_t = now
+        return self._max_paths_v
 
     def _layout(self):
         """Knob pages and graph bands as control indices, so the app pages like the pedal
@@ -328,7 +353,8 @@ class RemoteHub:
         p = self.pedal
         index = {id(pl): i for i, pl in enumerate(p.plugins)}
         return [{"b": n, "i": index.get(id(b.plugin)), "name": b.plugin.name, "uri": b.plugin.uri,
-                 "cat": b.category, "tag": b.tag, "on": b.on, "cost": round(p.costs.cost(b), 1)}
+                 "cat": b.category, "tag": b.tag, "on": b.on, "cost": round(p.costs.cost(b), 1),
+                 "path": b.path, "seg": b.seg, "lane": b.lane}
                 for n, b in enumerate(p.chain)]
 
     def _sync(self):
@@ -413,7 +439,22 @@ class RemoteHub:
                     if not 0 <= i < len(p.plugins):
                         raise ValueError("no such plugin")
                     p.mode = "play"
-                    p.add_block(i, msg.get("pos"))
+                    p.add_block(i, msg.get("pos"), msg.get("path"), msg.get("seg"), msg.get("lane"))
+                elif op == "place_block":
+                    p.place_block(msg["b"], msg.get("path", 0), msg.get("seg", "pre"), msg.get("lane", 0))
+                elif op == "path_add":
+                    p.mode = "play"
+                    p.add_path()
+                elif op == "path_remove":
+                    p.remove_path(msg["path"])
+                elif op == "path_io":
+                    p.set_path_io(msg["path"], msg.get("in"), msg.get("out"))
+                    if int(msg["path"]) == 0:
+                        self._sync()
+                elif op == "branches":
+                    p.set_branches(msg["path"], msg["n"])
+                elif op == "branch_remove":
+                    p.remove_branch(msg["path"], msg["lane"])
                 elif op == "remove_block":
                     p.mode = "play"
                     p.remove_block(msg["b"])
