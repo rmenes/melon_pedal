@@ -239,6 +239,12 @@ data class RecState(
     val lastSeconds: Float,
 )
 
+/** One recorder take on the pedal (ev "rec_list"). [seconds] null = header unreadable. */
+data class RecFile(val name: String, val bytes: Long, val seconds: Float?, val mtime: Long)
+
+/** The pedal's takes, newest first, and its Wi-Fi download base URLs ("http://ip:5602/rec/<token>/"). */
+data class RecList(val files: List<RecFile>, val urls: List<String>)
+
 data class PedalState(
     val pedalName: String = "Melon Pedal",
     val plugins: List<PluginInfo> = emptyList(),
@@ -276,6 +282,9 @@ data class PedalState(
     val hwInput: HwInput? = null,             // last encoder the user turned / pressed (Setup screen)
     val recSupported: Boolean = false,        // pedal has the recorder (hello "features" or ev "rec")
     val rec: RecState? = null,
+    val recDownloadSupported: Boolean = false, // pedal serves its takes over Wi-Fi (hello "features")
+    val recList: RecList? = null,
+    val recDeleteSupported: Boolean = false,  // pedal can delete takes (hello "features")
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -331,6 +340,8 @@ object Protocol {
 
     fun rec(on: Boolean) = op("rec").put("on", on).toString()
     fun getRec() = op("get").put("what", "rec").toString()
+    fun recList() = op("rec_list").toString()
+    fun recDelete(name: String) = op("rec_delete").put("name", name).toString()
     fun getHw() = op("get").put("what", "hw").toString()
     fun hwFlip(on: Boolean) = op("hw_set").put("flip", on).toString()
     fun hwKnob(knob: Int, turn: Int? = null, press: Int? = null, reverse: Boolean? = null) =
@@ -456,7 +467,9 @@ object Protocol {
                        splitSupported = s.splitSupported || has("split"),
                        pluginPresetsSupported = s.pluginPresetsSupported || has("plugin_presets"),
                        hwSupported = s.hwSupported || has("hw"),
-                       recSupported = s.recSupported || has("rec"))
+                       recSupported = s.recSupported || has("rec"),
+                       recDownloadSupported = s.recDownloadSupported || has("rec_download"),
+                       recDeleteSupported = s.recDeleteSupported || has("rec_delete"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -626,6 +639,24 @@ object Protocol {
                         folder = o.optString("folder", ""),
                         lastFile = last?.optString("file"),
                         lastSeconds = last?.optDouble("seconds", 0.0)?.toFloat() ?: 0f,
+                    ),
+                )
+            }
+            "rec_list" -> {
+                val arr = o.optJSONArray("files") ?: JSONArray()
+                s.copy(
+                    recDownloadSupported = true,
+                    recList = RecList(
+                        files = (0 until arr.length()).map {
+                            arr.getJSONObject(it).let { f ->
+                                RecFile(
+                                    f.optString("name"), f.optLong("bytes"),
+                                    if (f.isNull("seconds")) null else f.optDouble("seconds").toFloat(),
+                                    f.optLong("mtime"),
+                                )
+                            }
+                        },
+                        urls = strings(o.optJSONArray("urls")).filterNotNull(),
                     ),
                 )
             }

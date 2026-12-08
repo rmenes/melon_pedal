@@ -62,6 +62,14 @@ class Recorder:
                 return d
         raise RecorderError("no writable folder for recordings")
 
+    def current_folder(self):
+        """Where the takes are (without creating anything)."""
+        if self.file:
+            return os.path.dirname(self.file)
+        if self.folder:
+            return self.folder
+        return REC_DIR if os.path.isdir(os.path.dirname(REC_DIR)) else FALLBACK_DIR
+
     @staticmethod
     def next_name(folder):
         n = 0

@@ -46,7 +46,7 @@ import sys
 import threading
 import time
 
-from . import audio_io, catalog, gpio_input, hardware, library, plugin_presets, recorder, tuner, views
+from . import audio_io, catalog, gpio_input, hardware, library, plugin_presets, rec_server, recorder, tuner, views
 from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block, CostTable, _slug,
                     insert_position, open_meter)
 from .display import Display
@@ -124,6 +124,7 @@ class Pedal:
         self.hw_listener = None          # remote API: raw encoder events for the app's Setup screen
         self.hw_learn = False            # Setup screen is learning a knob: encoders only report, don't act
         self.recorder = None             # recorder.Recorder (main() makes it): takes of the output, as heard
+        self.rec_server = None           # rec_server.RecServer: Wi-Fi download of the takes for the app
 
     # --- the selected block ---
     @property
@@ -1409,6 +1410,8 @@ def main():
     ap.add_argument("--no-lcd", action="store_true", help="don't send state to the melon-display service")
     ap.add_argument("--remote-port", type=int, default=5601,
                     help="local TCP port of the remote API used by melon-ble / apps (0 = off)")
+    ap.add_argument("--rec-http-port", type=int, default=rec_server.PORT,
+                    help="port of the Wi-Fi download of recordings for the app (0 = off)")
     ap.add_argument("--rec-dir", default="",
                     help="folder for recordings (default /data/media/Recordings, else ~/Recordings)")
     ap.add_argument("--no-gpio", action="store_true",
@@ -1481,6 +1484,13 @@ def main():
     display.set_flip(pedal.hw.flip)      # through the app wrapper too (an attribute set would stay on the wrapper)
     pedal.recorder = recorder.Recorder(folder=args.rec_dir or None,
                                        on_end=lambda msg: pedal.safely(pedal.rec_ended, msg))
+    if args.rec_http_port and not args.fake:
+        try:
+            pedal.rec_server = rec_server.RecServer(pedal.recorder.current_folder, lambda: pedal.recorder.file,
+                                                    port=args.rec_http_port).start()
+            print(f"recordings: Wi-Fi download on port {args.rec_http_port}")
+        except OSError as e:
+            print(f"! recordings download off: {e}")
     if audio_io.card() == "none":
         print("! no audio interface: running silent (JACK dummy driver) until one is plugged in")
         display.notice("No audio interface - plug one in")
@@ -1575,6 +1585,8 @@ def main():
     except ModHostError as e:
         print(f"! {e}")
     finally:
+        if pedal.rec_server:
+            pedal.rec_server.stop()
         if pedal.recorder and pedal.recorder.on:
             pedal.recorder.stop()            # finish the WAV file
         if gpio:

@@ -29,6 +29,10 @@ client `melon_rec`) with python3-jack-client + numpy (jack-capture is not packag
 is rewritten and flushed after every block, so a take cut by a power loss stays valid. Get the files with SFTP or the
 SMB share (`\\melon-pedal\Melon\Recordings`). Stops by itself (with a message) if JACK restarts; refuses to start
 with < 500 MB free. Log of the last take: `/tmp/melon-rec.log`.
+**Download in the app (`rec_server.py`):** Record bar → **Takes ›** lists the takes over Bluetooth; **Download** fetches one
+over **Wi-Fi** (Bluetooth is far too slow for audio) into the phone's Downloads/MelonPedal, then **Share**. The pedal serves
+only the Recordings folder, read-only, on port 5602 (`--rec-http-port`, 0 = off), under a random token the app gets over
+Bluetooth. **Works only when the phone and the pedal are on the same Wi-Fi network.** **Delete** (with a confirmation) removes a take from the pedal over Bluetooth (not the one being recorded; downloaded copies stay on the phone).
 
 **Hardware settings (app → Setup, `hardware.py`, saved in `~/.config/melon-pedald/hardware.json`):**
 - **Flip the screen 180°**: for a screen mounted the other way up. melon-display turns each frame; no restart.

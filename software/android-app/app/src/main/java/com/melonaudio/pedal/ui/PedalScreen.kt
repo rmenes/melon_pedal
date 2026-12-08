@@ -66,6 +66,7 @@ fun PedalScreen(vm: PedalViewModel) {
     var wifiOpen by rememberSaveable { mutableStateOf(false) }
     var audioOpen by rememberSaveable { mutableStateOf(false) }
     var setupOpen by rememberSaveable { mutableStateOf(false) }
+    var takesOpen by rememberSaveable { mutableStateOf(false) }
 
     // Wi-Fi works through the pedal's own service even before (or without) a full sync, e.g. to set
     // up the network on a pedal with no audio interface plugged in.
@@ -112,6 +113,11 @@ fun PedalScreen(vm: PedalViewModel) {
         return
     }
 
+    if (takesOpen) {
+        RecordingsScreen(s, vm) { takesOpen = false }
+        return
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         TopBar(s.pedalName, onWifi = { wifiOpen = true },
                onAudio = if (s.audioSupported || s.splitSupported) ({ audioOpen = true }) else null,
@@ -120,7 +126,10 @@ fun PedalScreen(vm: PedalViewModel) {
         if (s.chainSupported) ChainStrip(s) { b -> vm.selectBlock(b) }
         Spacer(Modifier.height(10.dp))
         BypassButton(s.bypass) { vm.toggleBypass() }
-        s.rec?.let { rec -> RecordBar(rec) { vm.setRec(it) } }
+        s.rec?.let { rec ->
+            RecordBar(rec, onToggle = { vm.setRec(it) },
+                      onList = if (s.recDownloadSupported) ({ takesOpen = true }) else null)
+        }
         if (s.mode != "play") {
             Text(
                 if (s.mode == "save") "The pedal is on its save screen" else "The pedal is in one of its browsers",

@@ -38,6 +38,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                                                              for 2 minutes (on false = stop). learn true: the
                                                              encoders only report, they don't act on the pedal
     rec          {"op":"rec","on":true}                      record the outputs (as heard) to a WAV take
+    rec_list     {"op":"rec_list"}                           -> ev "rec_list" (the takes + Wi-Fi download URLs)
+    rec_delete   {"op":"rec_delete","name":"take-0003.wav"}  delete a take (not the one being recorded) -> ev "rec_list"
     wifi_status  {"op":"wifi_status"}                        -> ev "wifi" (status, saved)
     wifi_scan    {"op":"wifi_scan"}                          -> ev "wifi" (busy, then networks)
     wifi_connect {"op":"wifi_connect","ssid":"Studio","password":"...","hidden":false}
@@ -84,6 +86,9 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "folder":"/data/media/Recordings","last":{"file":"take-0002.wav","seconds":95.1}|null}
                  elapsed = seconds recorded when sent (the app counts on); sent after hello, on get "rec",
                  when it starts / stops
+    rec_list     {"ev":"rec_list","files":[{"name":"take-0003.wav","bytes":2031616,"seconds":11.8,"mtime":...}],
+                  "urls":["http://192.168.1.40:5602/rec/<token>/"]}   newest first; download = url + name over
+                                                             Wi-Fi (rec_server.py; phone on the same network)
     lib_list     {"ev":"lib_list","gen":3,"i":8,"folder":"Marshall","dirs":[["Plexi",12],...],
                   "files":["JCM800.nam",...],"current":"Marshall/JCM800.nam"|null,"total":24}
     wifi         {"ev":"wifi","status":{...},"saved":[...],"networks":[...],"busy":"...","result":{"ok","msg"}}
@@ -98,6 +103,7 @@ The hub plugs in as a wrapper around Display: every place that already updates
 the LCD also updates the apps, so the pedal logic needs no other changes.
 """
 import json
+import os
 import queue
 import socket
 import threading
@@ -110,7 +116,7 @@ WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 
 PROTO = 1
 VERSION = "0.5"
-FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec"]
+FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec", "rec_download", "rec_delete"]
 HW_WATCH_SECONDS = 120
 
 
@@ -344,6 +350,13 @@ class RemoteHub:
                 "file": os.path.basename(r.file) if r.file else None, "elapsed": round(r.elapsed(), 1),
                 "folder": folder, "last": last}
 
+    def msg_rec_list(self):
+        from .rec_server import list_takes
+        p = self.pedal
+        r, srv = p.recorder, p.rec_server
+        files = list_takes(r.current_folder(), skip=r.file) if r else []
+        return {"ev": "rec_list", "files": files, "urls": srv.base_urls() if srv else []}
+
     def _hw_input(self, event):
         """A physical encoder moved (called under the pedal lock): tell the apps that are watching."""
         if time.monotonic() < self.hw_watch_until:
@@ -548,6 +561,16 @@ class RemoteHub:
                     client.send(self._split_lib(msg))
                 elif op == "rec":
                     p.set_rec(bool(msg.get("on", True)))
+                elif op == "rec_list":
+                    client.send(self.msg_rec_list())
+                elif op == "rec_delete":
+                    from .rec_server import delete_take
+                    r = p.recorder
+                    if r is None:
+                        raise ValueError("recording is not available")
+                    path = delete_take(r.current_folder(), msg.get("name"), busy=r.file)
+                    print(f"  deleted recording {os.path.basename(path)} (app)")
+                    self.broadcast(self.msg_rec_list())
                 elif op == "hw_set":
                     self._hw_set(msg)
                 elif op == "hw_watch":
