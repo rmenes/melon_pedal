@@ -120,6 +120,7 @@ fun PedalScreen(vm: PedalViewModel) {
         if (s.chainSupported) ChainStrip(s) { b -> vm.selectBlock(b) }
         Spacer(Modifier.height(10.dp))
         BypassButton(s.bypass) { vm.toggleBypass() }
+        s.rec?.let { rec -> RecordBar(rec) { vm.setRec(it) } }
         if (s.mode != "play") {
             Text(
                 if (s.mode == "save") "The pedal is on its save screen" else "The pedal is in one of its browsers",

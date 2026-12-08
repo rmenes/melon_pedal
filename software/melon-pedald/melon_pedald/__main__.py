@@ -46,7 +46,7 @@ import sys
 import threading
 import time
 
-from . import audio_io, catalog, gpio_input, hardware, library, plugin_presets, tuner, views
+from . import audio_io, catalog, gpio_input, hardware, library, plugin_presets, recorder, tuner, views
 from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block, CostTable, _slug,
                     insert_position, open_meter)
 from .display import Display
@@ -123,6 +123,7 @@ class Pedal:
         self.gpio_ok = False             # the GPIO controls are running
         self.hw_listener = None          # remote API: raw encoder events for the app's Setup screen
         self.hw_learn = False            # Setup screen is learning a knob: encoders only report, don't act
+        self.recorder = None             # recorder.Recorder (main() makes it): takes of the output, as heard
 
     # --- the selected block ---
     @property
@@ -988,6 +989,27 @@ class Pedal:
         self.display.set_flip(False)
         print("  hardware settings reset")
 
+    # --- recorder: what goes to the outputs, as heard, into WAV takes ---
+    def set_rec(self, on):
+        r = self.recorder
+        if r is None:
+            raise recorder.RecorderError("recording is not available")
+        if on and not r.on:
+            try:
+                path = r.start(self.playback)
+            except recorder.RecorderError as e:
+                return self.notice(str(e))
+            print(f"*** REC {os.path.basename(path)} ({', '.join(self.playback[:2])}) ***")
+        elif not on and r.on:
+            path, secs = r.stop()
+            print(f"*** recording stopped: {os.path.basename(path)}, {int(secs) // 60}:{int(secs) % 60:02d} ***")
+        self.display.rec(r.since)
+
+    def rec_ended(self, message):
+        """jack_capture stopped by itself (recorder watch thread)."""
+        self.notice(message)
+        self.display.rec(None)
+
     def safely(self, fn, *args):
         """Run a control action from another thread (GPIO callbacks) like a MIDI message."""
         with self.lock:
@@ -1387,6 +1409,8 @@ def main():
     ap.add_argument("--no-lcd", action="store_true", help="don't send state to the melon-display service")
     ap.add_argument("--remote-port", type=int, default=5601,
                     help="local TCP port of the remote API used by melon-ble / apps (0 = off)")
+    ap.add_argument("--rec-dir", default="",
+                    help="folder for recordings (default /data/media/Recordings, else ~/Recordings)")
     ap.add_argument("--no-gpio", action="store_true",
                     help="don't use the pedal's own encoders / footswitch / LED on the GPIO pins")
     ap.add_argument("--gpio-encoders", default=gpio_input.ENCODERS_TEXT,
@@ -1455,6 +1479,8 @@ def main():
                   split=SplitStore(SPLIT_PATH if not args.fake else None))
     pedal.hw = hardware.HardwareSettings(hardware.HARDWARE_PATH if not args.fake else None)
     display.set_flip(pedal.hw.flip)      # through the app wrapper too (an attribute set would stay on the wrapper)
+    pedal.recorder = recorder.Recorder(folder=args.rec_dir or None,
+                                       on_end=lambda msg: pedal.safely(pedal.rec_ended, msg))
     if audio_io.card() == "none":
         print("! no audio interface: running silent (JACK dummy driver) until one is plugged in")
         display.notice("No audio interface - plug one in")
@@ -1549,6 +1575,8 @@ def main():
     except ModHostError as e:
         print(f"! {e}")
     finally:
+        if pedal.recorder and pedal.recorder.on:
+            pedal.recorder.stop()            # finish the WAV file
         if gpio:
             gpio.close()
         display.stopped()

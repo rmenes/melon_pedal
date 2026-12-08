@@ -8,7 +8,8 @@ the box and plugs into the Pi's USB ports through the open back wall.
 
 Needs numpy, scipy and matplotlib (no CAD program).
 
-Outside size: 72 W x 120 D x 40 H mm (bottom plate included). Two parts:
+Outside size: 72 W x 120 D x 50 H mm (bottom plate included; 40 -> 50 on 2026-12-07: the Pi reached 83 C and
+throttled in the 40 mm box, so more room for a tall heatsink and taller side vents). Two parts:
   * melon-poc-shell.stl  top panel + four walls. Footswitch, LED, 2.0" LCD and 4 encoders
                          mount in the top. Print UPSIDE DOWN (top on the bed): the wall
                          cut-outs are open at the bottom, so nothing needs supports.
@@ -45,7 +46,8 @@ from scipy.spatial import Delaunay
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # =========================================================== PARAMETERS
-W, L, H = 72.0, 120.0, 40.0      # outside width, depth, height (65 -> 68 for the LCD board, -> 72 for the rear wall bosses, 2026-11-24)
+W, L, H = 72.0, 120.0, 50.0      # outside width, depth, height (65 -> 68 for the LCD board, -> 72 for the rear wall bosses, 2026-11-24;
+                                 # height 40 -> 50 for cooling, 2026-12-07)
 HW, HL = W / 2, L / 2
 R_CORNER = 4.0                   # vertical corner radius
 WALL = 2.4                       # wall thickness (6 perimeters of 0.4)
@@ -123,9 +125,12 @@ RIGHT_CUT = (PI_Y0 + 3.0, PI_Y0 + 48.0, Z_PI_TOP + 7.5)  # y0, y1, top z: USB-C 
 # every edge is self-supporting, so no supports and no bridges (rounded ends need supports).
 VENT_W = 2.6
 LEFT_VENTS_Y = [-45.0 + 5.0 * i for i in range(13)]       # y = -45 .. 15
-LEFT_VENT_Z = (12.0, 31.0)
+LEFT_VENT_Z = (12.0, Z_TOP_UNDER - 6.0)                   # up to just under the top: hot air leaves high
 RIGHT_VENTS_Y = [y for y in (22.0, 27.0, 32.0, 37.0, 52.0) if abs(y - REAR_BOSS_Y) > REAR_BOSS[1] / 2 + 1.5]   # rear half, clear of the boss
-RIGHT_VENT_Z = (16.0, 31.0)
+RIGHT_VENT_Z = (16.0, Z_TOP_UNDER - 6.0)
+# 2026-12-07: more vents on the right, above the USB-C / HDMI cut-out (cross-flow over the SoC with the left ones)
+RIGHT_UPPER_VENTS_Y = [PI_Y0 + 6.0 + 5.0 * i for i in range(8)]   # over the port cut-out (PI_Y0 + 3 .. + 48)
+RIGHT_UPPER_VENT_Z = (Z_PI_TOP + 7.5 + 4.0, Z_TOP_UNDER - 6.0)
 PLATE_VENTS_X = [-15.0 + 5.0 * i for i in range(7)]
 PLATE_VENT_Y = (PI_Y0 + 12.0, PI_Y0 + 45.0)               # under the SoC
 
@@ -362,6 +367,7 @@ def shell():
     span_y = HL - R_CORNER + EPS
     y0, y1, ztop = RIGHT_CUT
     vents = [pointed_slot(y, *RIGHT_VENT_Z, VENT_W) for y in RIGHT_VENTS_Y]
+    vents += [pointed_slot(y, *RIGHT_UPPER_VENT_Z, VENT_W) for y in RIGHT_UPPER_VENTS_Y]
     part.add(extrude([notched(-span_y, span_y, zt, [(y0, y1, ztop)])] + vents, HW - WALL, HW, Frame((1, 0, 0))))
     # left wall (normal -x, a = -y): vents
     vents = [pointed_slot(-y, *LEFT_VENT_Z, VENT_W) for y in LEFT_VENTS_Y]

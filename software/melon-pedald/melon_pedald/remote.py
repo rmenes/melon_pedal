@@ -37,6 +37,7 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     hw_watch     {"op":"hw_watch","on":true,"learn":false}   send ev "hw_input" for every encoder turn / press
                                                              for 2 minutes (on false = stop). learn true: the
                                                              encoders only report, they don't act on the pedal
+    rec          {"op":"rec","on":true}                      record the outputs (as heard) to a WAV take
     wifi_status  {"op":"wifi_status"}                        -> ev "wifi" (status, saved)
     wifi_scan    {"op":"wifi_scan"}                          -> ev "wifi" (busy, then networks)
     wifi_connect {"op":"wifi_connect","ssid":"Studio","password":"...","hidden":false}
@@ -79,6 +80,10 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     hw_input     {"ev":"hw_input","enc":2,"kind":"turn"|"press","dir":1|-1}   physical encoder 0-3 (only while
                                                              an app watches, see hw_watch); dir: 1 = clockwise
                                                              as wired (before the knob's "reverse")
+    rec          {"ev":"rec","available":true,"on":true,"file":"take-0003.wav","elapsed":12.5,
+                  "folder":"/data/media/Recordings","last":{"file":"take-0002.wav","seconds":95.1}|null}
+                 elapsed = seconds recorded when sent (the app counts on); sent after hello, on get "rec",
+                 when it starts / stops
     lib_list     {"ev":"lib_list","gen":3,"i":8,"folder":"Marshall","dirs":[["Plexi",12],...],
                   "files":["JCM800.nam",...],"current":"Marshall/JCM800.nam"|null,"total":24}
     wifi         {"ev":"wifi","status":{...},"saved":[...],"networks":[...],"busy":"...","result":{"ok","msg"}}
@@ -105,7 +110,7 @@ WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 
 PROTO = 1
 VERSION = "0.5"
-FEATURES = ["chain", "audio", "split", "plugin_presets", "hw"]
+FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec"]
 HW_WATCH_SECONDS = 120
 
 
@@ -326,6 +331,19 @@ class RemoteHub:
         p = self.pedal
         return {"ev": "hw", **p.hw.to_dict(), "encoders": len(p.hw.knobs), "gpio": bool(p.gpio_ok)}
 
+    def msg_rec(self):
+        import os
+        r = self.pedal.recorder
+        if r is None:
+            return {"ev": "rec", "available": False, "on": False}
+        last = {"file": os.path.basename(r.last[0]), "seconds": round(r.last[1], 1)} if r.last else None
+        from .recorder import FALLBACK_DIR, REC_DIR
+        folder = (os.path.dirname(r.file) if r.file else
+                  r.folder or (REC_DIR if os.path.isdir(os.path.dirname(REC_DIR)) else FALLBACK_DIR))
+        return {"ev": "rec", "available": r.available(), "on": r.on,
+                "file": os.path.basename(r.file) if r.file else None, "elapsed": round(r.elapsed(), 1),
+                "folder": folder, "last": last}
+
     def _hw_input(self, event):
         """A physical encoder moved (called under the pedal lock): tell the apps that are watching."""
         if time.monotonic() < self.hw_watch_until:
@@ -455,7 +473,7 @@ class RemoteHub:
                                  "features": FEATURES})
                     # each part on its own: one that fails (e.g. jack_lsp hanging) must not hold back the rest
                     for make in (self.msg_plugins, self.msg_presets, self.msg_plugin, self.msg_state,
-                                 self.msg_audio, self.msg_split, self.msg_pp, self.msg_hw):
+                                 self.msg_audio, self.msg_split, self.msg_pp, self.msg_hw, self.msg_rec):
                         try:
                             client.send(make())
                         except Exception as e:
@@ -464,7 +482,8 @@ class RemoteHub:
                     what = msg.get("what", "all")
                     makers = {"plugins": self.msg_plugins, "presets": self.msg_presets,
                               "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio,
-                              "split": self.msg_split, "pp": self.msg_pp, "hw": self.msg_hw}
+                              "split": self.msg_split, "pp": self.msg_pp, "hw": self.msg_hw,
+                              "rec": self.msg_rec}
                     for k, make in makers.items():
                         if what in ("all", k):
                             client.send(make())
@@ -527,6 +546,8 @@ class RemoteHub:
                         self._sync()
                 elif op == "split_lib":
                     client.send(self._split_lib(msg))
+                elif op == "rec":
+                    p.set_rec(bool(msg.get("on", True)))
                 elif op == "hw_set":
                     self._hw_set(msg)
                 elif op == "hw_watch":
@@ -698,3 +719,7 @@ class _HubDisplay:
     def notice(self, text):
         self._d.notice(text)
         self._hub.broadcast({"ev": "error", "msg": str(text)})
+
+    def rec(self, since):
+        self._d.rec(since)
+        self._hub.broadcast(self._hub.msg_rec())

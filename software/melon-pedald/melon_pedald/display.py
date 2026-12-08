@@ -19,6 +19,11 @@ class Display:
         self.bands = []            # GraphicEQ-style plugins: controls drawn as a graph
         self.pedal = None          # set by page(): file names for the Library controls
         self.flip = False          # picture turned 180° (hardware setting, sent with every full update)
+        self.rec_since = None      # recording: time.time() at the start (LCD header: REC mm:ss)
+
+    def rec(self, since):
+        self.rec_since = since
+        self._send({"op": "update", "rec_since": since})
 
     def set_flip(self, on):
         self.flip = bool(on)
@@ -29,6 +34,7 @@ class Display:
             return
         if msg.get("op") == "update":
             msg.setdefault("flip", self.flip)     # melon-display restarted: the next update puts it right
+            msg.setdefault("rec_since", self.rec_since)
         try:
             self.sock.sendto(json.dumps(msg).encode(), self.addr)
         except OSError:

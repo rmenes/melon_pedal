@@ -70,6 +70,7 @@ class Screen:
         self.popup, self.popup_until, self.fine = None, 0.0, False
         self.dirty, self.last = True, 0.0
         self.tuner_idle_since = None        # time the last tuner note ended
+        self.rec_sec = None                 # REC timer second last drawn
 
     def tuner_idle(self):
         return None if self.tuner_idle_since is None else time.monotonic() - self.tuner_idle_since
@@ -138,6 +139,11 @@ class Screen:
         if self.popup is not None and not self.fine and now >= self.popup_until:
             self.popup = None
             self.dirty = True
+        since = self.st.get("rec_since")
+        if since and self.st.get("screen") in ("play", "tuner"):     # REC m:ss in the header: once a second
+            sec = int(time.time() - since)
+            if sec != self.rec_sec:
+                self.rec_sec, self.dirty = sec, True
         idle = self.tuner_idle() if self.st.get("screen") == "tuner" else None
         if idle is not None and idle >= 1.5:          # the dimmed last note goes away
             self.tuner_idle_since = None
@@ -160,6 +166,9 @@ class Screen:
         idle = self.tuner_idle()
         if idle is not None:
             t = min(t, max(0.0, 1.5 - idle))
+        since = self.st.get("rec_since")
+        if since:
+            t = min(t, 1.0 - ((time.time() - since) % 1.0) + 0.01)
         return max(0.005, t)
 
 

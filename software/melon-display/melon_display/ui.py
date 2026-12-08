@@ -5,6 +5,7 @@ reduced, which gives anti-aliased arcs, circles and rounded corners.
 """
 import math
 import os
+import time
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -177,8 +178,15 @@ def header(c, st):
     c.rect(0, 20, W, 1, fill=RULE)
     f = font("barlow", 600, 12)
     c.text(8, 14.5, st.get("bank", ""), f, SAGE, spacing=0.5)
+    since = st.get("rec_since")
     pages, page = int(st.get("pages", 1) or 1), int(st.get("page", 1) or 1)
-    if pages > 1:
+    if since:                                     # recording: red dot + REC m:ss in place of the page dots
+        secs = max(0, int(time.time() - since))
+        s = f"REC {secs // 60}:{secs % 60:02d}"
+        x = W / 2 - (c.textw(s, f) + 10) / 2
+        c.circle(x + 3.5, 10.5, 3.5, fill=BYPASS_RED)
+        c.text(x + 10, 14.5, s, f, BYPASS_RED)
+    elif pages > 1:
         x = W / 2 - (pages * 6 + (pages - 1) * 4) / 2
         for i in range(pages):
             c.circle(x + 3 + i * 10, 10.5, 3, fill=CREAM if i + 1 == page else IDLE)

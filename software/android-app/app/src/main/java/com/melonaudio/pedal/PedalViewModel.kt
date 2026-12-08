@@ -272,6 +272,10 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeSplitLibrary() = _state.update { it.copy(splitListing = null) }
 
+    // --------------------------------------------------------------- recorder
+    /** Start / stop a take of the pedal's outputs (WAV on the pedal). The pedal's ev "rec" confirms it. */
+    fun setRec(on: Boolean) = ble.send(Protocol.rec(on))
+
     // ----------------------------------------------- pedal hardware (Setup screen)
     fun hwRefresh() = ble.send(Protocol.getHw())
 

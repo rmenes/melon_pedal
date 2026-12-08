@@ -13,6 +13,7 @@ PEDALD_DIR="${PEDALD_DIR:-$USER_HOME/melon-pedald}"
 MODHOST="$(command -v mod-host || true)"
 [ -n "$MODHOST" ] || { echo "mod-host not found in PATH"; exit 1; }
 command -v jackd >/dev/null || { echo "jackd not found (sudo apt install jackd2)"; exit 1; }
+python3 -c "import jack, numpy" 2>/dev/null || echo "note: python3-jack-client / python3-numpy missing: no DSP meter, no recorder (sudo apt install python3-jack-client python3-numpy)"
 [ -d "$PEDALD_DIR/melon_pedald" ] || { echo "controller not found in $PEDALD_DIR (set PEDALD_DIR=...)"; exit 1; }
 systemctl list-unit-files melon-display.service >/dev/null 2>&1 || \
     echo "note: melon-display is not installed; the pedal works without the screen"

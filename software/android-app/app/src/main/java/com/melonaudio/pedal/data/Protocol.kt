@@ -226,6 +226,19 @@ data class HardwareState(
 /** One physical encoder event (ev "hw_input", only while the Setup screen watches). [seq] counts the events. */
 data class HwInput(val enc: Int, val kind: String, val dir: Int, val seq: Long)
 
+/** Recorder (ev "rec"): takes of the outputs as heard, WAV files on the pedal. [elapsed] = seconds when
+ *  [receivedAt] (System.currentTimeMillis()); the app counts on from there. */
+data class RecState(
+    val available: Boolean,
+    val on: Boolean,
+    val file: String?,
+    val elapsed: Float,
+    val receivedAt: Long,
+    val folder: String,
+    val lastFile: String?,
+    val lastSeconds: Float,
+)
+
 data class PedalState(
     val pedalName: String = "Melon Pedal",
     val plugins: List<PluginInfo> = emptyList(),
@@ -261,6 +274,8 @@ data class PedalState(
     val hwSupported: Boolean = false,         // pedal has hardware settings (hello "features" or ev "hw")
     val hardware: HardwareState? = null,
     val hwInput: HwInput? = null,             // last encoder the user turned / pressed (Setup screen)
+    val recSupported: Boolean = false,        // pedal has the recorder (hello "features" or ev "rec")
+    val rec: RecState? = null,
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -314,6 +329,8 @@ object Protocol {
         output?.let { put("out", it) }
     }.toString()
 
+    fun rec(on: Boolean) = op("rec").put("on", on).toString()
+    fun getRec() = op("get").put("what", "rec").toString()
     fun getHw() = op("get").put("what", "hw").toString()
     fun hwFlip(on: Boolean) = op("hw_set").put("flip", on).toString()
     fun hwKnob(knob: Int, turn: Int? = null, press: Int? = null, reverse: Boolean? = null) =
@@ -438,7 +455,8 @@ object Protocol {
                        audioSupported = s.audioSupported || has("audio"),
                        splitSupported = s.splitSupported || has("split"),
                        pluginPresetsSupported = s.pluginPresetsSupported || has("plugin_presets"),
-                       hwSupported = s.hwSupported || has("hw"))
+                       hwSupported = s.hwSupported || has("hw"),
+                       recSupported = s.recSupported || has("rec"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -592,6 +610,22 @@ object Protocol {
                         },
                         encoders = o.optInt("encoders", 4),
                         gpio = o.optBoolean("gpio"),
+                    ),
+                )
+            }
+            "rec" -> {
+                val last = o.optJSONObject("last")
+                s.copy(
+                    recSupported = true,
+                    rec = RecState(
+                        available = o.optBoolean("available"),
+                        on = o.optBoolean("on"),
+                        file = if (o.isNull("file")) null else o.optString("file", "").ifEmpty { null },
+                        elapsed = o.optDouble("elapsed", 0.0).toFloat(),
+                        receivedAt = System.currentTimeMillis(),
+                        folder = o.optString("folder", ""),
+                        lastFile = last?.optString("file"),
+                        lastSeconds = last?.optDouble("seconds", 0.0)?.toFloat() ?: 0f,
                     ),
                 )
             }

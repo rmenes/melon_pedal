@@ -21,6 +21,15 @@ LED: on while the effect is on, blinking in the tuner. Pins (BCM): encoders `6:1
 change with `--gpio-encoders`, `--gpio-footswitch`, `--gpio-led` (0 = none), or `--no-gpio`. Needs `python3-gpiozero`.
 The NexFoot and the GPIO controls can be used at the same time.
 
+**Recorder (`recorder.py` + `rec_worker.py`, app: ● Record under the bypass button):** records what goes to the outputs, as heard,
+into `/data/media/Recordings/take-0001.wav`, `take-0002.wav`… (24-bit WAV at the JACK rate; `--rec-dir` to change;
+`~/Recordings` when `/data/media` isn't there). Chain / preset changes during a take are recorded as heard. The LCD
+header shows a red **REC m:ss**. The recording runs as its own process (`python3 -m melon_pedald.rec_worker`, JACK
+client `melon_rec`) with python3-jack-client + numpy (jack-capture is not packaged for Debian Trixie). The WAV header
+is rewritten and flushed after every block, so a take cut by a power loss stays valid. Get the files with SFTP or the
+SMB share (`\\melon-pedal\Melon\Recordings`). Stops by itself (with a message) if JACK restarts; refuses to start
+with < 500 MB free. Log of the last take: `/tmp/melon-rec.log`.
+
 **Hardware settings (app → Setup, `hardware.py`, saved in `~/.config/melon-pedald/hardware.json`):**
 - **Flip the screen 180°**: for a screen mounted the other way up. melon-display turns each frame; no restart.
 - **Knob ← encoder**: for each knob 1–4, which physical encoder turns it, whether it is reversed, and which
