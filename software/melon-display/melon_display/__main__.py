@@ -15,7 +15,11 @@ import socket
 import sys
 import time
 
+from PIL import Image
+
 from . import ui
+
+ROTATE_180 = getattr(Image, "Transpose", Image).ROTATE_180
 
 POPUP_SECONDS = 1.0
 MIN_FRAME = 1 / 30
@@ -140,7 +144,10 @@ class Screen:
             self.st.get("tuner", {}).pop("last", None)
             self.dirty = True
         if self.dirty and now - self.last >= MIN_FRAME:
-            self.lcd.show(self.frame())
+            img = self.frame()
+            if self.st.get("flip"):                   # hardware setting from the app: screen mounted the other way up
+                img = img.transpose(ROTATE_180)
+            self.lcd.show(img)
             self.dirty, self.last = False, now
 
     def next_wakeup(self):

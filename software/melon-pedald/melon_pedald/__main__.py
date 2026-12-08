@@ -24,7 +24,11 @@ Files:    (turning the Library Model / Library IR knob of Melon NAM / Melon Cab 
           press A = up a folder / back, turn A = jump  (B and C instead when it was opened with A)
 Save:     turn A = cursor · turn B = character · turn C = slot · press D = save · press A = cancel
 
-Knobs send absolute values (0-127), so on the play screen a knob only "picks up"
+GPIO (the pedal's own controls, gpio_input.py): encoders 1-4 = knobs A-D (same turn / press / hold),
+footswitch press = bypass the whole pedal, hold = tuner (output muted, encoder 1 = tuning, press to leave),
+LED = effect on (blinks in the tuner). Encoders are relative: no pick-up.
+
+NexFoot knobs send absolute values (0-127), so on the play screen a knob only "picks up"
 a parameter once it passes the parameter's current position. Until then the
 terminal says which way to turn. Lists and switches follow the knob directly.
 
@@ -42,8 +46,8 @@ import sys
 import threading
 import time
 
-from . import audio_io, catalog, library, plugin_presets, tuner, views
-from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, Block, CostTable, _slug,
+from . import audio_io, catalog, gpio_input, hardware, library, plugin_presets, tuner, views
+from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block, CostTable, _slug,
                     insert_position, open_meter)
 from .display import Display
 from .engine import FakeEngine, Feedback, ModHost, ModHostError
@@ -58,6 +62,7 @@ PRESS_LOW = True               # NexFoot sends 0 when pressed, 127 when released
 NAMES = "ABCD"
 PICKUP_WINDOW = 3 / 127        # "close enough" to pick up a parameter
 HOLD_SECONDS = 0.7
+ENC_STEPS = 100                # GPIO encoders: clicks from minimum to maximum (turning fast: up to 4x)
 
 CC_LINE = re.compile(r"Control change\s+(\d+),\s*controller\s+(\d+),\s*value\s+(\d+)")
 WATCH_SECONDS = 1.5            # after adding a block: watch the live DSP load this long
@@ -110,6 +115,14 @@ class Pedal:
         self.split_block = None          # the loaded split cab (a Block outside the chain) or None
         self.pp = plugin_presets_store or plugin_presets.PluginPresets()   # presets of one plugin
         self.save_kind = "chain"         # save screen: "chain" (24 slots) or "pp" (plugin preset)
+        self.tuner_block = None          # footswitch tuner (hold): Melon Tuner on its own instance, output muted
+        self.tuner_tuning = None         # tuning chosen there (kept while the controller runs)
+        self._foot_prev = False          # bypass before the footswitch press (a hold restores it)
+        self._foot_exit = False          # this press left the tuner: its hold does nothing
+        self.hw = hardware.HardwareSettings(path=None)   # flip + knob mapping (main() loads the saved file)
+        self.gpio_ok = False             # the GPIO controls are running
+        self.hw_listener = None          # remote API: raw encoder events for the app's Setup screen
+        self.hw_learn = False            # Setup screen is learning a knob: encoders only report, don't act
 
     # --- the selected block ---
     @property
@@ -184,21 +197,26 @@ class Pedal:
 
     @property
     def tuner_visible(self):
+        if self.tuner_block is not None:
+            return True
         return self.plugin.is_tuner and self.page == 0 and self.mode == "play"
 
     def tuner_state(self):
-        """Tuning, reference and mute of the loaded Melon Tuner (for the tuner screen)."""
+        """Tuning, reference and mute of the tuner on screen: the footswitch tuner, else the loaded Melon Tuner."""
+        tb = self.tuner_block
+        plugin, values = (tb.plugin, tb.values) if tb else (self.plugin, self.values)
+
         def val(sid, default):
-            c = self.plugin.control(sid)
-            return self.values.get(c.key, default) if c else default
+            c = plugin.control(sid)
+            return values.get(c.key, default) if c else default
         idx = int(round(val("tuning", 0)))
         return {"index": idx, "tuning": tuner.tuning_name(idx), "strings": tuner.string_names(idx),
-                "reference": val("reference", 440.0), "mute": val("mute", 0) >= 0.5}
+                "reference": val("reference", 440.0), "mute": True if tb else val("mute", 0) >= 0.5}
 
     def on_patch(self, inst, uri, value):
         """A value sent by a plugin (mod-host feedback thread)."""
         with self.lock:
-            b = self.block
+            b = self.tuner_block or self.block
             if b is None or b.inst != inst or uri != b.plugin.readout:
                 return
             if not self.readout_seen:
@@ -278,7 +296,8 @@ class Pedal:
 
     def route(self):
         self.engine.route([b.inst for b in self.chain], self.capture, self.playback,
-                          split=self.split_block.inst if self.split_block else None)
+                          split=self.split_block.inst if self.split_block else None,
+                          tap=TUNER_INST if self.tuner_block else None, mute=self.tuner_block is not None)
 
     # --- split output: Left = chain, Right = chain + Melon Cab (split.py) ---
     def split_cab(self):
@@ -754,6 +773,8 @@ class Pedal:
         self.display.page(self)
 
     def turn(self, k, cc_value):
+        if self.tuner_block is not None:        # NexFoot knobs do nothing while tuning
+            return
         if self.mode != "play":
             return self.menu_turn(k, cc_value)
         c = self.page_controls()[k]
@@ -779,7 +800,10 @@ class Pedal:
                           f"(knob {target:.0%}, value {current:.0%})")
                     self.last_hint[k] = now
                 return
-        value = c.from_norm(target)
+        self._set_value(k, c, c.from_norm(target))
+
+    def _set_value(self, k, c, value):
+        """Set control c (on knob k of the page) to value: mod-host, terminal, LCD and app."""
         if abs(value - self.values[c.key]) < 1e-9:
             return
         was_edited = self.edited
@@ -794,10 +818,193 @@ class Pedal:
         if self.edited != was_edited:
             self.display.page(self, popup=False)   # EDITED chip on/off
 
+    # --- relative knobs: the GPIO rotary encoders (delta = clicks, + = clockwise) ---
+    def step(self, k, delta, accel=1):
+        """One encoder click on knob k. accel (1-4, from the turning speed) only speeds up
+        continuous parameters; lists, switches and menus always move one row/option per click."""
+        if self.tuner_block is not None:
+            if k == 0:
+                self.tuner_step(delta)
+            return
+        if self.mode == "files":
+            rows = self.fb["rows"]
+            if k == self.fb["k"]:
+                sel = self.sel + delta
+            elif k == self.fb["jump"]:
+                sel = self.sel + delta * max(1, len(rows) // 10)
+            else:
+                return
+            sel = max(0, min(len(rows) - 1, sel))
+            if sel != self.sel:
+                self.sel = sel
+                self.show_menu()
+            return
+        if self.mode == "browse":
+            if k == 0:
+                sel = max(0, min(len(self.browser_rows()) - 1, self.sel + delta))
+                if sel != self.sel:
+                    self.sel = sel
+                    self.show_menu()
+            return
+        if self.mode == "save":
+            if k == 0:
+                self.save_cursor = max(0, min(NAME_LEN - 1, self.save_cursor + delta))
+            elif k == 1:
+                i = max(0, CHARSET.find(self.save_name[self.save_cursor]))
+                self.save_name[self.save_cursor] = CHARSET[(i + delta) % len(CHARSET)]
+            elif k == 2 and self.save_kind == "chain":
+                self.save_slot = max(0, min(SLOTS - 1, self.save_slot + delta))
+            else:
+                return
+            self.show_menu()
+            return
+        if self.mode != "play":
+            return
+        c = self.page_controls()[k]
+        if c is None:
+            return
+        if self.lib_of(c) is not None:          # Library Model / Library IR: pick a file by name
+            knob, t = self.fb_closed
+            if knob != k or time.time() - t > 0.6:
+                self.open_files(k, c)
+            return
+        cur = self.values[c.key]
+        if c.choices:
+            vals = [v for v, _ in c.choices]
+            i = min(range(len(vals)), key=lambda j: abs(vals[j] - cur))
+            value = vals[max(0, min(len(vals) - 1, i + delta))]
+        elif c.toggled:
+            value = c.maximum if delta > 0 else c.minimum
+        elif c.integer and c.maximum - c.minimum <= ENC_STEPS:
+            value = float(max(c.minimum, min(c.maximum, round(cur) + delta)))
+        else:
+            value = c.from_norm(c.to_norm(cur) + delta * accel / ENC_STEPS)
+        self._set_value(k, c, value)
+
+    # --- footswitch: press = bypass, hold = tuner with the output muted ---
+    def tuner_plugin(self):
+        return next((pl for pl in self.plugins if pl.is_tuner), None)
+
+    def foot_press(self):
+        if self.tuner_block is not None:
+            self._foot_exit = True
+            self.exit_tuner()
+            return
+        self._foot_exit = False
+        self._foot_prev = self.bypassed
+        self.set_bypass(not self.bypassed)
+
+    def foot_hold(self):
+        if self._foot_exit or self.tuner_block is not None:
+            return
+        if self.bypassed != self._foot_prev:
+            self.set_bypass(self._foot_prev)     # the press that became a hold doesn't switch bypass
+        self.enter_tuner()
+
+    def enter_tuner(self):
+        pl = self.tuner_plugin()
+        if pl is None:
+            return self.notice("Tuner: Melon Tuner is not installed on the pedal")
+        try:
+            self.engine.add(TUNER_INST, pl)
+        except ModHostError as e:
+            return self.notice(f"Tuner: {e}")
+        b = Block(pl, inst=TUNER_INST, values={c.key: c.default for c in pl.controls})
+        c = pl.control("tuning")
+        if c and self.tuner_tuning is not None:
+            b.values[c.key] = self.tuner_tuning
+            self.send(c, self.tuner_tuning, b)
+        self.tuner_block = b
+        self.mode = "play"                       # leaves any menu
+        self.route()
+        print(f"*** TUNER ({self.tuner_state()['tuning']}), output muted - press the footswitch to leave ***")
+        self.display.page(self)
+
+    def exit_tuner(self):
+        if self.tuner_block is None:
+            return
+        self.tuner_block = None
+        self.engine.remove(TUNER_INST)
+        self.route()
+        print("*** tuner off ***")
+        self.release_knobs()
+        self.show_page()
+
+    def tuner_step(self, delta):
+        """Encoder 1 in the tuner: the next / previous tuning."""
+        b = self.tuner_block
+        c = b.plugin.control("tuning")
+        if c is None or not c.choices:
+            return
+        vals = [v for v, _ in c.choices]
+        cur = b.values.get(c.key, c.default)
+        i = min(range(len(vals)), key=lambda j: abs(vals[j] - cur))
+        value = vals[max(0, min(len(vals) - 1, i + delta))]
+        if value == cur:
+            return
+        b.values[c.key] = self.tuner_tuning = value
+        self.send(c, value, b)
+        print(f"  tuner: {self.tuner_state()['tuning']}")
+        self.display.page(self)
+
+    # --- physical encoders (gpio_input) -> knobs 1-4, through the hardware settings ---
+    def hw_turn(self, enc, delta, accel=1):
+        if self.hw_listener:
+            self.hw_listener({"enc": enc, "kind": "turn", "dir": 1 if delta > 0 else -1})
+        if self.hw_learn:
+            return
+        for k, m in enumerate(self.hw.knobs):
+            if m["turn"] == enc:
+                self.step(k, -delta if m["reverse"] else delta, accel)
+
+    def hw_press(self, enc, down):
+        if self.hw_listener and down:
+            self.hw_listener({"enc": enc, "kind": "press"})
+        if self.hw_learn and down:
+            return
+        for k, m in enumerate(self.hw.knobs):
+            if m["press"] == enc:
+                if down and not self.down[k]:
+                    self.press_down(k)
+                elif not down and self.down[k]:
+                    self.press_up(k)
+
+    def set_flip(self, on):
+        self.hw.flip = bool(on)
+        self.hw.save()
+        self.display.set_flip(self.hw.flip)
+        print(f"  screen {'flipped 180°' if self.hw.flip else 'not flipped'}")
+
+    def set_knob_map(self, k, turn=None, press=None, reverse=None):
+        self.hw.set_knob(k, turn, press, reverse)
+        self.hw.save()
+        m = self.hw.knobs[int(k)]
+        print(f"  knob {int(k) + 1}: turn = encoder {m['turn'] + 1}{' (reversed)' if m['reverse'] else ''}, "
+              f"press = encoder {m['press'] + 1}")
+
+    def reset_hardware(self):
+        self.hw.reset()
+        self.hw.save()
+        self.display.set_flip(False)
+        print("  hardware settings reset")
+
+    def safely(self, fn, *args):
+        """Run a control action from another thread (GPIO callbacks) like a MIDI message."""
+        with self.lock:
+            try:
+                fn(*args)
+            except ChainError as e:
+                self.mode = "play"
+                self.notice(str(e))
+                self.show_page()
+
     # --- presses: A/B act at once; C/D wait to see if it is a hold ---
     def press_down(self, k):
         self.down[k] = True
         self.consumed[k] = False
+        if self.tuner_block is not None:         # any knob press leaves the tuner too
+            self.consumed[k] = True
+            return self.exit_tuner()
         if self.mode != "play":
             self.consumed[k] = True
             return self.menu_press(k)
@@ -1180,6 +1387,13 @@ def main():
     ap.add_argument("--no-lcd", action="store_true", help="don't send state to the melon-display service")
     ap.add_argument("--remote-port", type=int, default=5601,
                     help="local TCP port of the remote API used by melon-ble / apps (0 = off)")
+    ap.add_argument("--no-gpio", action="store_true",
+                    help="don't use the pedal's own encoders / footswitch / LED on the GPIO pins")
+    ap.add_argument("--gpio-encoders", default=gpio_input.ENCODERS_TEXT,
+                    help="BCM pins A:B:push of encoders 1-4 (= knobs A-D), comma separated; "
+                         "swap A and B of an encoder that counts the wrong way")
+    ap.add_argument("--gpio-footswitch", type=int, default=gpio_input.FOOTSWITCH, help="BCM pin (0 = none)")
+    ap.add_argument("--gpio-led", type=int, default=gpio_input.LED_PIN, help="BCM pin (0 = none)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show every mod-host command")
     args = ap.parse_args()
     for name, target in (("--turn-cc", TURN_CC), ("--press-cc", PRESS_CC)):
@@ -1239,6 +1453,8 @@ def main():
     print(f"Audio: {audio_io.card()} {audio_io.card_info()}  in {','.join(capture)}  out {','.join(playback)}")
     pedal = Pedal(engine, plugins, capture, playback, display, store, costs, meter,
                   split=SplitStore(SPLIT_PATH if not args.fake else None))
+    pedal.hw = hardware.HardwareSettings(hardware.HARDWARE_PATH if not args.fake else None)
+    display.set_flip(pedal.hw.flip)      # through the app wrapper too (an attribute set would stay on the wrapper)
     if audio_io.card() == "none":
         print("! no audio interface: running silent (JACK dummy driver) until one is plugged in")
         display.notice("No audio interface - plug one in")
@@ -1267,6 +1483,20 @@ def main():
                 pedal.notice(f"split output: {e}")
     if keeper:
         keeper.start()
+
+    gpio = None
+    if not (args.no_gpio or args.fake):
+        try:
+            gpio = gpio_input.GpioControls(pedal, gpio_input.parse_pins(args.gpio_encoders),
+                                           args.gpio_footswitch, args.gpio_led)
+            pedal.gpio_ok = True
+            print(f"GPIO: encoders {args.gpio_encoders}, footswitch {args.gpio_footswitch}, LED {args.gpio_led}")
+            for k, m in enumerate(pedal.hw.knobs):
+                if m != {"turn": k, "press": k, "reverse": False}:
+                    print(f"  knob {k + 1}: turn = encoder {m['turn'] + 1}{' (reversed)' if m['reverse'] else ''}, "
+                          f"press = encoder {m['press'] + 1}")
+        except Exception as e:
+            print(f"! GPIO controls off: {e!r} (--no-gpio hides this)")
 
     if meter:
         def dsp_header():
@@ -1319,6 +1549,8 @@ def main():
     except ModHostError as e:
         print(f"! {e}")
     finally:
+        if gpio:
+            gpio.close()
         display.stopped()
         if proc[0]:
             proc[0].terminate()

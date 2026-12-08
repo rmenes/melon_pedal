@@ -13,7 +13,7 @@ import socket
 import threading
 import time
 
-MAX_INSTANCES = 11              # 10 chain blocks + the split-output cab (chain.SPLIT_INST)
+MAX_INSTANCES = 12              # 10 chain blocks + the split-output cab + the footswitch tuner (chain.SPLIT_INST, TUNER_INST)
 
 
 class ModHostError(RuntimeError):
@@ -96,12 +96,15 @@ class ModHost:
         for inst in list(self.instances):
             self.remove(inst)
 
-    def route(self, insts, capture, playback, split=None):
+    def route(self, insts, capture, playback, split=None, tap=None, mute=False):
         """Connect capture -> instance 1 -> instance 2 -> ... -> playback (no instances: dry).
 
         split: instance of a cab for the split output, or None. With it (and two or more outputs) the
         chain's left output goes to playback[0] only, and also through the split instance to playback[1]:
-        Left = the chain as it is, Right = the chain + cab."""
+        Left = the chain as it is, Right = the chain + cab.
+
+        tap: instance fed straight from the (first) input, its outputs left unconnected (the footswitch tuner).
+        mute: nothing goes to the outputs (tuner: the chain keeps running, silent)."""
         want, prev = [], list(capture)
         for inst in insts:
             plugin = self.instances.get(inst)
@@ -120,6 +123,11 @@ class ModHost:
             want.append((f"{fx}:{cab.audio_out[0]}", playback[1]))                  # R: chain + cab
         else:
             want += link_ports(prev, list(playback))
+        if mute:
+            want = [l for l in want if l[1] not in playback]
+        tp = self.instances.get(tap) if tap is not None else None
+        if tp is not None and capture and tp.audio_in:
+            want += link_ports(list(capture)[:1], [f"effect_{tap}:{p}" for p in tp.audio_in])
         want = set(want)
         for a, b in sorted(self.links - want):
             self.cmd(f"disconnect {a} {b}")

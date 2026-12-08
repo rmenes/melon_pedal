@@ -86,6 +86,13 @@ LCD_VIEW = (58.0, 44.0)   # visible window (2.8" ILI9341 active area 57.6 x 43.2
 LCD_BEZEL = (62.0, 48.0)  # outer recess around the window
 LCD_BEZEL_DEPTH = 1.0
 LCD_POCKET = (70.0, 51.0) # pocket under the lid for the glass (panel ~69.3 x 50.2); set to your module's glass size
+# LCD module mount (2026-12-07): brass standoffs through holes in the lid, nut on the outside, module screwed
+# on from below -- as on the PoC V1 build, where printed screw bosses were too flimsy.
+# !! NOT MEASURED YET: hole spacing and the board's offset from the window are typical values for the
+# 86 x 50 mm 2.8" ILI9341 SPI boards. Measure your module before printing and set these three.
+LCD_MOUNT_HOLES = (80.0, 44.0)  # centre-to-centre of the module's 4 corner holes (x across, along the slope)
+LCD_MOUNT_OFFSET = (0.0, 0.0)   # board centre minus window centre (the glass is often off-centre on the board)
+LCD_MOUNT_HOLE = 3.2            # M3 standoffs (most 2.8" boards have ~3.0 mm holes); 2.4 for M2
 KNOB_NUMBER_DX = 11.5     # knob number beside the knob, on the outer side (x sign of the knob)
 KNOB_NUMBER_DY = 0.0
 LID_SCREWS = [(-44.0, -61.5), (44.0, -61.5), (-44.0, 59.5), (44.0, 59.5)]  # on the top surface
@@ -421,6 +428,11 @@ def lid():
         numbers += text_rings(str(i + 1), *P(x + math.copysign(KNOB_NUMBER_DX, x), y + KNOB_NUMBER_DY), 4.0)
     pockets = [rrect(*P(x, y), ENC_POCKET, ENC_POCKET, 1.5) for x, y in KNOBS]
     pockets += [circle(*P(*FOOT_XY), FOOT_HOLE), circle(*P(*LED_XY), LED_HOLE), rrect(*P(*LCD_C), *LCD_POCKET, 1.0)]
+    mx, my = LCD_C[0] + LCD_MOUNT_OFFSET[0], LCD_C[1] + LCD_MOUNT_OFFSET[1]
+    standoffs = [circle(*P(mx + sx * LCD_MOUNT_HOLES[0] / 2, my + sy * LCD_MOUNT_HOLES[1] / 2), LCD_MOUNT_HOLE)
+                 for sx in (-1, 1) for sy in (-1, 1)]     # through holes for the LCD standoffs
+    through += standoffs
+    pockets += standoffs
 
     o = lid_outline()
     e = EPS / 2

@@ -22,9 +22,11 @@ Concept renders: [hero](render-poc-hero.png) · [back](render-poc-back.png) · [
 
 **2026-11-30:** the encoders now sit in **3 mm deep wells** (Ø16) so the knobs stand 3 mm lower. The well floor has the top's 2.4 mm thickness, so the encoder bushings stick out as before. Under the rear row the Pi's USB ports leave no room for straight pins: **bend the rear encoders' pins flat** (Kapton tape under them). Knobs must be ≤ ~15 mm across to fit the wells (`WELL_D`). The **LCD mount now follows the module drawing** (GMT020-02 on its 62.0 × 37.25 mm carrier PCB): window = active area 40.8 × 30.6 + 0.4 mm each side, a 1 mm pocket for the glass/backlight (51.2 × 35.7), and four M2 bosses on the PCB's holes (58.0 × 28.0 apart, Ø2.5). The glass is 2.2 mm above the PCB, so the bosses are 2.2 mm long. The header end points to the **right** wall: on the left its pins and plugs would land on the plugs of the Pi's GPIO header. The active area sits 2.56 mm towards the header end, so the window is 2.56 mm right of centre and the board moved 1.5 mm forward to keep clear of the encoder wells. If the picture is upside down, switch melon-display's `--rotation` between 90 and 270.
 
+**2026-12-07 (after the first full build):** the LCD is held by **4 × M2 brass standoffs** through four Ø2.4 holes in the top (nut on the outside), instead of the printed M2 bosses, which were too flimsy. The **header end now points to the left wall**: on the right, the LCD's Dupont plugs and the Pi's GPIO Dupont plugs met and the box couldn't close. The picture is turned with the app (Setup → Flip the screen 180°). The window stays where it was: on the build it lines up exactly with the screen this way round (the drawing's offsets are from the end without the header).
+
 ## Layout
 - **Top, front to back:** footswitch Ø12.2 (reinforcing ring underneath) · LED bezel Ø6.0 · 2.0" LCD window
-  41.6 × 31.4 (2.56 mm right of centre) with a 1 mm pocket underneath for the glass (51.6 × 36.1) and 4 × M2 screw bosses · 4 × EC11 Ø7.2 in a
+  41.6 × 31.4 (2.56 mm right of centre) with a 1 mm pocket underneath for the glass (51.6 × 36.1) and 4 × Ø2.4 holes for M2 standoffs · 4 × EC11 Ø7.2 in a
   2 × 2 grid (28 mm across, 20 mm front to back; knobs 1–2 front row, 3–4 back row), each in a Ø16 × 3 mm well.
 - **Pi 4:** 85 mm side along the depth, USB/Ethernet at the back, USB-C/micro-HDMI on the right, GPIO header
   along the left wall, centred across the width. Board on 3 mm standoffs on the plate.
@@ -38,7 +40,7 @@ Concept renders: [hero](render-poc-hero.png) · [back](render-poc-back.png) · [
 1. Melt **2 × M3 heat-set inserts** (M3 × 5.7, Ø4.0 hole) into the two front corner columns, from below.
 2. Pi onto the plate: **4 × M2.5 × 6** from above through the Pi's four holes into the standoffs (blind holes,
    self-tapping). The Pi and plate are now one unit.
-3. LCD into the top: glass into the pocket, header end to the right, then **4 × M2 × 4** through the module's corner holes into the bosses. Use 90° (right-angle) Dupont plugs on its header, or solder the wires, so the plugs stay clear of the Pi's USB-C/HDMI sockets underneath.
+3. LCD into the top: **4 × M2 brass standoffs** (male-female) up through the four holes, an **M2 nut** on each on the outside; then the module, **header end to the left**, onto the standoffs with **4 × M2 × 4** screws. In the app, Setup → **Flip the screen 180°**.
 4. Mount the footswitch, LED and encoders in the top and wire everything to the GPIO header.
 5. Lower the shell over the Pi (the cut-outs are open at the bottom, so the ports slide in).
 6. From below: **2 × M3 × 8** into the front inserts (counterbored) and **2 × M2.5 × 12** pan head into the rear

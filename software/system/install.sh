@@ -30,6 +30,9 @@ done
 install -m 644 "$HERE/90-melon-audio.rules" /etc/udev/rules.d/
 udevadm control --reload
 [ -f /etc/default/melon-pedal ] || cp "$HERE/melon-pedal.default" /etc/default/melon-pedal
+# keep JACK's shared memory when the last ssh session closes (logind RemoveIPC); active after a reboot
+install -d /etc/systemd/logind.conf.d
+install -m 644 "$HERE/logind-melon-pedal.conf" /etc/systemd/logind.conf.d/melon-pedal.conf
 
 for u in melon-jack melon-modhost melon-pedald; do
     sed -e "s#__USER__#$RUN_USER#" -e "s#__MODHOST__#$MODHOST#" -e "s#__PEDALD_DIR__#$PEDALD_DIR#" \

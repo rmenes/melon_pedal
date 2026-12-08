@@ -1,0 +1,106 @@
+"""The pedal's own controls on the Pi's GPIO pins (PoC V1 / V2): 4 EC11 rotary encoders with push,
+the footswitch and the LED.
+
+- Encoders 1-4 act like NexFoot knobs A-D: turn, press and hold (0.7 s) do the same things.
+  Which physical encoder (and push switch) drives which knob, and its direction, is a setting
+  (hardware.py, set from the app's Setup screen); this module only reports physical encoder 0-3.
+  They are relative (no pick-up): a click moves the parameter one step from where it is;
+  turning fast moves it faster. Lists and switches move one option per click.
+- Footswitch: press = bypass the whole pedal on/off. Hold (0.7 s) = tuner with the output muted
+  (Melon Tuner on its own mod-host instance; encoder 1 = tuning; press the footswitch or a knob to leave).
+- LED: on while the effect is on, off when bypassed, blinking in the tuner.
+
+Needs python3-gpiozero (part of Raspberry Pi OS). Pins are BCM numbers, wiring in the PoC V1 build guide.
+Pull-ups are the Pi's internal ones: a switch connects its pin to GND.
+"""
+import threading
+import time
+
+# (A, B, push) of encoders 1-4 = knobs A-D. "A" is the leg that makes clockwise count up.
+ENCODERS = [(6, 13, 18), (16, 17, 19), (22, 23, 20), (26, 27, 21)]
+ENCODERS_TEXT = ",".join(":".join(map(str, e)) for e in ENCODERS)
+FOOTSWITCH = 12
+LED_PIN = 14
+FOOT_HOLD = 0.7
+
+
+def parse_pins(text):
+    """'6:13:18,16:17:19,...' -> [(6, 13, 18), (16, 17, 19), ...] (1 to 4 encoders)."""
+    out = []
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        nums = [int(x) for x in part.split(":")]
+        if len(nums) != 3:
+            raise ValueError(f"encoder pins must be A:B:push, got {part!r}")
+        out.append(tuple(nums))
+    if not 1 <= len(out) <= 4:
+        raise ValueError("1 to 4 encoders (knobs A-D)")
+    return out
+
+
+class GpioControls:
+    def __init__(self, pedal, encoders=ENCODERS, footswitch=FOOTSWITCH, led=LED_PIN):
+        from gpiozero import LED, Button, RotaryEncoder   # ImportError / pin errors go to the caller
+        self.pedal = pedal
+        self.devices = []
+        self.last = [0.0] * len(encoders)
+        try:
+            for k, (a, b, sw) in enumerate(encoders):
+                enc = RotaryEncoder(a, b, max_steps=0)
+                enc.when_rotated_clockwise = lambda k=k: self._turn(k, +1)
+                enc.when_rotated_counter_clockwise = lambda k=k: self._turn(k, -1)
+                btn = Button(sw, bounce_time=0.02)
+                btn.when_pressed = lambda k=k: self._press(k, True)
+                btn.when_released = lambda k=k: self._press(k, False)
+                self.devices += [enc, btn]
+            if footswitch:
+                foot = Button(footswitch, bounce_time=0.03, hold_time=FOOT_HOLD)
+                foot.when_pressed = self._foot
+                foot.when_held = self._foot_hold
+                self.devices.append(foot)
+            self.led = LED(led) if led else None
+        except Exception:
+            self.close()
+            raise
+        self._stop = threading.Event()
+        if self.led:
+            self.devices.append(self.led)
+            threading.Thread(target=self._led_loop, daemon=True, name="gpio-led").start()
+
+    def _turn(self, k, delta):
+        now = time.monotonic()
+        dt, self.last[k] = now - self.last[k], now
+        accel = 4 if dt < 0.03 else 2 if dt < 0.08 else 1
+        self.pedal.safely(self.pedal.hw_turn, k, delta, accel)
+
+    def _press(self, k, down):
+        self.pedal.safely(self.pedal.hw_press, k, down)
+
+    def _foot(self):
+        self.pedal.safely(self.pedal.foot_press)
+
+    def _foot_hold(self):
+        self.pedal.safely(self.pedal.foot_hold)
+
+    def _led_loop(self):
+        lit = None
+        while not self._stop.wait(0.05):
+            if self.pedal.tuner_block is not None:
+                want = int(time.monotonic() * 4) % 2 == 0     # blink (2 Hz) in the tuner
+            else:
+                want = not self.pedal.bypassed
+            if want != lit:
+                lit = want
+                self.led.value = want
+
+    def close(self):
+        if getattr(self, "_stop", None):
+            self._stop.set()
+        for d in self.devices:
+            try:
+                d.close()
+            except Exception:
+                pass
+        self.devices = []

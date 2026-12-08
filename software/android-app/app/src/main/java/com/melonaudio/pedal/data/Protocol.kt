@@ -212,6 +212,20 @@ data class SplitState(
     val cost: Float?,
 )
 
+/** Which physical encoder turns / presses one of the pedal's knobs 1-4 (hardware.py on the pedal). */
+data class KnobMap(val turn: Int, val press: Int, val reverse: Boolean)
+
+/** The pedal's own hardware settings (ev "hw"): LCD turned 180° and the knob <- encoder mapping. */
+data class HardwareState(
+    val flip: Boolean,
+    val knobs: List<KnobMap>,
+    val encoders: Int,
+    val gpio: Boolean,              // the pedal's own knobs / footswitch are running
+)
+
+/** One physical encoder event (ev "hw_input", only while the Setup screen watches). [seq] counts the events. */
+data class HwInput(val enc: Int, val kind: String, val dir: Int, val seq: Long)
+
 data class PedalState(
     val pedalName: String = "Melon Pedal",
     val plugins: List<PluginInfo> = emptyList(),
@@ -244,6 +258,9 @@ data class PedalState(
     val splitListing: LibListing? = null,     // IR folder for the split cab (gen unused)
     val pluginPresetsSupported: Boolean = false,   // pedal has per-plugin presets (hello "features")
     val pp: PluginPresets? = null,            // presets of the selected block's plugin
+    val hwSupported: Boolean = false,         // pedal has hardware settings (hello "features" or ev "hw")
+    val hardware: HardwareState? = null,
+    val hwInput: HwInput? = null,             // last encoder the user turned / pressed (Setup screen)
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -296,6 +313,17 @@ object Protocol {
         input?.let { put("in", it) }
         output?.let { put("out", it) }
     }.toString()
+
+    fun getHw() = op("get").put("what", "hw").toString()
+    fun hwFlip(on: Boolean) = op("hw_set").put("flip", on).toString()
+    fun hwKnob(knob: Int, turn: Int? = null, press: Int? = null, reverse: Boolean? = null) =
+        op("hw_set").put("knob", knob).apply {
+            turn?.let { put("turn", it) }
+            press?.let { put("press", it) }
+            reverse?.let { put("reverse", it) }
+        }.toString()
+    fun hwReset() = op("hw_set").put("reset", true).toString()
+    fun hwWatch(on: Boolean, learn: Boolean) = op("hw_watch").put("on", on).put("learn", learn).toString()
 
     fun wifiStatus() = op("wifi_status").toString()
     fun wifiScan() = op("wifi_scan").toString()
@@ -409,7 +437,8 @@ object Protocol {
                        chainSupported = s.chainSupported || has("chain"),
                        audioSupported = s.audioSupported || has("audio"),
                        splitSupported = s.splitSupported || has("split"),
-                       pluginPresetsSupported = s.pluginPresetsSupported || has("plugin_presets"))
+                       pluginPresetsSupported = s.pluginPresetsSupported || has("plugin_presets"),
+                       hwSupported = s.hwSupported || has("hw"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -550,6 +579,25 @@ object Protocol {
                     ),
                 )
             }
+            "hw" -> {
+                val arr = o.optJSONArray("knobs") ?: JSONArray()
+                s.copy(
+                    hwSupported = true,
+                    hardware = HardwareState(
+                        flip = o.optBoolean("flip"),
+                        knobs = (0 until arr.length()).map {
+                            arr.getJSONObject(it).let { k ->
+                                KnobMap(k.optInt("turn", it), k.optInt("press", it), k.optBoolean("reverse"))
+                            }
+                        },
+                        encoders = o.optInt("encoders", 4),
+                        gpio = o.optBoolean("gpio"),
+                    ),
+                )
+            }
+            "hw_input" -> s.copy(
+                hwInput = HwInput(o.optInt("enc"), o.optString("kind"), o.optInt("dir", 0), (s.hwInput?.seq ?: 0L) + 1),
+            )
             "bypass" -> s.copy(bypass = o.optBoolean("on"))
             "wifi" -> s.copy(wifi = applyWifi(s.wifi, o))
             "error" -> s.copy(error = o.optString("msg"))

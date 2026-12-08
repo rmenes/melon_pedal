@@ -272,6 +272,37 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeSplitLibrary() = _state.update { it.copy(splitListing = null) }
 
+    // ----------------------------------------------- pedal hardware (Setup screen)
+    fun hwRefresh() = ble.send(Protocol.getHw())
+
+    /** Turn the pedal's LCD picture 180° (for a screen mounted the other way up). */
+    fun setFlip(on: Boolean) {
+        _state.update { st -> st.copy(hardware = st.hardware?.copy(flip = on)) }   // ev "hw" confirms it
+        ble.send(Protocol.hwFlip(on))
+    }
+
+    /** Knob [knob] (0-3) is turned / pressed by physical encoder [turn] / [press] (0-3). Null = unchanged. */
+    fun setKnob(knob: Int, turn: Int? = null, press: Int? = null, reverse: Boolean? = null) {
+        _state.update { st ->
+            st.copy(hardware = st.hardware?.let { h ->
+                h.copy(knobs = h.knobs.mapIndexed { k, m ->
+                    if (k != knob) m
+                    else m.copy(turn = turn ?: m.turn, press = press ?: m.press, reverse = reverse ?: m.reverse)
+                })
+            })
+        }
+        ble.send(Protocol.hwKnob(knob, turn, press, reverse))
+    }
+
+    fun resetHardware() = ble.send(Protocol.hwReset())
+
+    /**
+     * Ask the pedal to report every encoder turn / press (ev "hw_input") while the Setup screen is open.
+     * [learn] = the encoders only report and don't change the sound (while a knob is being learned).
+     * The pedal stops by itself after 2 minutes, so the screen renews it.
+     */
+    fun hwWatch(on: Boolean, learn: Boolean = false) = ble.send(Protocol.hwWatch(on, learn))
+
     // ------------------------------------------------------------------ Wi-Fi
     fun wifiRefresh() = ble.send(Protocol.wifiStatus())
     fun wifiScan() {

@@ -84,3 +84,5 @@ The only tight spot is the screen board over the HiFiBerry's own output jacks. Y
 - Engraved "melon" wordmark on the lid (waiting for the Fredoka font).
 - Mounting posts for the LCD module (needs the module's hole pattern). For the fit check, hold it with double-sided foam tape.
 - 30 mm fan mount and an aluminium bottom plate.
+
+**2026-12-07:** the lid now has **4 through-holes for LCD standoffs** (brass standoffs, nut on the outside, module screwed on from below), as on the PoC V1 build where printed screw bosses were too flimsy. **The hole spacing (`LCD_MOUNT_HOLES`, 80 × 44 mm), the board offset (`LCD_MOUNT_OFFSET`) and the hole size (`LCD_MOUNT_HOLE`, 3.2 for M3) are typical values for 86 × 50 mm 2.8" ILI9341 boards, not measured: measure your module before printing.** Pick a standoff length close to the glass height above the module PCB minus the 1 mm glass pocket, so the glass sits right under the window.

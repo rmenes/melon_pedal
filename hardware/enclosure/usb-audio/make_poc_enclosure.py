@@ -19,8 +19,10 @@ The plate sits inside the walls, flush with their bottom edge. Fixing:
     walls at the rear, beside the Pi. No free-standing pillars.
   * Pi -> plate (independent of the shell): 4 x M2.5 x 6 from above through the Pi's holes,
     self-tapping into the plate standoffs. So the Pi + plate come out as one unit.
-  * LCD module (docs/datasheets/GMT020-02-module-drawing.png) -> top panel: 4 x M2 x 4 from below through the module's corner holes,
-    self-tapping into short bosses under the top panel
+  * LCD module (docs/datasheets/GMT020-02-module-drawing.png) -> top panel: 4 x M2 brass standoffs
+    (male-female). The male thread goes up through the 4 holes in the top and is held by an M2 nut on
+    the outside; the module is screwed to the standoffs from below (M2 x 4). Sturdier than the printed
+    M2 bosses of the first build, which broke (2026-12-07).
 
 Pi 4 placement: 85 mm side along the depth, USB/Ethernet at the back wall (open cut-out),
 USB-C/micro-HDMI at the right wall (open cut-out), GPIO header along the left wall.
@@ -60,21 +62,26 @@ LED_XY, LED_HOLE = (0.0, -31.0), 6.0         # 3 mm LED chrome bezel (check your
 # Along the board's long side, from the header end: PCB 62.0, holes at 2.0 and 60.0 (58.0 apart),
 # backlight/glass 5.6 .. 56.8 (51.2), active area 8.04 .. 48.84 (40.8). Across: PCB 37.25, holes 28.0 apart,
 # backlight 35.7, active area 30.6 (taken as centred). Holes 2.5 mm (M2). Glass top 2.2 mm above the PCB front.
-LCD_HEADER_SIDE = +1                         # header end towards the RIGHT wall: on the left its pins + dupont plugs would hit the plugs on the Pi GPIO header below
+# Header end towards the LEFT wall (2026-12-07, built): on the right, the LCD's dupont plugs and the Pi's
+# GPIO dupont plugs ended up on the same side and the box couldn't close. melon-display flips the picture
+# (app: Setup -> Flip the screen 180 deg). On the build the window lines up exactly with the screen this way
+# round, so the drawing's offsets are measured from the end WITHOUT the header (hence the "-" below).
+LCD_HEADER_SIDE = -1
 LCD_PCB_C = (0.0, -6.5)                      # board centre (1.5 mm forward of the old position: room for the encoder wells)
 LCD_PCB = (62.0, 37.25)
 LCD_HOLE_DX = 31.0 - 2.0                     # hole centres from the board centre along x (58 / 2)
 LCD_HOLE_DY = 14.0                           # across (28 / 2)
 LCD_HOLE_D = 2.5
 _s = LCD_HEADER_SIDE
-LCD_C = (LCD_PCB_C[0] + _s * (31.0 - 28.44), LCD_PCB_C[1])   # active-area / window centre
+LCD_C = (LCD_PCB_C[0] - _s * (31.0 - 28.44), LCD_PCB_C[1])   # active-area / window centre (unchanged: x +2.56)
 LCD_WINDOW = (40.8 + 0.8, 30.6 + 0.8)       # window = active area + 0.4 mm each side
-LCD_BL_C = (LCD_PCB_C[0] + _s * (31.0 - 31.2), LCD_PCB_C[1])  # glass/backlight centre
+LCD_BL_C = (LCD_PCB_C[0] - _s * (31.0 - 31.2), LCD_PCB_C[1])  # glass/backlight centre (unchanged)
 LCD_POCKET = (51.2 + 0.4, 35.7 + 0.4, 1.0)   # pocket under the top for the glass/backlight: w, h, depth
 LCD_STACK = 2.2                              # glass top above the PCB front (drawing: 2.20 +/- 0.10)
 LCD_HOLES = [(sx * LCD_HOLE_DX, sy * LCD_HOLE_DY) for sx in (-1, 1) for sy in (-1, 1)]   # from LCD_PCB_C
-LCD_BOSS_D, LCD_PILOT = 4.0, 1.6                # M2 self-tapping
-LCD_SKIN = 0.6                                  # plastic left above the pilot hole (top surface stays closed)
+LCD_STANDOFF_HOLE = 2.4                        # through the top for the M2 standoffs' male thread (nut on top)
+LCD_STANDOFF_L = 5.0                           # standoff body length (only for the report: how far the glass sits
+                                               # below the pocket). MEASURE the ones you use
 ENC_HOLE = 7.2                               # EC11 M7 bushing
 # encoder wells (2026-11-30): each encoder sits on the floor of a round well, so the knob is WELL_DEPTH lower.
 # The floor has the top's thickness, so the bushing thread sticks out as before. Rear-row pins: bend flat.
@@ -331,14 +338,9 @@ def shell():
     pw, ph, pd = LCD_POCKET
     pocket = rrect(*LCD_BL_C, pw, ph, 0.6)
     lcd_xy = [(LCD_PCB_C[0] + dx, LCD_PCB_C[1] + dy) for dx, dy in LCD_HOLES]
-    pilots = [circle(x, y, LCD_PILOT) for x, y in lcd_xy]
-    z_pilot_top = H - LCD_SKIN
-    part.add(extrude([outline, pocket] + through, Z_TOP_UNDER, Z_TOP_UNDER + pd))
-    part.add(extrude([outline, window] + through + pilots, Z_TOP_UNDER + pd - EPS / 2, z_pilot_top))
-    part.add(extrude([outline, window] + through, z_pilot_top - EPS / 2, H))
-    # LCD screw bosses: from the pocket roof down to the module PCB
-    for x, y in lcd_xy:
-        part.add(tube(x, y, LCD_BOSS_D, LCD_PILOT, Z_TOP_UNDER + pd - LCD_STACK, Z_TOP_UNDER + pd + EPS))
+    standoffs = [circle(x, y, LCD_STANDOFF_HOLE) for x, y in lcd_xy]     # through holes: M2 brass standoffs
+    part.add(extrude([outline, pocket] + through + standoffs, Z_TOP_UNDER, Z_TOP_UNDER + pd))
+    part.add(extrude([outline, window] + through + standoffs, Z_TOP_UNDER + pd - EPS / 2, H))
 
     # encoder wells: floor (top-panel thickness) WELL_DEPTH below the top, cup wall down to it
     z_floor_top = H - WELL_DEPTH
@@ -423,7 +425,9 @@ def report():
         f"{(HW - WALL - REAR_BOSS[0]) - (PI_X0 + PI_W):.1f} mm",
         f"plastic between rear pilot and boss face: {REAR_BOSS[0] - REAR_SCREW_FROM_WALL - M25_PILOT / 2:.1f} mm; "
         f"rear shank hole -> plate edge: {REAR_SCREW_FROM_WALL - PLATE_GAP - M25_CLEAR / 2:.1f} mm",
-        f"LCD bosses: {LCD_STACK} mm long, pilot {LCD_STACK + TOP - LCD_POCKET[2] - LCD_SKIN:.1f} mm deep (M2 x 4); "
+        f"LCD: 4 x {LCD_STANDOFF_HOLE} mm holes for M2 standoffs; with {LCD_STANDOFF_L} mm standoffs the glass sits "
+        f"{LCD_STANDOFF_L - (LCD_STACK - LCD_POCKET[2]):.1f} mm below the pocket roof, PCB underside at z "
+        f"{Z_TOP_UNDER - LCD_STANDOFF_L - 1.2:.1f}; "
         f"LED hole -> LCD PCB front edge: {(LCD_PCB_C[1] - LCD_PCB[1] / 2) - (LED_XY[1] + LED_HOLE / 2):.1f} mm",
     ]
     return lines

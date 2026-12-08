@@ -18,10 +18,17 @@ class Display:
         self.sock.setblocking(False)
         self.bands = []            # GraphicEQ-style plugins: controls drawn as a graph
         self.pedal = None          # set by page(): file names for the Library controls
+        self.flip = False          # picture turned 180° (hardware setting, sent with every full update)
+
+    def set_flip(self, on):
+        self.flip = bool(on)
+        self._send({"op": "update", "flip": self.flip})
 
     def _send(self, msg):
         if not self.enabled:
             return
+        if msg.get("op") == "update":
+            msg.setdefault("flip", self.flip)     # melon-display restarted: the next update puts it right
         try:
             self.sock.sendto(json.dumps(msg).encode(), self.addr)
         except OSError:

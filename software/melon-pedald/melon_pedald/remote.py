@@ -31,6 +31,12 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  {"op":"split_set","i":1,"v":6000}           Melon Cab); i/v = a Melon Cab control (index into
                  {"op":"split_set","i":3,"path":"A/B.wav"}   ev "split" controls); path = its IR (null = none)
     split_lib    {"op":"split_lib","i":3,"folder":""}        IR library folder for the split cab -> ev "split_lib"
+    hw_set       {"op":"hw_set","flip":true}                 pedal hardware (hardware.py): LCD turned 180°
+                 {"op":"hw_set","knob":0,"turn":2,"reverse":true,"press":2}   knob 0-3 <- encoder 0-3
+                 {"op":"hw_set","reset":true}                (any field may be missing); saved on the pedal
+    hw_watch     {"op":"hw_watch","on":true,"learn":false}   send ev "hw_input" for every encoder turn / press
+                                                             for 2 minutes (on false = stop). learn true: the
+                                                             encoders only report, they don't act on the pedal
     wifi_status  {"op":"wifi_status"}                        -> ev "wifi" (status, saved)
     wifi_scan    {"op":"wifi_scan"}                          -> ev "wifi" (busy, then networks)
     wifi_connect {"op":"wifi_connect","ssid":"Studio","password":"...","hidden":false}
@@ -68,6 +74,11 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "controls":[...as in ev plugin],"values":[...],"files":[...],"cost":3.2}
                  on = the setting, active = the cab is loaded now (needs Melon Cab and a stereo output pair)
     split_lib    like lib_list, for the split cab's IR control (no gen)
+    hw           {"ev":"hw","flip":false,"knobs":[{"turn":0,"press":0,"reverse":false},...],"encoders":4,
+                  "gpio":true}                               gpio = the pedal's own controls are running
+    hw_input     {"ev":"hw_input","enc":2,"kind":"turn"|"press","dir":1|-1}   physical encoder 0-3 (only while
+                                                             an app watches, see hw_watch); dir: 1 = clockwise
+                                                             as wired (before the knob's "reverse")
     lib_list     {"ev":"lib_list","gen":3,"i":8,"folder":"Marshall","dirs":[["Plexi",12],...],
                   "files":["JCM800.nam",...],"current":"Marshall/JCM800.nam"|null,"total":24}
     wifi         {"ev":"wifi","status":{...},"saved":[...],"networks":[...],"busy":"...","result":{"ok","msg"}}
@@ -85,6 +96,7 @@ import json
 import queue
 import socket
 import threading
+import time
 
 from .presets import BANK_SIZE, CHARSET, NAME_LEN, SLOTS
 from .wifi import Wifi
@@ -93,7 +105,8 @@ WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 
 PROTO = 1
 VERSION = "0.5"
-FEATURES = ["chain", "audio", "split", "plugin_presets"]
+FEATURES = ["chain", "audio", "split", "plugin_presets", "hw"]
+HW_WATCH_SECONDS = 120
 
 
 def _kind(c):
@@ -182,6 +195,7 @@ class RemoteHub:
         self._pp_sig = None
         self._mode_sent = None
         self.wifi = None
+        self.hw_watch_until = 0.0    # apps get ev "hw_input" until then (Setup screen open)
 
     # ------------------------------------------------------------------ setup
     def wrap(self, display):
@@ -190,6 +204,7 @@ class RemoteHub:
 
     def start(self, pedal):
         self.pedal = pedal
+        pedal.hw_listener = self._hw_input
         self.wifi = Wifi(lambda m: self.broadcast({"ev": "wifi", **m}))
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -307,6 +322,32 @@ class RemoteHub:
                      cost=round(p.costs.cost(b or p._split_trial()), 1))
         return d
 
+    def msg_hw(self):
+        p = self.pedal
+        return {"ev": "hw", **p.hw.to_dict(), "encoders": len(p.hw.knobs), "gpio": bool(p.gpio_ok)}
+
+    def _hw_input(self, event):
+        """A physical encoder moved (called under the pedal lock): tell the apps that are watching."""
+        if time.monotonic() < self.hw_watch_until:
+            self.broadcast({"ev": "hw_input", **event})
+        elif self.pedal.hw_learn:
+            self.pedal.hw_learn = False            # watch ran out: the encoders act again
+
+    def _hw_set(self, msg):
+        p = self.pedal
+        if msg.get("reset"):
+            p.reset_hardware()
+        if "flip" in msg:
+            p.set_flip(bool(msg["flip"]))
+        if "knob" in msg:
+            p.set_knob_map(int(msg["knob"]), msg.get("turn"), msg.get("press"), msg.get("reverse"))
+        if msg.get("reset") or "flip" in msg:
+            if p.mode == "play":
+                p.show_page()                     # redraw the LCD the new way up
+            else:
+                p.show_menu()
+        self.broadcast(self.msg_hw())
+
     def _split_lib(self, msg):
         p = self.pedal
         cab = p.split_cab()
@@ -414,7 +455,7 @@ class RemoteHub:
                                  "features": FEATURES})
                     # each part on its own: one that fails (e.g. jack_lsp hanging) must not hold back the rest
                     for make in (self.msg_plugins, self.msg_presets, self.msg_plugin, self.msg_state,
-                                 self.msg_audio, self.msg_split, self.msg_pp):
+                                 self.msg_audio, self.msg_split, self.msg_pp, self.msg_hw):
                         try:
                             client.send(make())
                         except Exception as e:
@@ -423,7 +464,7 @@ class RemoteHub:
                     what = msg.get("what", "all")
                     makers = {"plugins": self.msg_plugins, "presets": self.msg_presets,
                               "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio,
-                              "split": self.msg_split, "pp": self.msg_pp}
+                              "split": self.msg_split, "pp": self.msg_pp, "hw": self.msg_hw}
                     for k, make in makers.items():
                         if what in ("all", k):
                             client.send(make())
@@ -486,6 +527,12 @@ class RemoteHub:
                         self._sync()
                 elif op == "split_lib":
                     client.send(self._split_lib(msg))
+                elif op == "hw_set":
+                    self._hw_set(msg)
+                elif op == "hw_watch":
+                    on = bool(msg.get("on", True))
+                    self.hw_watch_until = time.monotonic() + HW_WATCH_SECONDS if on else 0.0
+                    p.hw_learn = on and bool(msg.get("learn"))
                 elif op == "audio_set":
                     p.set_io(msg.get("in"), msg.get("out"))
                     if p.mode == "browse" and p.tab == "audio":

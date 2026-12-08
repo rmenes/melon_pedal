@@ -13,6 +13,20 @@ The knobs, the LCD and the app's Sound screen always work on the **selected bloc
 | C | parameter 3 | **selected block on/off** | **save preset** |
 | D | parameter 4 | next plugin in the selected block | **preset / plugin browser** |
 
+**The pedal's own controls (GPIO, `gpio_input.py`):** encoders 1–4 work like NexFoot knobs A–D in the table above
+(turn, press, hold). They are relative: no pick-up, one click = one step (100 clicks end to end, up to 4× when turned fast),
+one option per click on lists and switches. Footswitch: press = bypass the whole pedal; **hold (0.7 s) = tuner** with the output muted (Melon Tuner on its own
+mod-host instance, fed from the input; encoder 1 = tuning; press the footswitch or any knob to leave).
+LED: on while the effect is on, blinking in the tuner. Pins (BCM): encoders `6:13:18,16:17:19,22:23:20,26:27:21` (A:B:push), footswitch 12, LED 14;
+change with `--gpio-encoders`, `--gpio-footswitch`, `--gpio-led` (0 = none), or `--no-gpio`. Needs `python3-gpiozero`.
+The NexFoot and the GPIO controls can be used at the same time.
+
+**Hardware settings (app → Setup, `hardware.py`, saved in `~/.config/melon-pedald/hardware.json`):**
+- **Flip the screen 180°**: for a screen mounted the other way up. melon-display turns each frame; no restart.
+- **Knob ← encoder**: for each knob 1–4, which physical encoder turns it, whether it is reversed, and which
+  encoder's push switch presses it. **Learn** in the app: turn the knob one click clockwise, then press it.
+  While learning, the encoders only report (the sound doesn't change). Fixes wiring mix-ups without soldering.
+
 **Browser:** turn A = move · press A = back · press B = presets → plugins → audio I/O · press D = load.
 In the **plugins** tab: press D = replace the selected block · press **C = add as a new block**
 (it goes to its category's place: Gate → Pitch/Synth → Comp → Drive → Amp → Cab → Mod → Delay → Reverb → EQ).

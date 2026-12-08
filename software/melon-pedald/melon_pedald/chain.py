@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 MAX_BLOCKS = 10
 SPLIT_INST = MAX_BLOCKS     # mod-host instance of the split-output cab (never a chain block)
+TUNER_INST = MAX_BLOCKS + 1 # mod-host instance of the footswitch tuner (Melon Tuner, only while tuning)
 
 # --- categories: where "add block" puts a plugin --------------------------------------------------
 CATEGORY_ORDER = ["gate", "pitch", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq"]
