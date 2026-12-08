@@ -4,6 +4,10 @@
 - knobs: for each knob 1-4 (= NexFoot knobs A-D): which physical encoder turns it ("turn", 0-3 = the
   encoders in the order of --gpio-encoders), whether its direction is reversed, and which encoder's push
   switch presses it ("press", 0-3). Fixes wiring mix-ups in software: no soldering.
+- pc: what a MIDI Program Change does: "chain" (PC n = chain preset slot n + 1, the default), "plugin"
+  (PC n = plugin preset n of the selected block: 0 = Default, 1-10 = factory, 11 on = user presets in list
+  order), "scene" (PC 0-3 = scene A-D) or "off".
+- trails: a delay or reverb switched off (block off, or by a scene) lets its tail ring (default on).
 
 File: ~/.config/melon-pedald/hardware.json
 """
@@ -12,6 +16,7 @@ import os
 
 HARDWARE_PATH = os.path.expanduser("~/.config/melon-pedald/hardware.json")
 KNOBS = 4
+PC_MODES = ("chain", "plugin", "scene", "off")
 
 
 def default_knobs():
@@ -23,6 +28,8 @@ class HardwareSettings:
         self.path = path
         self.flip = False
         self.knobs = default_knobs()
+        self.pc = "chain"
+        self.trails = True
         self.load()
 
     def load(self):
@@ -39,6 +46,9 @@ class HardwareSettings:
         if not isinstance(data, dict):
             return
         self.flip = bool(data.get("flip", False))
+        if data.get("pc") in PC_MODES:
+            self.pc = data["pc"]
+        self.trails = bool(data.get("trails", True))
         knobs = data.get("knobs")
         if isinstance(knobs, list):
             for k, m in enumerate(knobs[:KNOBS]):
@@ -71,9 +81,16 @@ class HardwareSettings:
         if reverse is not None:
             m["reverse"] = bool(reverse)
 
+    def set_pc(self, mode):
+        if mode not in PC_MODES:
+            raise ValueError(f"pc must be one of {', '.join(PC_MODES)}")
+        self.pc = mode
+
     def reset(self):
         self.flip = False
         self.knobs = default_knobs()
+        self.pc = "chain"
+        self.trails = True
 
     def to_dict(self):
-        return {"flip": self.flip, "knobs": [dict(m) for m in self.knobs]}
+        return {"flip": self.flip, "knobs": [dict(m) for m in self.knobs], "pc": self.pc, "trails": self.trails}

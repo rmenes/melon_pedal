@@ -28,6 +28,21 @@ install -d /etc/melon-pedal/audio.d
 for f in "$HERE"/audio.d/*.conf; do
     [ -e "/etc/melon-pedal/audio.d/$(basename "$f")" ] || cp "$f" /etc/melon-pedal/audio.d/
 done
+# the app's choices per interface (buffer size), written by the controller: owned by the pedal's user
+install -d -o "$RUN_USER" -m 755 /etc/melon-pedal/user.d
+# let the controller restart JACK after a buffer change (app: Audio > Buffer), nothing else
+install -d /etc/polkit-1/rules.d
+cat > /etc/polkit-1/rules.d/50-melon-pedal.rules <<RULES
+// Melon Pedal: the controller ($RUN_USER) may restart melon-jack.service (new buffer size from the app)
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "melon-jack.service" &&
+        action.lookup("verb") == "restart" &&
+        subject.user == "$RUN_USER") {
+        return polkit.Result.YES;
+    }
+});
+RULES
 install -m 644 "$HERE/90-melon-audio.rules" /etc/udev/rules.d/
 udevadm control --reload
 [ -f /etc/default/melon-pedal ] || cp "$HERE/melon-pedal.default" /etc/default/melon-pedal
@@ -35,9 +50,21 @@ udevadm control --reload
 install -d /etc/systemd/logind.conf.d
 install -m 644 "$HERE/logind-melon-pedal.conf" /etc/systemd/logind.conf.d/melon-pedal.conf
 
-for u in melon-jack melon-modhost melon-pedald; do
+# melon-mix: output crossfade (seamless presets), scene level trim, clip meter. Optional: the controller works without it.
+MIX_UNIT=""
+if command -v gcc >/dev/null && [ -f /usr/include/jack/jack.h ]; then
+    gcc -O2 -Wall -o /usr/local/bin/melon-mix "$HERE/../melon-mix/melon-mix.c" -ljack -lm -lpthread
+    MIX_UNIT=melon-mix
+    echo "== melon-mix built"
+else
+    echo "note: melon-mix not built (sudo apt install gcc libjack-jackd2-dev): presets change with a short gap, no scene level trim, no clip indicator"
+fi
+
+for u in melon-jack melon-modhost melon-pedald $MIX_UNIT; do
+    src="$HERE/$u.service"
+    [ "$u" = melon-mix ] && src="$HERE/../melon-mix/melon-mix.service"
     sed -e "s#__USER__#$RUN_USER#" -e "s#__MODHOST__#$MODHOST#" -e "s#__PEDALD_DIR__#$PEDALD_DIR#" \
-        "$HERE/$u.service" > "/etc/systemd/system/$u.service"
+        "$src" > "/etc/systemd/system/$u.service"
 done
 cp "$HERE/melon-pedal.target" /etc/systemd/system/
 
@@ -51,7 +78,7 @@ if pgrep -x jackd >/dev/null || pgrep -x mod-host >/dev/null || pgrep -f "python
 fi
 
 systemctl daemon-reload
-systemctl enable melon-pedal.target melon-jack.service melon-modhost.service melon-pedald.service
+systemctl enable melon-pedal.target melon-jack.service melon-modhost.service melon-pedald.service ${MIX_UNIT:+melon-mix.service}
 systemctl restart melon-pedal.target
 sleep 6
 systemctl --no-pager --lines=0 status melon-jack melon-modhost melon-pedald | grep -E "●|Active:" || true

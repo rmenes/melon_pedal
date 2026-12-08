@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 MAX_BLOCKS = 10
 SPLIT_INST = MAX_BLOCKS     # mod-host instance of the split-output cab (never a chain block)
 TUNER_INST = MAX_BLOCKS + 1 # mod-host instance of the footswitch tuner (Melon Tuner, only while tuning)
+# mod-host instances chain blocks can use: twice the chain, so a preset crossfade can build the new chain
+# beside the one that plays (engine.MAX_INSTANCES)
+CHAIN_INSTS = list(range(MAX_BLOCKS)) + list(range(MAX_BLOCKS + 2, 2 * MAX_BLOCKS + 2))
 
 # --- categories: where "add block" puts a plugin --------------------------------------------------
 CATEGORY_ORDER = ["gate", "pitch", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq"]
@@ -70,6 +73,7 @@ class Block:
     on: bool = True
     preset: str = ""                           # plugin preset it came from ("" = none), see plugin_presets.py
     preset_ref: dict = field(default_factory=dict)   # {"values", "files"} of that preset: for the "*" mark
+    t3k: dict = field(default_factory=dict)    # control key -> {"tone_id", "model_id"} of a TONE3000 file
 
     @property
     def category(self):
@@ -152,28 +156,71 @@ class CostTable:
         return BASELINE + CHAIN_FACTOR * sum(self.cost(b) for b in blocks)
 
 
-class DspMeter:
-    """Live JACK DSP load and xruns (python3-jack-client). Optional: None of this is needed to play."""
+HIGH_LOAD = 90.0        # % of the JACK period: a reading this high is a "close call" (a late callback is near)
 
-    def __init__(self):
-        import jack                                   # ImportError -> caller runs without a meter
-        self.client = jack.Client("melon-dsp", no_start_server=True)
+
+class DspMeter:
+    """Live JACK DSP load, xruns and timing stats (python3-jack-client). Optional: None of this is needed to play.
+
+    Timing stats (after Ardor, docs/optimization-backlog.md), since the start or the last reset():
+      worst      highest JACK load seen (% of the period)
+      high       readings at or over HIGH_LOAD (close calls: the next one may be late)
+      xruns      late callbacks JACK reported (the audio glitched)
+      xrun_ms    the longest of those delays
+      period_ms  the JACK period (buffer / rate)
+    The JACK load is JACK's own average over recent cycles, read 20 times a second."""
+
+    def __init__(self, client=None):
+        if client is None:
+            import jack                               # ImportError -> caller runs without a meter
+            client = jack.Client("melon-dsp", no_start_server=True)
+        self.client = client
         self.xruns = 0
+        self.reset()
         self.client.set_xrun_callback(self._xrun)
         self.client.activate()
         self.samples = collections.deque(maxlen=60)   # (time, load) for the last ~3 s
         threading.Thread(target=self._run, daemon=True, name="dsp-meter").start()
 
+    def reset(self):
+        """Start the timing stats again (the xrun count of the DSP limit keeps counting)."""
+        self.worst = 0.0
+        self.high = 0
+        self.xruns_since = self.xruns
+        self.xrun_ms = 0.0
+        self.since = time.time()
+
     def _xrun(self, delay):
         self.xruns += 1
+        try:
+            self.xrun_ms = max(self.xrun_ms, float(delay) / 1000.0)    # jack-client gives microseconds
+        except (TypeError, ValueError):
+            pass
+
+    def add(self, load, now=None):
+        """One reading (the meter thread; also the tests)."""
+        self.samples.append((time.time() if now is None else now, load))
+        self.worst = max(self.worst, load)
+        if load >= HIGH_LOAD:
+            self.high += 1
 
     def _run(self):
         while True:
             try:
-                self.samples.append((time.time(), self.client.cpu_load()))
+                self.add(self.client.cpu_load())
             except Exception:
                 pass
             time.sleep(0.05)
+
+    def stats(self):
+        d = {"worst": round(self.worst, 1), "high": self.high, "late": self.xruns - self.xruns_since,
+             "xrun_ms": round(self.xrun_ms, 2), "since": round(time.time() - self.since)}
+        try:
+            d["period_ms"] = round(1000.0 * self.client.blocksize / self.client.samplerate, 2)
+            d["buffer"] = int(self.client.blocksize)
+        except Exception:
+            pass
+        return d
 
     def load(self):
         return self.samples[-1][1] if self.samples else 0.0

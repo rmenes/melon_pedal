@@ -80,6 +80,8 @@ class Display:
             "chain": [{"tag": b.tag, "name": b.short_name, "on": b.on, "sel": i == pedal.cur}
                       for i, b in enumerate(chain)],
             "dsp": pedal.dsp() if hasattr(pedal, "dsp") else None,
+            # scene in use (letter in the header), see scenes.py
+            "scene": "ABCD"[pedal.scene] if getattr(pedal, "scene", None) is not None else None,
         }
         if msg["dsp"]:                       # header "CPU nn%": live JACK load, else the prediction
             msg["cpu"] = msg["dsp"].get("load", msg["dsp"]["predicted"])
@@ -216,6 +218,10 @@ class Display:
     def dsp_load(self, percent):
         """Live DSP load for the header ("DSP nn%"); sent about once a second."""
         self._send({"op": "update", "cpu": round(float(percent))})
+
+    def clip(self, where, counts=None):
+        """The input ("in") or output ("out") clipped: "CLIP" in the header for a moment."""
+        self._send({"op": "clip", "where": where})
 
     def temp(self, celsius):
         """CPU temperature for the header ("61°"); sent when it changes by 1 °C or more."""
