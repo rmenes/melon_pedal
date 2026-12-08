@@ -1,3 +1,14 @@
+import java.util.Properties
+
+// TONE3000 publishable client id: TONE3000_CLIENT_ID in local.properties (not in git), a Gradle property or
+// the environment (GitHub Actions secret). Empty = the TONE3000 screen says it isn't set up.
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+val tone3000ClientId: String = (localProps.getProperty("TONE3000_CLIENT_ID")
+    ?: providers.gradleProperty("TONE3000_CLIENT_ID").orNull
+    ?: System.getenv("TONE3000_CLIENT_ID") ?: "").trim()
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,8 +23,9 @@ android {
         applicationId = "com.melonaudio.pedal"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.6"
+        buildConfigField("String", "TONE3000_CLIENT_ID", "\"" + tone3000ClientId.replace("\"", "") + "\"")
     }
 
     buildTypes {
@@ -30,6 +42,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

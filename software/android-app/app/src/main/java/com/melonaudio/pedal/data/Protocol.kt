@@ -90,9 +90,18 @@ data class ChainBlock(
     val cost: Float,                 // DSP %
 )
 
+/** Timing stats of the pedal's DSP meter since the start or the last reset (pedal 0.6, chain.DspMeter):
+ *  worst = highest JACK load (%), high = close calls (readings >= 90 %), late = late callbacks (xruns),
+ *  xrunMs = the longest of those delays, periodMs = the JACK period. */
+data class Timing(val worst: Float, val high: Int, val late: Int, val xrunMs: Float, val periodMs: Float?, val buffer: Int?, val since: Int)
+
 /** DSP numbers in % of the JACK period (docs/dsp-budget.md). load/peak/xruns only with the live meter. */
-/** temp: CPU temperature in °C (pedals before 0.6 send none). */
-data class Dsp(val predicted: Float, val limit: Float, val load: Float?, val peak: Float?, val xruns: Int?, val temp: Float? = null) {
+/** temp: CPU temperature in °C (pedals before 0.6 send none). clips: input / output clips since the start;
+ *  mix: melon-mix runs (seamless preset changes, scene level, clip indicator). */
+data class Dsp(
+    val predicted: Float, val limit: Float, val load: Float?, val peak: Float?, val xruns: Int?, val temp: Float? = null,
+    val timing: Timing? = null, val clipsIn: Int = 0, val clipsOut: Int = 0, val mix: Boolean = false,
+) {
     /** What fits: the pedal adds 1.1 x a block's cost to the chain's prediction. */
     fun fits(cost: Float): Boolean = maxOf(predicted, peak ?: 0f) + 1.1f * cost <= limit
     val shown: Float get() = load ?: predicted
@@ -222,6 +231,8 @@ data class HardwareState(
     val knobs: List<KnobMap>,
     val encoders: Int,
     val gpio: Boolean,              // the pedal's own knobs / footswitch are running
+    val pc: String? = null,         // MIDI Program Change: chain / plugin / scene / off (pedal 0.6)
+    val trails: Boolean? = null,    // delay / reverb tails ring out when switched off (pedal 0.6)
 )
 
 /** One physical encoder event (ev "hw_input", only while the Setup screen watches). [seq] counts the events. */
@@ -245,6 +256,26 @@ data class RecFile(val name: String, val bytes: Long, val seconds: Float?, val m
 
 /** The pedal's takes, newest first, and its Wi-Fi download base URLs ("http://ip:5602/rec/<token>/"). */
 data class RecList(val files: List<RecFile>, val urls: List<String>)
+
+/** One scene of the live sound (ev "scenes"): A-D. */
+data class SceneInfo(val name: String, val trim: Float)
+
+/** Scenes of the live sound: 4 slots (null = empty), the one in use, the change ramp (s), melon-mix running. */
+data class ScenesState(val list: List<SceneInfo?>, val cur: Int?, val ramp: Float, val mix: Boolean) {
+    companion object { const val LETTERS = "ABCD" }
+}
+
+/** JACK buffer of the interface (ev "buffer"). [pending] = asked for, the pedal is restarting its audio. */
+data class BufferState(
+    val period: Int?, val nperiods: Int?, val rate: Int?, val latencyMs: Float?, val card: String,
+    val periods: List<Int>, val nperiodsOptions: List<Int>, val pending: Pair<Int, Int>? = null,
+)
+
+/** A file a preset needs that is not on the pedal (state "missing"), with its TONE3000 ids when it came from there. */
+data class MissingFile(val kind: String, val path: String, val toneId: Long?, val modelId: Long?)
+
+/** A TONE3000 download the pedal is doing (ev "t3k"). state: downloading / done / error. */
+data class T3kDownload(val modelId: String, val state: String, val path: String, val kind: String, val msg: String?)
 
 data class PedalState(
     val pedalName: String = "Melon Pedal",
@@ -286,6 +317,16 @@ data class PedalState(
     val recDownloadSupported: Boolean = false, // pedal serves its takes over Wi-Fi (hello "features")
     val recList: RecList? = null,
     val recDeleteSupported: Boolean = false,  // pedal can delete takes (hello "features")
+    val scenesSupported: Boolean = false,     // pedal 0.6: scenes, timing stats, clip, MIDI PC, buffer, TONE3000
+    val scenes: ScenesState? = null,
+    val scene: Int? = null,                   // scene in use (state)
+    val clipAt: Long = 0L,                    // System.currentTimeMillis() of the last clip event
+    val clipWhere: String = "",
+    val bufferSupported: Boolean = false,
+    val buffer: BufferState? = null,
+    val t3kSupported: Boolean = false,
+    val t3k: Map<String, T3kDownload> = emptyMap(),   // model id -> download
+    val missing: List<MissingFile> = emptyList(),
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -353,6 +394,27 @@ object Protocol {
         }.toString()
     fun hwReset() = op("hw_set").put("reset", true).toString()
     fun hwWatch(on: Boolean, learn: Boolean) = op("hw_watch").put("on", on).put("learn", learn).toString()
+
+    fun hwPc(mode: String) = op("hw_set").put("pc", mode).toString()
+    fun hwTrails(on: Boolean) = op("hw_set").put("trails", on).toString()
+
+    // scenes of the live sound (A-D = 0-3)
+    fun sceneRecall(n: Int) = op("scene_recall").put("n", n).toString()
+    fun sceneSave(n: Int, name: String, store: Boolean) =
+        op("scene_save").put("n", n).put("name", name).put("store", store).toString()
+    fun sceneClear(n: Int, store: Boolean) = op("scene_clear").put("n", n).put("store", store).toString()
+    fun sceneRamp(seconds: Float) = op("scene_ramp").put("s", seconds.toDouble()).toString()
+    fun sceneTrim(db: Float) = op("scene_trim").put("db", db.toDouble()).toString()
+    fun getScenes() = op("get").put("what", "scenes").toString()
+
+    fun dspReset() = op("dsp_reset").toString()
+    fun getBuffer() = op("get").put("what", "buffer").toString()
+    fun audioBuffer(period: Int, nperiods: Int) = op("audio_buffer").put("period", period).put("nperiods", nperiods).toString()
+
+    /** Ask the pedal to download a TONE3000 model into its library (it uses [token] for this download only). */
+    fun t3kDownload(url: String, token: String, format: String, tone: String, name: String, toneId: Long, modelId: Long) =
+        op("t3k_download").put("url", url).put("token", token).put("format", format).put("tone", tone)
+            .put("name", name).put("tone_id", toneId).put("model_id", modelId).toString()
 
     fun wifiStatus() = op("wifi_status").toString()
     fun wifiScan() = op("wifi_scan").toString()
@@ -440,8 +502,28 @@ object Protocol {
             peak = optFloat(it, "peak"),
             xruns = if (it.has("xruns") && !it.isNull("xruns")) it.optInt("xruns") else null,
             temp = optFloat(it, "temp"),
+            timing = it.optJSONObject("timing")?.let { t ->
+                Timing(
+                    worst = t.optDouble("worst", 0.0).toFloat(), high = t.optInt("high"), late = t.optInt("late"),
+                    xrunMs = t.optDouble("xrun_ms", 0.0).toFloat(), periodMs = optFloat(t, "period_ms"),
+                    buffer = if (t.has("buffer")) t.optInt("buffer") else null, since = t.optInt("since"),
+                )
+            },
+            clipsIn = it.optJSONObject("clips")?.optInt("in") ?: 0,
+            clipsOut = it.optJSONObject("clips")?.optInt("out") ?: 0,
+            mix = it.optBoolean("mix", false),
         )
     }
+
+    private fun parseMissing(arr: JSONArray?): List<MissingFile> =
+        if (arr == null) emptyList() else (0 until arr.length()).map {
+            val m = arr.getJSONObject(it)
+            MissingFile(
+                kind = m.optString("kind"), path = m.optString("path"),
+                toneId = if (m.isNull("tone_id") || !m.has("tone_id")) null else m.optLong("tone_id"),
+                modelId = if (m.isNull("model_id") || !m.has("model_id")) null else m.optLong("model_id"),
+            )
+        }
 
     private fun strings(arr: JSONArray?): List<String?> =
         if (arr == null) emptyList() else (0 until arr.length()).map { if (arr.isNull(it)) null else arr.optString(it) }
@@ -471,7 +553,10 @@ object Protocol {
                        hwSupported = s.hwSupported || has("hw"),
                        recSupported = s.recSupported || has("rec"),
                        recDownloadSupported = s.recDownloadSupported || has("rec_download"),
-                       recDeleteSupported = s.recDeleteSupported || has("rec_delete"))
+                       recDeleteSupported = s.recDeleteSupported || has("rec_delete"),
+                       scenesSupported = s.scenesSupported || has("scenes"),
+                       bufferSupported = s.bufferSupported || has("buffer"),
+                       t3kSupported = s.t3kSupported || has("t3k"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -525,6 +610,8 @@ object Protocol {
                     chain = if (o.has("chain")) parseChain(o.optJSONArray("chain")) else s.chain,
                     cur = o.optInt("cur", s.cur),
                     dsp = if (o.has("dsp")) parseDsp(o.optJSONObject("dsp")) else s.dsp,
+                    scene = if (o.has("scene")) (if (o.isNull("scene")) null else o.optInt("scene")) else s.scene,
+                    missing = if (o.has("missing")) parseMissing(o.optJSONArray("missing")) else s.missing,
                     synced = true,
                     // a pedal that sends a chain speaks the chain API, even if its hello got lost on the way
                     chainSupported = s.chainSupported || o.has("chain"),
@@ -625,6 +712,8 @@ object Protocol {
                         },
                         encoders = o.optInt("encoders", 4),
                         gpio = o.optBoolean("gpio"),
+                        pc = if (o.has("pc")) o.optString("pc") else null,
+                        trails = if (o.has("trails")) o.optBoolean("trails") else null,
                     ),
                 )
             }
@@ -665,6 +754,47 @@ object Protocol {
             "hw_input" -> s.copy(
                 hwInput = HwInput(o.optInt("enc"), o.optString("kind"), o.optInt("dir", 0), (s.hwInput?.seq ?: 0L) + 1),
             )
+            "scenes" -> {
+                val arr = o.optJSONArray("list") ?: JSONArray()
+                s.copy(
+                    scenesSupported = true,
+                    scenes = ScenesState(
+                        list = (0 until 4).map { i ->
+                            if (i >= arr.length() || arr.isNull(i)) null
+                            else arr.getJSONObject(i).let { x -> SceneInfo(x.optString("name"), x.optDouble("trim", 0.0).toFloat()) }
+                        },
+                        cur = if (o.isNull("cur")) null else o.optInt("cur"),
+                        ramp = o.optDouble("ramp", 0.0).toFloat(),
+                        mix = o.optBoolean("mix"),
+                    ),
+                    scene = if (o.isNull("cur")) null else o.optInt("cur"),
+                )
+            }
+            "clip" -> s.copy(clipAt = System.currentTimeMillis(), clipWhere = o.optString("where"))
+            "buffer" -> {
+                val opt = o.optJSONObject("options")
+                val pend = o.optJSONObject("pending")
+                s.copy(
+                    bufferSupported = true,
+                    buffer = BufferState(
+                        period = if (o.isNull("period") || !o.has("period")) null else o.optInt("period"),
+                        nperiods = if (o.isNull("nperiods") || !o.has("nperiods")) null else o.optInt("nperiods"),
+                        rate = if (o.isNull("rate") || !o.has("rate")) null else o.optInt("rate"),
+                        latencyMs = optFloat(o, "latency_ms"),
+                        card = o.optString("card"),
+                        periods = opt?.optJSONArray("periods")?.let { ints(it) } ?: listOf(64, 128, 256),
+                        nperiodsOptions = opt?.optJSONArray("nperiods")?.let { ints(it) } ?: listOf(2, 3),
+                        pending = pend?.let { it.optInt("period") to it.optInt("nperiods") },
+                    ),
+                )
+            }
+            "t3k" -> {
+                val id = o.optString("model_id")
+                s.copy(t3kSupported = true, t3k = s.t3k + (id to T3kDownload(
+                    id, o.optString("state"), o.optString("path"), o.optString("kind"),
+                    if (o.has("msg")) o.optString("msg") else null,
+                )))
+            }
             "bypass" -> s.copy(bypass = o.optBoolean("on"))
             "wifi" -> s.copy(wifi = applyWifi(s.wifi, o))
             "error" -> s.copy(error = o.optString("msg"))

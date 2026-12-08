@@ -67,6 +67,7 @@ fun PedalScreen(vm: PedalViewModel) {
     var audioOpen by rememberSaveable { mutableStateOf(false) }
     var setupOpen by rememberSaveable { mutableStateOf(false) }
     var takesOpen by rememberSaveable { mutableStateOf(false) }
+    var t3kOpen by rememberSaveable { mutableStateOf(false) }
 
     // Wi-Fi works through the pedal's own service even before (or without) a full sync, e.g. to set
     // up the network on a pedal with no audio interface plugged in.
@@ -82,7 +83,7 @@ fun PedalScreen(vm: PedalViewModel) {
             slow = true
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            TopBar(s.pedalName, onWifi = { wifiOpen = true }, onAudio = null, onSetup = null) { vm.disconnect() }
+            TopBar(s.pedalName, onWifi = { wifiOpen = true }, onAudio = null, onSetup = null, onT3k = null) { vm.disconnect() }
             Column(
                 Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
@@ -118,14 +119,22 @@ fun PedalScreen(vm: PedalViewModel) {
         return
     }
 
+    if (t3kOpen) {
+        Tone3000Screen(s, vm) { t3kOpen = false }
+        return
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         TopBar(s.pedalName, onWifi = { wifiOpen = true },
                onAudio = if (s.audioSupported || s.splitSupported) ({ audioOpen = true }) else null,
-               onSetup = if (s.hwSupported) ({ setupOpen = true }) else null) { vm.disconnect() }
+               onSetup = if (s.hwSupported) ({ setupOpen = true }) else null,
+               onT3k = if (s.t3kSupported) ({ t3kOpen = true }) else null) { vm.disconnect() }
         PresetBand(s)
+        MissingBanner(s.missing) { t3kOpen = true }
         if (s.chainSupported) ChainStrip(s) { b -> vm.selectBlock(b) }
         Spacer(Modifier.height(10.dp))
         BypassButton(s.bypass) { vm.toggleBypass() }
+        if (s.scenesSupported && s.chain.isNotEmpty()) ScenesBar(s, vm)
         s.rec?.let { rec ->
             RecordBar(rec, onToggle = { vm.setRec(it) },
                       onList = if (s.recDownloadSupported) ({ takesOpen = true }) else null)
@@ -212,7 +221,8 @@ fun PedalScreen(vm: PedalViewModel) {
 
 @Composable
 private fun TopBar(
-    name: String, onWifi: () -> Unit, onAudio: (() -> Unit)?, onSetup: (() -> Unit)?, onDisconnect: () -> Unit,
+    name: String, onWifi: () -> Unit, onAudio: (() -> Unit)?, onSetup: (() -> Unit)?, onT3k: (() -> Unit)?,
+    onDisconnect: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).background(Melon.lime, CircleShape))
@@ -220,6 +230,7 @@ private fun TopBar(
         Text(name, color = Melon.sage, fontSize = 13.sp, modifier = Modifier.weight(1f))
         onAudio?.let { TextButton(onClick = it) { Text("Audio", color = Melon.lime, fontSize = 13.sp) } }
         onSetup?.let { TextButton(onClick = it) { Text("Setup", color = Melon.lime, fontSize = 13.sp) } }
+        onT3k?.let { TextButton(onClick = it) { Text("T3K", color = Melon.lime, fontSize = 13.sp, fontWeight = FontWeight.Bold) } }
         TextButton(onClick = onWifi) { Text("Wi-Fi", color = Melon.lime, fontSize = 13.sp) }
         TextButton(onClick = onDisconnect) { Text("Disconnect", color = Melon.sage, fontSize = 13.sp) }
     }
@@ -259,6 +270,7 @@ private fun PresetBand(s: PedalState) {
                 color = Melon.sage, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        ClipBadge(s)
         if (s.edited) {
             Text(
                 "EDITED", color = Melon.ground, fontSize = 11.sp, fontWeight = FontWeight.Bold,

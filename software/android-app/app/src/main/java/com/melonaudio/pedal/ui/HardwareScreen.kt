@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -106,6 +107,7 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
         }
         LazyColumn(Modifier.weight(1f)) {
             item { ScreenCard(h) { vm.setFlip(it) } }
+            if (h.pc != null) item { MidiCard(h, onPc = { vm.setPc(it) }, onTrails = { vm.setTrails(it) }) }
             item {
                 Column {                      // several views in one list item: stack them, don't overlap
                     Text(
@@ -242,6 +244,46 @@ private fun EncoderRow(label: String, selected: Int, count: Int, onPick: (Int) -
                         .background(if (on) Melon.lime else Melon.surfaceHigh, RoundedCornerShape(6.dp))
                         .clickable(enabled = !on) { onPick(e) }
                         .padding(vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+/** MIDI Program Change and trails (pedal 0.6). */
+@Composable
+private fun MidiCard(h: HardwareState, onPc: (String) -> Unit, onTrails: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp).background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp)) {
+        Text("MIDI Program Change", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            when (h.pc) {
+                "plugin" -> "PC n loads plugin preset n of the selected block (0 = Default, 1-10 = factory, then yours)."
+                "scene" -> "PC 0-3 recalls scene A-D (4-7 again A-D, and so on)."
+                "off" -> "Program Change is ignored."
+                else -> "PC n loads chain preset n + 1 (0-23)."
+            },
+            color = Melon.dim, fontSize = 12.sp,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((mode, label) in listOf("chain" to "Presets", "plugin" to "Plugin", "scene" to "Scenes", "off" to "Off")) {
+                val on = h.pc == mode
+                Box(
+                    Modifier.weight(1f).height(36.dp)
+                        .background(if (on) Melon.lime else Melon.ground, RoundedCornerShape(6.dp))
+                        .clickable { onPc(mode) },
+                    contentAlignment = Alignment.Center,
+                ) { Text(label, color = if (on) Melon.ground else Melon.sage, fontSize = 13.sp) }
+            }
+        }
+        if (h.trails != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Trails", color = Melon.cream, fontSize = 16.sp)
+                    Text("A delay or reverb switched off lets its echoes ring out.", color = Melon.dim, fontSize = 12.sp)
+                }
+                Switch(
+                    checked = h.trails, onCheckedChange = onTrails,
+                    colors = SwitchDefaults.colors(checkedThumbColor = Melon.ground, checkedTrackColor = Melon.lime),
                 )
             }
         }

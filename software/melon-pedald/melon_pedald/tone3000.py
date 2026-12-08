@@ -104,7 +104,7 @@ class Tone3000:
 
     def download(self, req, on_done=None):
         """Start a download (op "t3k_download"). req: url, token, format, tone, name, tone_id, model_id.
-        Runs on its own thread; events go to on_event; on_done(kind, rel) runs when the file is in the library."""
+        Runs on its own thread; events go to on_event; on_done(kind, rel, model_id) runs when the file is in the library."""
         kind = kind_of(req.get("format"))
         if kind is None:
             raise ValueError("only NAM, AIDA-X and IR tones can be used on the pedal")
@@ -157,7 +157,7 @@ class Tone3000:
             print(f"  TONE3000: {rel} ({n // 1024} kB)")
             self.on_event({**msg, "state": "done", "bytes": n})
             if on_done:
-                on_done(kind, rel)
+                on_done(kind, rel, mid)
         except urllib.error.HTTPError as e:
             why = {401: "sign in to TONE3000 again", 403: "TONE3000 refused this download",
                    404: "the model is not on TONE3000 any more", 429: "too many requests: try again in a minute"}

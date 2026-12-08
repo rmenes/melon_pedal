@@ -2,6 +2,24 @@
 
 Decision (2026-11-17): build the **v0.3 design as-is first** (~100 × 135 × 65 mm body, ~82 mm total height with knobs, HiFiBerry jacks kept). Optimize after the first build reveals the real challenges.
 
+## Status (2026-12-08)
+
+All software items below are **implemented** (branch `feature/backlog`, melon_plugins `feature/gain-staging`),
+tested on a PC with a fake mod-host and **waiting for a test on the Pi**. The hardware items (height, width,
+custom HAT) stay parked. Each item is marked **Done** with where it lives; details are in
+`software/melon-pedald/README.md` ("Backlog features") and `software/melon-mix/README.md`.
+
+| Item | Where | Needs on the Pi |
+|---|---|---|
+| Seamless preset changes, scene level, clip indicator | melon-mix (new) + melon-pedald | `sudo apt install libjack-jackd2-dev`, re-run `install.sh` |
+| Scenes, trails, MIDI PC, timing stats, footswitch 2 | melon-pedald 0.6 | V2 lid: `--gpio-footswitch2 7` in `PEDALD_ARGS` |
+| Lower latency (buffer per interface from the app) | melon-pedald + melon-audio + polkit rule | re-run `install.sh` |
+| NAM calibration / hand-off / clamp, Cab unity gain | melon_plugins + melon-pedald | rebuild the plugins; `INPUT_DBU` per interface |
+| TONE3000 in the app | app + melon-pedald | `TONE3000_CLIENT_ID` in the app build |
+| Plugin presets from / to a USB stick | setup-usb-import.sh | re-run `sudo ./setup-usb-import.sh` |
+| Read-only root | setup-readonly.sh | a `/data` partition first |
+| Release builds | melon_plugins already had them; APK: `.github/workflows/android.yml` | — |
+
 ## Ideas parked for later
 
 ### Height reduction to Boss height (~58 mm total)
@@ -25,7 +43,7 @@ Enclosure: change `H_TOTAL`, `PLATE_T`, `PI_STANDOFF` in `hardware/enclosure/hif
 - Width: a smaller compute board (CM4/CM5 or Pi Zero 2 W) could reach true Boss width (~73 mm).
 - Combined custom HAT (codec + front-end + MIDI) to remove the HiFiBerry entirely.
 
-### Automatic USB audio interface support (added 2026-11-23)
+### Automatic USB audio interface support (added 2026-11-23) — Done 2026-11-23
 Goal: the pedal recognizes and uses any **class-compliant** USB audio interface automatically, with a manual override menu on the pedal LCD and in the Android app. Fits the current services (`melon-jack` → `melon-modhost` → `melon-pedald`); no architecture change.
 
 **Automatic detection**
@@ -46,29 +64,29 @@ Goal: the pedal recognizes and uses any **class-compliant** USB audio interface 
 ### Plugin presets: follow-ups (added 2026-12-08)
 Per-block plugin presets are done (2026-12-03, [plugin-presets.md](plugin-presets.md)). Two follow-ups for later:
 
-1. **Import from the USB stick.** A `put_PRESETS_here` folder on the media stick, like `put_NAM_here` / `put_IR_here`. On plug-in the pedal copies the `.melonpreset` files into `Presets/<Plugin name>/` (plugin taken from the file's `plugin` attribute; same name = keep both, add a number). The stick needn't stay connected. Optionally the reverse: export the pedal's user presets to the stick, to take them back to the computer.
-2. **MIDI Program Change → plugin preset.** A Program Change loads a plugin preset on the selected block (PC 0 = Default, 1–10 = factory, 11+ = user presets in list order). Optional, off by default, so PC keeps selecting chain presets; a setting on the pedal and in the app chooses which one PC controls.
+1. **Done** (`setup-usb-import.sh`: `put_PRESETS_here` in, `get_PRESETS_here` out). **Import from the USB stick.** A `put_PRESETS_here` folder on the media stick, like `put_NAM_here` / `put_IR_here`. On plug-in the pedal copies the `.melonpreset` files into `Presets/<Plugin name>/` (plugin taken from the file's `plugin` attribute; same name = keep both, add a number). The stick needn't stay connected. Optionally the reverse: export the pedal's user presets to the stick, to take them back to the computer.
+2. **Done** (setting in the app's Setup: Presets / Plugin / Scenes / Off; default Presets). **MIDI Program Change → plugin preset.** A Program Change loads a plugin preset on the selected block (PC 0 = Default, 1–10 = factory, 11+ = user presets in list order). Optional, off by default, so PC keeps selecting chain presets; a setting on the pedal and in the app chooses which one PC controls.
 
 ### Ideas from Ardor (added 2026-11-24, decided to do later)
 [Ardor](https://github.com/balazsbencs/ardor) (MIT; its FFTW part is GPL) is another Raspberry Pi 4 guitar processor: one C++20 program with built-in effects, LVGL touchscreen, Go/React web manager, Buildroot image. Compared with our plugin-host design (JACK + mod-host + LV2 + Python controller) on 2026-11-24. Decision: keep our architecture and **adopt these five features later**.
 
-1. **Seamless preset changes.** Ardor builds the new engine off the audio thread and swaps it in with a short crossfade. For us: build the new chain beside the old one in spare mod-host instances, then switch the JACK links with a ~10 ms fade, then remove the old blocks. Today a preset with different plugins rebuilds the chain and leaves a short gap (same plugins = values only, already gap-free).
-2. **Lower latency.** Ardor runs 64-frame blocks with full NAM on a Pi 4 (their bench: 64 passes, 32 fails). We run 256 × 3. Measure 128 (and 64) with the bench, per interface (`audio.d/<card>.conf`); see `dsp-budget.md` §7.
-3. **Callback timing stats.** Ardor counts over-budget callbacks, gaps and the worst callback time. Add the same to the DSP meter (LCD header, app): worst period time and late callbacks, next to the xrun count.
-4. **Scenes.** Four named parameter snapshots inside a preset (values, block on/off, a level trim), recalled from the footswitches without rebuilding the chain, switched instantly or over 0.1–10 s. Delay/reverb can "let ring" when bypassed.
-5. **Buildroot / read-only root.** A reproducible firmware image with a read-only root and a writable data partition, so pulling the plug can't corrupt the system (our software architecture already plans a read-only root + `/data`).
+1. **Done** (melon-mix crossfade, 20 ms, when both chains fit the DSP limit). **Seamless preset changes.** Ardor builds the new engine off the audio thread and swaps it in with a short crossfade. For us: build the new chain beside the old one in spare mod-host instances, then switch the JACK links with a ~10 ms fade, then remove the old blocks. Today a preset with different plugins rebuilds the chain and leaves a short gap (same plugins = values only, already gap-free).
+2. **Done** (buffer per interface in the app: Audio › Buffer; measure with the timing stats). **Lower latency.** Ardor runs 64-frame blocks with full NAM on a Pi 4 (their bench: 64 passes, 32 fails). We run 256 × 3. Measure 128 (and 64) with the bench, per interface (`audio.d/<card>.conf`); see `dsp-budget.md` §7.
+3. **Done** (DSP card in the app: worst, close calls, late, longest xrun, period; Reset). **Callback timing stats.** Ardor counts over-budget callbacks, gaps and the worst callback time. Add the same to the DSP meter (LCD header, app): worst period time and late callbacks, next to the xrun count.
+4. **Done** (app: scene bar; pedal: footswitch 2, MIDI PC in scene mode; trails 8 s). **Scenes.** Four named parameter snapshots inside a preset (values, block on/off, a level trim), recalled from the footswitches without rebuilding the chain, switched instantly or over 0.1–10 s. Delay/reverb can "let ring" when bypassed.
+5. **Done, without Buildroot** (`setup-readonly.sh`: Raspberry Pi OS overlay root + `/data`). **Buildroot / read-only root.** A reproducible firmware image with a read-only root and a writable data partition, so pulling the plug can't corrupt the system (our software architecture already plans a read-only root + `/data`).
 
 Not planned: Ardor's compiled-in effects and cloud service (we keep LV2 plugins and the Bluetooth app).
 
 ### Ideas from the TONE3000 DIY pedal (added 2026-11-24, decided to do later)
 [t3k-diy-pedal](https://github.com/tone-3000/t3k-diy-pedal) (MIT) runs NAM A2-Lite captures on an Electrosmith Daisy Seed (no Linux, four presets of one or two blocks, web app over USB). Its firmware doesn't apply to the Pi, but its gain staging and TONE3000 integration do. Decision: **adopt these seven later**, and **keep both NAM sizes (Full and Light)**: they ship A2-Lite only; we keep Melon NAM's Model Size choice.
 
-1. **NAM input calibration.** Captures with calibration data store `input_level_dbu` (dBu at the gear for 0 dBFS). Feed each capture `pedal_input_dbu − input_level_dbu` dB, so it reacts like the real gear. Melon NAM gets an input-calibration parameter; the pedal sets it from a per-interface figure (`INPUT_DBU` in `audio.d/<card>.conf`; their pedal is +2.2 dBu). Captures without the data stay at unity; the input knob still trims on top.
-2. **Calibrated hand-off between two captures.** When a capture feeds another one (drive capture into amp capture) and carries `output_level_dbu`, scale its output by `output_level_dbu − pedal_input_dbu` dB instead of normalizing, so the second capture is pushed as hard as the real pedal pushed the real amp. Needs the controller to know which NAM block feeds which.
-3. **Loudness normalization with a ±12 dB clamp.** The last capture is brought to −18 dB loudness, never adjusted by more than ±12 dB (unity without data). Melon NAM already normalizes (NeuralAudio's recommended level); add the clamp.
-4. **Cab IR at unity in-band gain.** Scale the IR so its mean power response over 100 Hz–5 kHz (log-spaced) is 0 dB, so amp-only and amp + cab presets sit at the same level. Melon Cab uses JUCE's energy normalization today. Folded into the IR at load.
-5. **Clip indicator.** Flag input or output peaks ≥ 0.98 of full scale: LED flash, LCD header and app.
-6. **TONE3000 in the app.** TONE3000 sign-in (OAuth PKCE), browse tones, download `.nam` / IR files straight into the pedal's library (`/data/media/NAM`, `/data/media/IR`). Store each file's TONE3000 model id in the preset so a missing file can be fetched again. Needs a TONE3000 API key.
-7. **Release builds on GitHub Actions.** Build the arm64 Melon Plugins release zip on every tag (the Pi installs it with `install-melon-plugins.sh --zip`, no compiling on the Pi) and an APK for the Android app.
+1. **Done** (Melon NAM Input Calibration + Interface Level; `INPUT_DBU` in audio.d). **NAM input calibration.** Captures with calibration data store `input_level_dbu` (dBu at the gear for 0 dBFS). Feed each capture `pedal_input_dbu − input_level_dbu` dB, so it reacts like the real gear. Melon NAM gets an input-calibration parameter; the pedal sets it from a per-interface figure (`INPUT_DBU` in `audio.d/<card>.conf`; their pedal is +2.2 dBu). Captures without the data stay at unity; the input knob still trims on top.
+2. **Done** (Melon NAM Calibrated Out; the pedal switches it on for a NAM feeding a NAM). **Calibrated hand-off between two captures.** When a capture feeds another one (drive capture into amp capture) and carries `output_level_dbu`, scale its output by `output_level_dbu − pedal_input_dbu` dB instead of normalizing, so the second capture is pushed as hard as the real pedal pushed the real amp. Needs the controller to know which NAM block feeds which.
+3. **Done**. **Loudness normalization with a ±12 dB clamp.** The last capture is brought to −18 dB loudness, never adjusted by more than ±12 dB (unity without data). Melon NAM already normalizes (NeuralAudio's recommended level); add the clamp.
+4. **Done** (Melon Cab, `cab::unityGain`). **Cab IR at unity in-band gain.** Scale the IR so its mean power response over 100 Hz–5 kHz (log-spaced) is 0 dB, so amp-only and amp + cab presets sit at the same level. Melon Cab uses JUCE's energy normalization today. Folded into the IR at load.
+5. **Done** (melon-mix peaks: LED flash, CLIP IN / OUT in the LCD header, app). **Clip indicator.** Flag input or output peaks ≥ 0.98 of full scale: LED flash, LCD header and app.
+6. **Done** (app: T3K screen; the pedal downloads the files itself). **TONE3000 in the app.** TONE3000 sign-in (OAuth PKCE), browse tones, download `.nam` / IR files straight into the pedal's library (`/data/media/NAM`, `/data/media/IR`). Store each file's TONE3000 model id in the preset so a missing file can be fetched again. Needs a TONE3000 API key.
+7. **Done** (plugins zip: already in melon_plugins' build.yml; APK: android.yml). **Release builds on GitHub Actions.** Build the arm64 Melon Plugins release zip on every tag (the Pi installs it with `install-melon-plugins.sh --zip`, no compiling on the Pi) and an APK for the Android app.
 
 Confirmed by their design: NAM Light (A2-Lite, ≈ 9 % CPU on our Pi 4) is good enough to ship as a product; our 9 V op-amp rail avoids the input clipping their single 5 V TL072 buffer has (≈ −1 dBu).

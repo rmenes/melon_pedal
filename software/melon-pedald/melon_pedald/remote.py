@@ -641,7 +641,7 @@ class RemoteHub:
                 elif op == "t3k_download":
                     if p.t3k is None:
                         raise ValueError("TONE3000 downloads are not available")
-                    rel = p.t3k.download(msg, on_done=lambda kind, rel: p.safely(p.t3k_done, kind, rel))
+                    rel = p.t3k.download(msg, on_done=lambda kind, rel, mid: p.safely(p.t3k_done, kind, rel, mid))
                     print(f"  TONE3000: downloading {rel} (app)")
                 elif op == "audio_set":
                     p.set_io(msg.get("in"), msg.get("out"))

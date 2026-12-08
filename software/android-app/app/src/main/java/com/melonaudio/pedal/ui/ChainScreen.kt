@@ -135,7 +135,7 @@ private fun BlockChip(b: ChainBlock, selected: Boolean, modifier: Modifier = Mod
 fun ChainTab(s: PedalState, vm: PedalViewModel, onEdit: (Int) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { DspCard(s.dsp, s.chain.size) }
+        item { DspCard(s.dsp, s.chain.size, onReset = { vm.resetTiming() }) }
         items(s.chain, key = { "${it.b}/${it.uri}" }) { b ->
             BlockRow(
                 b, selected = b.b == s.cur, count = s.chain.size,
@@ -171,7 +171,7 @@ fun ChainTab(s: PedalState, vm: PedalViewModel, onEdit: (Int) -> Unit) {
 }
 
 @Composable
-private fun DspCard(d: Dsp?, blocks: Int) {
+private fun DspCard(d: Dsp?, blocks: Int, onReset: () -> Unit = {}) {
     Column(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)
             .background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp),
@@ -203,6 +203,21 @@ private fun DspCard(d: Dsp?, blocks: Int) {
             "predicted ${pct(d.predicted)} for $blocks block${if (blocks == 1) "" else "s"} · $live",
             color = if ((d.xruns ?: 0) > 0) Melon.amber else Melon.sage, fontSize = 12.sp,
         )
+        d.timing?.let { t ->
+            // timing stats since the start or the last reset: whether this buffer size holds with this chain
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "worst ${pct(t.worst)} · close calls ${t.high} · late ${t.late}" +
+                        (if (t.late > 0) " (longest ${"%.1f".format(t.xrunMs)} ms)" else "") +
+                        (t.periodMs?.let { " · period ${"%.1f".format(it)} ms" } ?: ""),
+                    color = if (t.late > 0) Melon.amber else Melon.sage, fontSize = 12.sp, modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onReset) { Text("Reset", color = Melon.lime, fontSize = 12.sp) }
+            }
+        }
+        if (d.clipsIn + d.clipsOut > 0) {
+            Text("clips: input ${d.clipsIn} · output ${d.clipsOut}", color = Melon.amber, fontSize = 12.sp)
+        }
     }
 }
 

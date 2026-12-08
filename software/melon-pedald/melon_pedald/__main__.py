@@ -1260,10 +1260,12 @@ class Pedal:
             self.route()
 
     # --- TONE3000: a download asked for by the app is in the library ---
-    def t3k_done(self, kind, rel):
-        """Put the file into the blocks of the current sound that were waiting for it (a preset's missing file)."""
+    def t3k_done(self, kind, rel, model_id=None):
+        """Put the file into the blocks of the current sound that were waiting for it (a preset's missing file:
+        the same path, or the same TONE3000 model under a new name)."""
         for m in list(self.missing):
-            if m["kind"] != kind or m["path"] != rel:
+            same_model = model_id not in (None, "") and str(m.get("model_id")) == str(model_id)
+            if m["kind"] != kind or not (m["path"] == rel or same_model):
                 continue
             b = next((x for x in self.chain if x.inst == m["block"]), None)
             c = next((c for c in b.plugin.controls if c.key == m["key"]), None) if b else None

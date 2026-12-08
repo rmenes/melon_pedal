@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,15 +56,32 @@ import com.melonaudio.pedal.ui.MelonTheme
 import com.melonaudio.pedal.ui.PedalScreen
 
 class MainActivity : ComponentActivity() {
+    private val vm: PedalViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleLink(intent)
         setContent {
             MelonTheme {
                 Surface(color = Melon.ground, modifier = Modifier.fillMaxSize()) {
-                    App()
+                    App(vm)
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLink(intent)
+    }
+
+    /** The browser comes back from TONE3000's sign-in / Select page with melonpedal://tone3000?... */
+    private fun handleLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (uri.scheme == "melonpedal" && uri.host == "tone3000") {
+            vm.t3kRedirect(uri)
+            intent.data = null
         }
     }
 }

@@ -364,7 +364,7 @@ class Tone3000Test(unittest.TestCase):
         done = []
         rel = self.t3k.download({"url": "https://www.tone3000.com/api/v1/models/5/download", "token": "tok",
                                  "format": "nam", "tone": "JCM/800", "name": "Crunch", "tone_id": 7, "model_id": 5},
-                                on_done=lambda k, r: done.append(r))
+                                on_done=lambda k, r, mid: done.append(r))
         for _ in range(100):
             if done:
                 break
@@ -405,6 +405,24 @@ class BufferTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             buffer.write("none", 128, 2, folder=d)
         self.assertEqual(buffer.latency_ms(128, 2, 48000), 8.0)
+
+
+class MissingFileTest(unittest.TestCase):
+    def test_fetched_file_goes_into_the_block(self):
+        import pathlib
+        tmp = tempfile.mkdtemp()
+        os.makedirs(os.path.join(tmp, "TONE3000", "JCM"))
+        open(os.path.join(tmp, "TONE3000", "JCM", "Crunch.nam"), "w").write("{}")
+        p = make_pedal(tempfile.mkdtemp())
+        p.libs["NAM"] = Library(root=pathlib.Path(tmp), exts=NAM_EXTS)
+        p.libs["NAM"].refresh()
+        p.load(IDX["NAM"])
+        c = p.block.plugin.control("model_index")
+        p.missing = [{"kind": "NAM", "path": "Old name/Crunch.nam", "block": p.block.inst, "key": c.key,
+                      "tone_id": 7, "model_id": 5}]
+        p.t3k_done("NAM", "TONE3000/JCM/Crunch.nam", 5)           # same model, new name
+        self.assertEqual(p.block.files[c.key], "TONE3000/JCM/Crunch.nam")
+        self.assertEqual(p.missing, [])
 
 
 class PresetFieldsTest(unittest.TestCase):

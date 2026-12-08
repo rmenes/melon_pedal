@@ -9,8 +9,12 @@ import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.melonaudio.pedal.ble.PedalBle
+import com.melonaudio.pedal.data.MissingFile
 import com.melonaudio.pedal.data.PedalState
 import com.melonaudio.pedal.data.Protocol
+import com.melonaudio.pedal.tone3000.T3kModel
+import com.melonaudio.pedal.tone3000.T3kTone
+import com.melonaudio.pedal.tone3000.Tone3000
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -413,6 +417,110 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
         ble.send(Protocol.wifiConnect(ssid, password?.takeIf { it.isNotEmpty() }, hidden))
     }
     fun wifiForget(ssid: String) = ble.send(Protocol.wifiForget(ssid))
+
+    // ---------------------------------------------------------------- scenes
+    fun recallScene(n: Int) = ble.send(Protocol.sceneRecall(n))
+    /** Save the live values as scene [n]; also into the chain preset the sound came from (if any). */
+    fun saveScene(n: Int, name: String) = ble.send(Protocol.sceneSave(n, name.trim().take(16), store = true))
+    fun clearScene(n: Int) = ble.send(Protocol.sceneClear(n, store = true))
+    fun setSceneRamp(seconds: Float) = ble.send(Protocol.sceneRamp(seconds))
+    fun setSceneTrim(db: Float) = ble.send(Protocol.sceneTrim(db))
+
+    // ------------------------------------------------- DSP timing, buffer, MIDI, trails
+    fun resetTiming() = ble.send(Protocol.dspReset())
+    fun bufferRefresh() = ble.send(Protocol.getBuffer())
+    /** New JACK buffer for this interface: the pedal restarts its audio (a few seconds) with it. */
+    fun setBuffer(period: Int, nperiods: Int) = ble.send(Protocol.audioBuffer(period, nperiods))
+    fun setPc(mode: String) {
+        _state.update { st -> st.copy(hardware = st.hardware?.copy(pc = mode)) }
+        ble.send(Protocol.hwPc(mode))
+    }
+    fun setTrails(on: Boolean) {
+        _state.update { st -> st.copy(hardware = st.hardware?.copy(trails = on)) }
+        ble.send(Protocol.hwTrails(on))
+    }
+
+    // -------------------------------------------------------------- TONE3000
+    val t3k = Tone3000(app, BuildConfig.TONE3000_CLIENT_ID)
+
+    data class T3kUi(
+        val signedIn: Boolean = false,
+        val busy: String? = null,
+        val error: String? = null,
+        val list: String = "favorites",            // favorites / downloaded / trending
+        val tones: List<T3kTone>? = null,
+        val tone: T3kTone? = null,                 // opened tone
+        val models: List<T3kModel>? = null,
+    )
+
+    private val _t3kUi = MutableStateFlow(T3kUi(signedIn = t3k.signedIn))
+    val t3kUi: StateFlow<T3kUi> = _t3kUi.asStateFlow()
+
+    private fun t3kJob(what: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            _t3kUi.update { it.copy(busy = what, error = null) }
+            try {
+                block()
+            } catch (e: Exception) {
+                _t3kUi.update { it.copy(error = e.message ?: e.toString(), signedIn = t3k.signedIn) }
+            } finally {
+                _t3kUi.update { it.copy(busy = null) }
+            }
+        }
+    }
+
+    /** Browser intent: sign in ([prompt] null) or browse the catalog (select_tone). */
+    fun t3kAuthorize(prompt: String?) = t3k.authorizeIntent(prompt)
+
+    /** The browser came back with melonpedal://tone3000?... (MainActivity). */
+    fun t3kRedirect(uri: Uri) = t3kJob("Signing in…") {
+        val cb = t3k.handleRedirect(uri)
+        _t3kUi.update { it.copy(signedIn = t3k.signedIn) }
+        val id = cb.toneId
+        if (id != null) openTone(t3k.tone(id)) else if (!cb.canceled) loadTones(_t3kUi.value.list)
+    }
+
+    fun t3kSignOut() {
+        t3k.signOut()
+        _t3kUi.value = T3kUi(signedIn = false)
+    }
+
+    fun t3kList(which: String) = t3kJob("Reading TONE3000…") { loadTones(which) }
+
+    private suspend fun loadTones(which: String) {
+        val list = when (which) {
+            "downloaded" -> t3k.downloaded()
+            "trending" -> t3k.trending()
+            else -> t3k.favorites()
+        }
+        _t3kUi.update { it.copy(list = which, tones = list, tone = null, models = null, signedIn = true) }
+    }
+
+    fun t3kOpen(tone: T3kTone) = t3kJob("Reading ${tone.title}…") { openTone(tone) }
+
+    private suspend fun openTone(tone: T3kTone) {
+        val models = t3k.models(tone.id)
+        _t3kUi.update { it.copy(tone = tone, models = models, signedIn = true) }
+    }
+
+    fun t3kBack() = _t3kUi.update { it.copy(tone = null, models = null) }
+
+    /** Ask the pedal to download [model] of [tone] into its library (over its own Wi-Fi). */
+    fun t3kSend(tone: T3kTone, model: T3kModel) = t3kJob("Asking the pedal…") {
+        if (!tone.usable) throw IllegalStateException("The pedal can use NAM and IR tones only (this one is ${tone.format})")
+        ble.send(Protocol.t3kDownload(model.url, t3k.token(), tone.format, tone.title, model.name, tone.id, model.id))
+    }
+
+    /** Fetch a preset's missing file again (it came from TONE3000: tone and model ids known). */
+    fun t3kFetchMissing(m: MissingFile) = t3kJob("Fetching ${m.path}…") {
+        val toneId = m.toneId ?: throw IllegalStateException("${m.path} did not come from TONE3000")
+        val tone = t3k.tone(toneId)
+        val model = t3k.models(toneId).firstOrNull { it.id == m.modelId }
+            ?: throw IllegalStateException("that model is not on TONE3000 any more")
+        ble.send(Protocol.t3kDownload(model.url, t3k.token(), tone.format, tone.title, model.name, tone.id, model.id))
+    }
+
+    fun t3kClearError() = _t3kUi.update { it.copy(error = null) }
     fun clearWifiResult() = _state.update { it.copy(wifi = it.wifi.copy(result = null)) }
 
     override fun onCleared() {

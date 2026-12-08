@@ -140,13 +140,14 @@ Reserved: GPIO 0/1 (HAT EEPROM), 2/3 (I2C), 18–21 (I2S). **Verify against the 
 | Encoder 3 A / B | 22 / 23 | 15 / 16 |
 | Encoder 4 A / B | 26 / 27 | 37 / 13 |
 | Footswitch | 12 | 32 |
+| Footswitch 2 (two-footswitch lid, optional: scenes) | 7 | 26 |
 | Relays + LED driver | 14 | 8 |
 | MCP23017 INT | 15 | 10 |
-| Spare | 7 (`dtoverlay=spi0-1cs`) | 26 |
+| Spare | 9 (SPI MISO, free with `dtoverlay=spi0-1cs,no_miso`) | 21 |
 | 5 V in (from I/O board buck) | — | 2, 4 |
 | GND | — | 6, 9, 14, 20, 25, 30, 34, 39 |
 
-MCP23017 (0x20): GPA0–3 = encoder switches, rest spare. Encoder A/B: 10 kΩ pull-ups + 10 nF. Serial console disabled.
+MCP23017 (0x20): GPA0–3 = encoder switches, GPA4 = LED 2 (two-footswitch lid: on while a scene is in use; melon-pedald can also drive a direct GPIO with `--gpio-led2`), rest spare. The footswitch 2 pin is GPIO 7, freed by `dtoverlay=spi0-1cs`; melon-pedald uses it with `--gpio-footswitch2 7`. Encoder A/B: 10 kΩ pull-ups + 10 nF. Serial console disabled.
 
 ---
 

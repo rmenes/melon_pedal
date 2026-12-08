@@ -1,0 +1,68 @@
+# Builds the Android app (Melon Pedal remote).
+# - Every push: a debug APK, under Actions > (run) > Artifacts.
+# - Publishing a release: a release APK attached to the release (signed when the keystore secrets are set:
+#   ANDROID_KEYSTORE_B64 = base64 of the .jks, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD).
+# TONE3000: set the repository secret TONE3000_CLIENT_ID (the publishable key) to build it in.
+name: Android app
+
+on:
+  push:
+    branches: ['**']
+    paths: ['software/android-app/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['software/android-app/**']
+  workflow_dispatch:
+  release:
+    types: [published]
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: software/android-app
+    env:
+      TONE3000_CLIENT_ID: ${{ secrets.TONE3000_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build (debug)
+        if: github.event_name != 'release'
+        run: gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'release'
+        with:
+          name: MelonPedal-debug-apk
+          path: software/android-app/app/build/outputs/apk/debug/*.apk
+      - name: Build (release)
+        if: github.event_name == 'release'
+        run: gradle --no-daemon assembleRelease
+      - name: Sign and attach to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          IN=app/build/outputs/apk/release/app-release-unsigned.apk
+          OUT="MelonPedal-${{ github.event.release.tag_name }}.apk"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ks.jks
+            BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+            "$BT/zipalign" -p 4 "$IN" aligned.apk
+            "$BT/apksigner" sign --ks ks.jks --ks-pass env:KS_PASS --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASS \
+              --out "$OUT" aligned.apk
+            rm -f ks.jks aligned.apk
+          else
+            echo "::warning::no keystore secrets: the release APK is unsigned (Android won't install it)"
+            cp "$IN" "${OUT%.apk}-unsigned.apk"; OUT="${OUT%.apk}-unsigned.apk"
+          fi
+          gh release upload "${{ github.event.release.tag_name }}" "$OUT" --clobber
