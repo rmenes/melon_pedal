@@ -5,6 +5,7 @@ occlusion, metal reflections, printed panel graphics and a lit LCD.
 No 3D software needed, only numpy + Pillow.
 
     python3 hardware/enclosure/hifiberry-wedge/render_concept.py [--res 1600x1000] [--ss 2]
+    python3 hardware/enclosure/hifiberry-wedge/render_concept.py --footswitches 2   # *-2fs.png renders
 
 Coordinates are millimetres: x = width (player's left is -x), y = length
 (front is -y, back/jacks are +y), z = up. The ground is z = 0.
@@ -63,9 +64,21 @@ def to_flat(p):
     return q
 
 
-KNOBS = [flat(k) for k in [(-24.0, 33.0), (24.0, 33.0), (-24.0, 55.0), (24.0, 55.0)]]
-FOOT_XY = flat((0.0, -50.0))
-LED_XY = flat((0.0, -35.0))
+KNOBS = [flat(k) for k in [(-24.0, 55.0), (24.0, 55.0), (-24.0, 33.0), (24.0, 33.0)]]   # 1 2 back row, 3 4 front row
+FOOT_Y, LED_Y = -50.0, -35.0
+FOOT_RING = 10.8                  # printed ring around each footswitch (mm)
+
+
+def set_footswitches(n=1, spacing=50.0):
+    """1 = centred footswitch (v0.5); 2 = side by side, as make_enclosure.py --footswitches 2."""
+    global FOOTSWITCHES, FOOT_SPACING, FOOT_XYS, LED_XYS
+    xs = [0.0] if n == 1 else [-spacing / 2, spacing / 2]
+    FOOTSWITCHES, FOOT_SPACING = n, spacing
+    FOOT_XYS = [flat((x, FOOT_Y)) for x in xs]
+    LED_XYS = [flat((x, LED_Y)) for x in xs]
+
+
+set_footswitches()
 LCD_C = flat((0.0, -3.0))         # LCD window centre (flat frame)
 LCD_HALF = (31.0, 24.0)           # bezel recess half size
 WIN_HALF = (29.0, 22.0)           # window half size
@@ -153,9 +166,12 @@ def scene(p, want_mat=False):
     ds.append(body_sdf(p, pf))                            # body
     p_world, p = p, pf                                    # lid parts below use the flat frame
     # metal: washers, footswitch, LED bezel, jack nuts + bushings, USB metal
-    metal = sd_hex(p, (FOOT_XY[0], FOOT_XY[1], ZT), 2, 8.5, 3.0)
-    metal = np.minimum(metal, sd_cyl(p, (FOOT_XY[0], FOOT_XY[1], ZT + 2.5), 2, 6.0, 9.5, 2.2))
-    metal = np.minimum(metal, sd_cyl(p, (LED_XY[0], LED_XY[1], ZT), 2, 3.4, 2.2, 0.6))
+    metal = None
+    for fx, fy in FOOT_XYS:
+        md = np.minimum(sd_hex(p, (fx, fy, ZT), 2, 8.5, 3.0), sd_cyl(p, (fx, fy, ZT + 2.5), 2, 6.0, 9.5, 2.2))
+        metal = md if metal is None else np.minimum(metal, md)
+    for lx, ly in LED_XYS:
+        metal = np.minimum(metal, sd_cyl(p, (lx, ly, ZT), 2, 3.4, 2.2, 0.6))
     for kx, ky in KNOBS:
         metal = np.minimum(metal, sd_cyl(p, (kx, ky, ZT), 2, 8.5, 1.2, 0.4))
     p = p_world
@@ -181,7 +197,10 @@ def scene(p, want_mat=False):
     # LCD glass (under the window, behind the 3 mm lid)
     ds.append(sd_round_box(p, (LCD_C[0], LCD_C[1], ZT - 3.3), (WIN_HALF[0] + 1.0, WIN_HALF[1] + 1.0, 0.3), 0.4))
     # LED dome
-    led = np.sqrt((p[:, 0] - LED_XY[0]) ** 2 + (p[:, 1] - LED_XY[1]) ** 2 + (p[:, 2] - (ZT + 2.0)) ** 2) - 2.0
+    led = None
+    for lx, ly in LED_XYS:
+        ld = np.sqrt((p[:, 0] - lx) ** 2 + (p[:, 1] - ly) ** 2 + (p[:, 2] - (ZT + 2.0)) ** 2) - 2.0
+        led = ld if led is None else np.minimum(led, ld)
     ds.append(led)
     p = p_world
     # jack holes: dark material, placed as a thin disc deep in the hole
@@ -226,11 +245,29 @@ def make_top_texture():
     # brand at the front strip
     f_big = font("Bold", int(7.0 * TEX_PX))
     f_small = font("Medium", int(2.6 * TEX_PX))
-    # v0.3 layout: the footswitch sits at the front, so the lettering goes on either side of it
-    cx, cy = xy(-30.0, -50.0 / CA)
-    dr.text((cx, cy), "MELON", font=f_big, fill=cream, anchor="mm")
-    cx, cy = xy(30.0, -50.0 / CA)
-    dr.text((cx, cy), "STEREO · LV2 · MIDI", font=f_small, fill=CREAM + (200,), anchor="mm")
+    tagline = "STEREO · LV2 · MIDI"
+    if FOOTSWITCHES == 1:
+        # v0.3 layout: the footswitch sits at the front, so the lettering goes on either side of it
+        cx, cy = xy(-30.0, -50.0 / CA)
+        dr.text((cx, cy), "MELON", font=f_big, fill=cream, anchor="mm")
+        cx, cy = xy(30.0, -50.0 / CA)
+        dr.text((cx, cy), tagline, font=f_small, fill=CREAM + (200,), anchor="mm")
+    else:
+        # two footswitches: the lettering goes between them, the name shrunk to fit the gap
+        def fit(style, size_mm, txt, max_mm):
+            while size_mm > 1.5:
+                f = font(style, int(size_mm * TEX_PX))
+                if dr.textlength(txt, font=f) <= max_mm * TEX_PX:
+                    return f
+                size_mm -= 0.2
+            return f
+        gap = FOOT_SPACING - 2 * FOOT_RING - 8.0    # clear of the nuts, also in perspective
+        f_name = fit("Bold", 7.0, "MELON", gap)
+        f_tag = fit("Medium", 2.6, tagline, gap + 8.0)
+        cx, cy = xy(0.0, -48.5 / CA)
+        dr.text((cx, cy), "MELON", font=f_name, fill=cream, anchor="mm")
+        cx, cy = xy(0.0, -57.5 / CA)
+        dr.text((cx, cy), tagline, font=f_tag, fill=CREAM + (200,), anchor="mm")
     # knob numbers + tick arcs
     f_num = font("SemiBold", int(3.2 * TEX_PX))
     for i, (kx, ky) in enumerate(KNOBS):
@@ -242,10 +279,11 @@ def make_top_texture():
             dr.line((x0, y0, x1, y1), fill=CREAM + (170,), width=int(0.45 * TEX_PX))
         tx, ty = xy(kx + math.copysign(11.5, kx), ky)
         dr.text((tx, ty), str(i + 1), font=f_num, fill=cream, anchor="mm")
-    # footswitch ring
-    cx, cy = xy(*FOOT_XY)
-    r = 10.8 * TEX_PX
-    dr.ellipse((cx - r, cy - r, cx + r, cy + r), outline=CREAM + (120,), width=int(0.4 * TEX_PX))
+    # footswitch rings
+    for fxy in FOOT_XYS:
+        cx, cy = xy(*fxy)
+        r = FOOT_RING * TEX_PX
+        dr.ellipse((cx - r, cy - r, cx + r, cy + r), outline=CREAM + (120,), width=int(0.4 * TEX_PX))
     # pinstripe border
     m = 2.4 * TEX_PX
     dr.rounded_rectangle((m, m, w - m, h - m), radius=int(3 * TEX_PX), outline=CREAM + (90,), width=int(0.35 * TEX_PX))
@@ -494,7 +532,7 @@ def shade(ro, rd, t, hit):
         rr = np.sqrt(dx * dx + dy * dy)
         near = rr < 8
         capc |= near & topk & (rr < 5.2)
-        ang = np.radians([-40, 25, 70, 140][i])
+        ang = np.radians([70, 140, -40, 25][i])     # pointer per knob (same picture as before the renumbering)
         along = dx * np.cos(ang) + dy * np.sin(ang)
         perp = -dx * np.sin(ang) + dy * np.cos(ang)
         ptr |= near & topk & (np.abs(perp) < 0.45) & (along > 1.5) & (along < 6.8)
@@ -614,7 +652,12 @@ if __name__ == "__main__":
     ap.add_argument("--res", default="1600x1000")
     ap.add_argument("--ss", type=int, default=2)
     ap.add_argument("--only", default="")
+    ap.add_argument("--footswitches", type=int, choices=(1, 2), default=1)
+    ap.add_argument("--foot-spacing", type=float, default=50.0)
     a = ap.parse_args()
+    set_footswitches(a.footswitches, a.foot_spacing)
+    TOP_TEX = make_top_texture()
+    suffix = "" if a.footswitches == 1 else "-2fs"
     res = tuple(int(x) for x in a.res.split("x"))
     os.makedirs(OUT_DIR, exist_ok=True)
     views = {
@@ -625,4 +668,4 @@ if __name__ == "__main__":
     for name, v in views.items():
         if a.only and a.only not in name:
             continue
-        render(name, res, a.ss, **v)
+        render(name.replace(".png", suffix + ".png"), res, a.ss, **v)

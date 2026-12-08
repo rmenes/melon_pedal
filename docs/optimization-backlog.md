@@ -18,7 +18,7 @@ Watch-out: less internal air, so verify Pi temperature under full plugin load (v
 ![Height comparison](images/height-comparison.png)
 
 ### Even lower: 40 mm body (checked 2026-11-17, not planned)
-Possible only on paper, with ~1–2 mm margin: 2 mm aluminium plate, 3 mm Pi standoffs, HiFiBerry RCA + 3.5 mm jacks desoldered, a flat control board (~10.5 mm below the top). The LCD and knobs 1/3 sit over the HAT, knob 2 ~4 mm above the Pi USB stack. No room for the 30 mm fan; cooling relies on the aluminium plate. Comfortable 40 mm needs a lower stack (CM4/CM5 carrier or a combined custom HAT).
+Possible only on paper, with ~1–2 mm margin: 2 mm aluminium plate, 3 mm Pi standoffs, HiFiBerry RCA + 3.5 mm jacks desoldered, a flat control board (~10.5 mm below the top). The LCD and knobs 1/3 sit over the HAT, knob 4 (front right; knob 2 before the 2026-12-08 renumbering) ~4 mm above the Pi USB stack. No room for the 30 mm fan; cooling relies on the aluminium plate. Comfortable 40 mm needs a lower stack (CM4/CM5 carrier or a combined custom HAT).
 Enclosure: change `H_TOTAL`, `PLATE_T`, `PI_STANDOFF` in `hardware/enclosure/hifiberry-wedge/make_enclosure.py` (v0.2 wedge: `H_FRONT`, `H_BACK`, `PI_STANDOFF`) and check the cross-sections.
 
 ### Other possible later optimizations
@@ -42,6 +42,12 @@ Goal: the pedal recognizes and uses any **class-compliant** USB audio interface 
 **Known limits (to state in the user documentation)**
 - Interface hardware switches can't be controlled by software (e.g. Zoom AMS DIRECT MONITOR, LOOPBACK, MUSIC/STREAMING, Hi-Z). The user must set them: direct monitor off, loopback off. Possible extra: warn when the dry input appears to leak into the output.
 - Interfaces that need a vendor driver (not class-compliant) are not supported.
+
+### Plugin presets: follow-ups (added 2026-12-08)
+Per-block plugin presets are done (2026-12-03, [plugin-presets.md](plugin-presets.md)). Two follow-ups for later:
+
+1. **Import from the USB stick.** A `put_PRESETS_here` folder on the media stick, like `put_NAM_here` / `put_IR_here`. On plug-in the pedal copies the `.melonpreset` files into `Presets/<Plugin name>/` (plugin taken from the file's `plugin` attribute; same name = keep both, add a number). The stick needn't stay connected. Optionally the reverse: export the pedal's user presets to the stick, to take them back to the computer.
+2. **MIDI Program Change → plugin preset.** A Program Change loads a plugin preset on the selected block (PC 0 = Default, 1–10 = factory, 11+ = user presets in list order). Optional, off by default, so PC keeps selecting chain presets; a setting on the pedal and in the app chooses which one PC controls.
 
 ### Ideas from Ardor (added 2026-11-24, decided to do later)
 [Ardor](https://github.com/balazsbencs/ardor) (MIT; its FFTW part is GPL) is another Raspberry Pi 4 guitar processor: one C++20 program with built-in effects, LVGL touchscreen, Go/React web manager, Buildroot image. Compared with our plugin-host design (JACK + mod-host + LV2 + Python controller) on 2026-11-24. Decision: keep our architecture and **adopt these five features later**.

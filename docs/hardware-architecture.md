@@ -155,7 +155,7 @@ MCP23017 (0x20): GPA0–3 = encoder switches, rest spare. Encoder A/B: 10 kΩ pu
 - Footswitch: soft-touch momentary SPST (short = bypass, long = next preset).
 - LED: 3 mm. Display: 2.8" ILI9341 (320×240) behind a lid window (58 × 44 mm), board in a 70 × 51 mm pocket under the lid.
 - Display wiring: same SPI pins as before (§5: MOSI, SCLK, CS, DC, RST, backlight). MISO is not needed. A touch version (XPT2046) works too; its touch is not used yet (it could go on the spare CE1, GPIO 7).
-- Lid layout (v0.5), measured on the top surface from the centre: footswitch (0, −50), LED (0, −35), screen centre (0, −3), knobs 1/2 (∓24, 33) and 3/4 (∓24, 55). Knob numbers are engraved beside each knob, on the outer side.
+- Lid layout (v0.5), measured on the top surface from the centre: footswitch (0, −50), LED (0, −35), screen centre (0, −3), knobs 1/2 (∓24, 55) and 3/4 (∓24, 33) (renumbered 2026-12-08: knob 1 top-left, like tile K1 on the screen). Knob numbers are engraved beside each knob, on the outer side.
 
 ---
 
@@ -206,8 +206,8 @@ External width 100 mm; jack centres measured from the **left** edge:
                    back edge (jacks)
         ┌──────────────────────────────────┐
         │ [ I/O BOARD ~30 mm deep ]        │  ← jacks, buffers, relays, MIDI, buck
-        │       (K3)          (K4)         │  ← knobs 2 × 2 above the I/O board
-        │       (K1)          (K2)         │
+        │       (K1)          (K2)         │  ← knobs 2 × 2 above the I/O board
+        │       (K3)          (K4)         │
         │----------------------------------│
         │     ┌──────────────────────┐     ├─ USB cut-out (right side wall):
         │     │   2.8" LCD 320×240   │     │  Pi USB ports + boot drive
@@ -226,7 +226,7 @@ External width 100 mm; jack centres measured from the **left** edge:
 - **Lid:** control board (encoders, MCP23017, LCD, LED), flat cable to the Pi header area.
 - **Height check:** Pi + HAT stack ≈ 40 mm from floor; control board + encoders hang ≈ 15 mm below lid; internal height ≈ 60 mm → OK.
 - **Wedge (2026-11-17):** the lid slopes from 40 mm (front) to 65 mm (back).
-- **Clearance with the v0.5 layout** (`make_enclosure.py --preview`): encoders 1/2 15 mm above the HiFiBerry, encoders 3/4 22 mm above the 6.35 mm jacks, footswitch 11 mm above the floor. **Tightest spot: the screen board, 2 mm above the HiFiBerry's own RCA/3.5 mm jacks** (if they sit at the USB end, to verify). Those jacks are unused (audio goes through the headers): removing them gives ~13 mm. Use wires or a right-angle header on the screen board, not straight pins pointing down.
+- **Clearance with the v0.5 layout** (`make_enclosure.py --preview`): encoders 3/4 15 mm above the HiFiBerry, encoders 1/2 22 mm above the 6.35 mm jacks, footswitch 11 mm above the floor. **Tightest spot: the screen board, 2 mm above the HiFiBerry's own RCA/3.5 mm jacks** (if they sit at the USB end, to verify). Those jacks are unused (audio goes through the headers): removing them gives ~13 mm. Use wires or a right-angle header on the screen board, not straight pins pointing down.
 - Aluminium bottom plate, low-profile Pi heatsink, side/bottom vents, provision for a 30 mm fan.
 
 ---

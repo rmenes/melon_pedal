@@ -1,6 +1,6 @@
 # Enclosure variant: HiFiBerry wedge (v0.3, fit-check print)
 
-**v0.3 (2026-11-24):** new lid layout: **2.8" ILI9341 screen (320×240)** in the middle, the **four knobs in a 2 × 2 grid at the back** (like the PoC), footswitch and LED further forward, knob numbers beside the knobs. Only the lid changed; the tray is the same as v0.2.
+**v0.3 (2026-11-24):** new lid layout: **2.8" ILI9341 screen (320×240)** in the middle, the **four knobs in a 2 × 2 grid at the back** (like the PoC), footswitch and LED further forward, knob numbers beside the knobs (**renumbered 2026-12-08: 1 2 on the back row, 3 4 on the front row**, so knob 1 is top-left like tile K1 on the screen). Only the lid changed; the tray is the same as v0.2.
 
 Audio goes through the **HiFiBerry DAC2 ADC Pro** HAT on the Pi (see the [hardware architecture](../../../docs/hardware-architecture.md)). Everything for this variant lives in this folder: STLs, generator, previews and concept renders.
 
@@ -26,6 +26,20 @@ python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py             # STLs 
 python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --preview   # + preview images and a clearance report
 python3 hardware/enclosure/hifiberry-wedge/render_concept.py              # concept renders (~1.5 min per view)
 ```
+### Two-footswitch lid (test, 2026-12-08)
+
+![Render, two footswitches](render-hero-2fs.png)
+
+| One footswitch (v0.3) | Two footswitches, 50 mm apart |
+|---|---|
+| ![Top, one footswitch](render-top.png) | ![Top, two footswitches](render-top-2fs.png) |
+
+```
+python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --footswitches 2 --preview
+python3 hardware/enclosure/hifiberry-wedge/render_concept.py --footswitches 2   # render-hero/back/top-2fs.png
+```
+Writes `melon-pedal-lid-2fs.stl` (plus `preview-3d-2fs.png` and `preview-sections-2fs.png`), so the single-switch lid isn't overwritten. The two footswitches sit **50 mm apart** (x = ±25 mm, 25 mm from each side), each with its own LED straight behind it (A = left, B = right). Same 100 mm box: the tray doesn't change. `--foot-spacing` sets another spacing: 60 mm still fits the 100 mm box (switch bodies 13 mm inside the side walls, clear of the corner screw bosses, but the nuts end up ~11 mm from the edge). The script refuses spacings where the bodies would hit the walls. Wiring: footswitch B on GPIO 7 (pin 26), LED B on MCP23017 GPA4. In the render the MELON lettering moves between the two switches.
+
 Needs `numpy`, `scipy` and `matplotlib`. All dimensions are in the PARAMETERS block at the top of the script (`H_FRONT` and `H_BACK` set the wedge).
 
 The script prints a **clearance report**: for every part hanging under the lid (encoders, LCD, footswitch, LED), the vertical gap to the part below it (Pi, HiFiBerry, jacks). The part sizes are estimates in `FLOOR_PARTS` and `LID_PARTS`. Update them when you have the real parts.
@@ -51,8 +65,8 @@ Labels use the brand font **Fredoka** when it is in `tools/fonts/` or `E:\melon_
 
 | Part under the lid | Gap to the part below |
 |---|---|
-| Encoders 1, 2 | 15 mm above the HiFiBerry |
-| Encoders 3, 4 | 22 mm above the 6.35 mm jacks |
+| Encoders 3, 4 (front row) | 15 mm above the HiFiBerry |
+| Encoders 1, 2 (back row) | 22 mm above the 6.35 mm jacks |
 | **2.8" LCD board** | **2 mm above the HiFiBerry's RCA/3.5 mm jacks** *if* they sit at the board's USB end (to verify) |
 | Footswitch | 11 mm above the floor |
 | LED | 32 mm above the floor |
