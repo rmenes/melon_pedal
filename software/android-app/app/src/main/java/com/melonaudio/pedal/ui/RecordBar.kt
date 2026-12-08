@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,7 +34,7 @@ import kotlinx.coroutines.delay
  * (melon_pedald/recorder.py). The takes are fetched from the pedal with SFTP / the SMB share.
  */
 @Composable
-fun RecordBar(rec: RecState, onToggle: (Boolean) -> Unit) {
+fun RecordBar(rec: RecState, onToggle: (Boolean) -> Unit, onList: (() -> Unit)? = null) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(rec.on, rec.receivedAt) {
         while (rec.on) {
@@ -77,6 +78,9 @@ fun RecordBar(rec: RecState, onToggle: (Boolean) -> Unit) {
                 else -> "What you hear, to a WAV file on the pedal · ${rec.folder}"
             }
             if (sub.isNotEmpty()) Text(sub, color = Melon.sage, fontSize = 11.sp, maxLines = 1)
+        }
+        if (onList != null && !rec.on) {
+            TextButton(onClick = onList) { Text("Takes ›", color = Melon.lime, fontSize = 13.sp) }
         }
     }
 }

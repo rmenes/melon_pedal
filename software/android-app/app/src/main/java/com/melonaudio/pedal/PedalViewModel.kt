@@ -1,7 +1,11 @@
 package com.melonaudio.pedal
 
 import android.app.Application
+import android.app.DownloadManager
 import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.melonaudio.pedal.ble.PedalBle
@@ -275,6 +279,97 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     // --------------------------------------------------------------- recorder
     /** Start / stop a take of the pedal's outputs (WAV on the pedal). The pedal's ev "rec" confirms it. */
     fun setRec(on: Boolean) = ble.send(Protocol.rec(on))
+
+    // ------------------------------------------ recordings: list + Wi-Fi download
+    /** One download of a take: progress 0..1, then done (with a shareable content Uri) or an error. */
+    data class TakeDownload(
+        val id: Long, val progress: Float = 0f, val done: Boolean = false,
+        val error: String? = null, val uri: Uri? = null,
+    )
+
+    private val _downloads = MutableStateFlow<Map<String, TakeDownload>>(emptyMap())
+    val downloads: StateFlow<Map<String, TakeDownload>> = _downloads.asStateFlow()
+
+    /** Ask the pedal (over Bluetooth) for its takes and the Wi-Fi download address. */
+    fun recList() = ble.send(Protocol.recList())
+
+    /** Delete take [name] on the pedal (copies already downloaded to the phone stay). The pedal's
+     *  ev "rec_list" confirms it; an error (e.g. it is being recorded) comes back as ev "error". */
+    fun deleteTake(name: String) {
+        _state.update { st -> st.copy(recList = st.recList?.let { l -> l.copy(files = l.files.filter { it.name != name }) }) }
+        _downloads.update { it - name }
+        ble.send(Protocol.recDelete(name))
+    }
+
+    /**
+     * Download take [name] over Wi-Fi (Bluetooth is far too slow for audio) with Android's download
+     * manager, into Downloads/MelonPedal. Works only when the phone and the pedal are on the same Wi-Fi.
+     */
+    fun downloadTake(name: String) {
+        val base = _state.value.recList?.urls?.firstOrNull()
+        if (base == null) {
+            _state.update { it.copy(error = "The pedal is not on a Wi-Fi network: connect it with the Wi-Fi button") }
+            return
+        }
+        val app = getApplication<Application>()
+        val dm = app.getSystemService(DownloadManager::class.java) ?: return
+        val req = DownloadManager.Request(Uri.parse(base + Uri.encode(name)))
+            .setTitle(name)
+            .setDescription("Melon Pedal recording")
+            .setMimeType("audio/wav")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        if (Build.VERSION.SDK_INT >= 29) {
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "MelonPedal/$name")
+        } else {
+            req.setDestinationInExternalFilesDir(app, Environment.DIRECTORY_DOWNLOADS, name)
+        }
+        val id = try {
+            dm.enqueue(req)
+        } catch (e: Exception) {
+            _downloads.update { it + (name to TakeDownload(-1, error = "Couldn't start the download: ${e.message}")) }
+            return
+        }
+        _downloads.update { it + (name to TakeDownload(id)) }
+        viewModelScope.launch { watchDownload(dm, name, id) }
+    }
+
+    private suspend fun watchDownload(dm: DownloadManager, name: String, id: Long) {
+        while (true) {
+            delay(300)
+            val c = dm.query(DownloadManager.Query().setFilterById(id)) ?: return
+            c.use {
+                if (!it.moveToFirst()) {
+                    _downloads.update { m -> m + (name to TakeDownload(id, error = "Download cancelled")) }
+                    return
+                }
+                val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                val got = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                when (status) {
+                    DownloadManager.STATUS_SUCCESSFUL -> {
+                        _downloads.update { m ->
+                            m + (name to TakeDownload(id, 1f, done = true, uri = dm.getUriForDownloadedFile(id)))
+                        }
+                        return
+                    }
+                    DownloadManager.STATUS_FAILED -> {
+                        val reason = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                        _downloads.update { m ->
+                            m + (name to TakeDownload(
+                                id,
+                                error = "Couldn't reach the pedal over Wi-Fi (error $reason). " +
+                                    "The phone and the pedal must be on the same Wi-Fi network.",
+                            ))
+                        }
+                        return
+                    }
+                    else -> _downloads.update { m ->
+                        m + (name to TakeDownload(id, if (total > 0) got.toFloat() / total else 0f))
+                    }
+                }
+            }
+        }
+    }
 
     // ----------------------------------------------- pedal hardware (Setup screen)
     fun hwRefresh() = ble.send(Protocol.getHw())
