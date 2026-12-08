@@ -47,6 +47,7 @@ import threading
 import time
 
 from . import audio_io, catalog, gpio_input, hardware, library, plugin_presets, rec_server, recorder, tuner, views
+from .temp import cpu_temp
 from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block, CostTable, _slug,
                     insert_position, open_meter)
 from .display import Display
@@ -431,6 +432,9 @@ class Pedal:
         if self.meter:
             d.update(load=round(self.meter.load(), 1), peak=round(self.meter.peak(2.0), 1),
                      xruns=self.meter.xruns)
+        t = cpu_temp()
+        if t is not None:
+            d["temp"] = t                    # CPU degrees C
         return d
 
     def _check_budget(self, new_chain, delta, extra=None):
@@ -1534,17 +1538,21 @@ def main():
         except Exception as e:
             print(f"! GPIO controls off: {e!r} (--no-gpio hides this)")
 
-    if meter:
-        def dsp_header():
-            """Keep the LCD header's "DSP nn%" live (only sends when it changes by 1 % or more)."""
-            last = None
-            while True:
-                time.sleep(1.0)
+    def dsp_header():
+        """Keep the LCD header's "DSP nn%" and CPU temperature live (sends only on a change of 1 or more)."""
+        last_load = last_temp = None
+        while True:
+            time.sleep(1.0)
+            if meter:
                 v = round(meter.load())
-                if last is None or abs(v - last) >= 1:
-                    last = v
+                if last_load is None or abs(v - last_load) >= 1:
+                    last_load = v
                     display.dsp_load(v)
-        threading.Thread(target=dsp_header, daemon=True, name="dsp-header").start()
+            t = cpu_temp()
+            if t is not None and (last_temp is None or abs(t - last_temp) >= 1):
+                last_temp = t
+                display.temp(t)
+    threading.Thread(target=dsp_header, daemon=True, name="dsp-header").start()
 
     proc = [None]
 

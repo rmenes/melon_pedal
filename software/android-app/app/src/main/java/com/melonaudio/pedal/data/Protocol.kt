@@ -91,7 +91,8 @@ data class ChainBlock(
 )
 
 /** DSP numbers in % of the JACK period (docs/dsp-budget.md). load/peak/xruns only with the live meter. */
-data class Dsp(val predicted: Float, val limit: Float, val load: Float?, val peak: Float?, val xruns: Int?) {
+/** temp: CPU temperature in °C (pedals before 0.6 send none). */
+data class Dsp(val predicted: Float, val limit: Float, val load: Float?, val peak: Float?, val xruns: Int?, val temp: Float? = null) {
     /** What fits: the pedal adds 1.1 x a block's cost to the chain's prediction. */
     fun fits(cost: Float): Boolean = maxOf(predicted, peak ?: 0f) + 1.1f * cost <= limit
     val shown: Float get() = load ?: predicted
@@ -438,6 +439,7 @@ object Protocol {
             load = optFloat(it, "load"),
             peak = optFloat(it, "peak"),
             xruns = if (it.has("xruns") && !it.isNull("xruns")) it.optInt("xruns") else null,
+            temp = optFloat(it, "temp"),
         )
     }
 

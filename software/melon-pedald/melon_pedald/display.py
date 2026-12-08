@@ -217,6 +217,10 @@ class Display:
         """Live DSP load for the header ("DSP nn%"); sent about once a second."""
         self._send({"op": "update", "cpu": round(float(percent))})
 
+    def temp(self, celsius):
+        """CPU temperature for the header ("61°"); sent when it changes by 1 °C or more."""
+        self._send({"op": "update", "temp": round(float(celsius))})
+
     def audio(self, pedal):
         """Inputs / outputs changed (the list screen is redrawn by browser(); apps get ev "audio")."""
 

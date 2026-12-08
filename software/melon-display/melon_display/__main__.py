@@ -25,7 +25,7 @@ POPUP_SECONDS = 1.0
 MIN_FRAME = 1 / 30
 
 SAMPLE_DRIVE = {
-    "screen": "play", "bank": "BANK 1", "page": 1, "pages": 2, "cpu": 18, "midi": True,
+    "screen": "play", "bank": "BANK 1", "page": 1, "pages": 2, "cpu": 18, "temp": 74, "midi": True,
     "preset": {"number": "03", "name": "Crunch Lead", "edited": True},
     "plugin": "Melon Drive",
     "params": [

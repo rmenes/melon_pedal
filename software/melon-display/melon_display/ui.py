@@ -196,6 +196,11 @@ def header(c, st):
         col = BYPASS_RED if st["cpu"] >= 85 else AMBER if st["cpu"] >= 60 else SAGE
         c.text(x, 14.5, s, f, col, anchor="rs")
         x -= c.textw(s, f) + 8
+    if st.get("temp") is not None:                 # CPU temperature; the Pi 4 throttles from 80 °C
+        s = f"{int(round(st['temp']))}°"
+        col = BYPASS_RED if st["temp"] >= 80 else AMBER if st["temp"] >= 70 else SAGE
+        c.text(x, 14.5, s, f, col, anchor="rs")
+        x -= c.textw(s, f) + 8
     if st.get("midi") is not None:
         c.text(x, 14.5, "MIDI", f, SAGE, anchor="rs")
         x -= c.textw("MIDI", f) + 3

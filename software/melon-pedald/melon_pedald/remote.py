@@ -65,7 +65,7 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "layout":[[i,i,i,-1],...],"bands":[i,...] (knob pages / GraphicEQ bands in use, control indices),
                   "files":[null | "Marshall/JCM800.nam", ...],    chosen file per control (lib controls)
                   "cur":2, "chain":[{"b","i","name","uri","cat","tag","on","cost"}],
-                  "dsp":{"predicted","limit","load","peak","xruns"}}   values/files/plugin = selected block;
+                  "dsp":{"predicted","limit","load","peak","xruns","temp"}}   values/files/plugin = selected block;
                                                              i = plugin index; cost and dsp in % of the JACK period
     param        {"ev":"param","gen":3,"i":5,"v":-2.5}       a knob, MIDI or another app moved it
     audio        {"ev":"audio","card":"Sono","info":"USB-Audio - Audient Sono (12 in / 4 out)",
