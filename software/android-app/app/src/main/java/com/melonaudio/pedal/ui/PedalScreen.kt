@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +68,7 @@ fun PedalScreen(vm: PedalViewModel) {
     var audioOpen by rememberSaveable { mutableStateOf(false) }
     var setupOpen by rememberSaveable { mutableStateOf(false) }
     var takesOpen by rememberSaveable { mutableStateOf(false) }
+    var t3kOpen by rememberSaveable { mutableStateOf(false) }
 
     // Wi-Fi works through the pedal's own service even before (or without) a full sync, e.g. to set
     // up the network on a pedal with no audio interface plugged in.
@@ -82,7 +84,7 @@ fun PedalScreen(vm: PedalViewModel) {
             slow = true
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            TopBar(s.pedalName, onWifi = { wifiOpen = true }, onAudio = null, onSetup = null) { vm.disconnect() }
+            TopBar(s.pedalName, onWifi = { wifiOpen = true }, onAudio = null, onSetup = null, onT3k = null) { vm.disconnect() }
             Column(
                 Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
@@ -118,18 +120,23 @@ fun PedalScreen(vm: PedalViewModel) {
         return
     }
 
+    if (t3kOpen) {
+        Tone3000Screen(s, vm) { t3kOpen = false }
+        return
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         TopBar(s.pedalName, onWifi = { wifiOpen = true },
                onAudio = if (s.audioSupported || s.splitSupported) ({ audioOpen = true }) else null,
-               onSetup = if (s.hwSupported) ({ setupOpen = true }) else null) { vm.disconnect() }
+               onSetup = if (s.hwSupported) ({ setupOpen = true }) else null,
+               onT3k = if (s.t3kSupported) ({ t3kOpen = true }) else null) { vm.disconnect() }
         PresetBand(s)
+        MissingBanner(s.missing) { t3kOpen = true }
         if (s.chainSupported) ChainStrip(s) { b -> vm.selectBlock(b) }
         Spacer(Modifier.height(10.dp))
         BypassButton(s.bypass) { vm.toggleBypass() }
-        s.rec?.let { rec ->
-            RecordBar(rec, onToggle = { vm.setRec(it) },
-                      onList = if (s.recDownloadSupported) ({ takesOpen = true }) else null)
-        }
+        // record + scenes + ramp/level + takes on one line (RecordBar is kept for older layouts)
+        PerformBar(s, vm, onTakes = if (s.recDownloadSupported) ({ takesOpen = true }) else null)
         if (s.mode != "play") {
             Text(
                 if (s.mode == "save") "The pedal is on its save screen" else "The pedal is in one of its browsers",
@@ -212,16 +219,33 @@ fun PedalScreen(vm: PedalViewModel) {
 
 @Composable
 private fun TopBar(
-    name: String, onWifi: () -> Unit, onAudio: (() -> Unit)?, onSetup: (() -> Unit)?, onDisconnect: () -> Unit,
+    name: String, onWifi: () -> Unit, onAudio: (() -> Unit)?, onSetup: (() -> Unit)?, onT3k: (() -> Unit)?,
+    onDisconnect: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).background(Melon.lime, CircleShape))
-        Spacer(Modifier.width(8.dp))
-        Text(name, color = Melon.sage, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        onAudio?.let { TextButton(onClick = it) { Text("Audio", color = Melon.lime, fontSize = 13.sp) } }
-        onSetup?.let { TextButton(onClick = it) { Text("Setup", color = Melon.lime, fontSize = 13.sp) } }
-        TextButton(onClick = onWifi) { Text("Wi-Fi", color = Melon.lime, fontSize = 13.sp) }
-        TextButton(onClick = onDisconnect) { Text("Disconnect", color = Melon.sage, fontSize = 13.sp) }
+    // Two lines: the pedal's name never gets squeezed (it used to wrap letter by letter when the buttons
+    // took the whole width), and the buttons scroll sideways if a phone is narrow.
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).background(Melon.lime, CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text(name, color = Melon.sage, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                 modifier = Modifier.weight(1f))
+            TextButton(onClick = onDisconnect) { Text("Disconnect", color = Melon.sage, fontSize = 13.sp, maxLines = 1) }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val pad = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            onAudio?.let { TextButton(onClick = it, contentPadding = pad) { Text("Audio", color = Melon.lime, fontSize = 14.sp, maxLines = 1) } }
+            onSetup?.let { TextButton(onClick = it, contentPadding = pad) { Text("Setup", color = Melon.lime, fontSize = 14.sp, maxLines = 1) } }
+            onT3k?.let {
+                TextButton(onClick = it, contentPadding = pad) {
+                    Text("TONE3000", color = Melon.lime, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            TextButton(onClick = onWifi, contentPadding = pad) { Text("Wi-Fi", color = Melon.lime, fontSize = 14.sp, maxLines = 1) }
+        }
     }
 }
 
@@ -259,6 +283,7 @@ private fun PresetBand(s: PedalState) {
                 color = Melon.sage, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }
+        ClipBadge(s)
         if (s.edited) {
             Text(
                 "EDITED", color = Melon.ground, fontSize = 11.sp, fontWeight = FontWeight.Bold,

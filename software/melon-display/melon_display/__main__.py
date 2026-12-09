@@ -22,10 +22,11 @@ from . import ui
 ROTATE_180 = getattr(Image, "Transpose", Image).ROTATE_180
 
 POPUP_SECONDS = 1.0
+CLIP_SECONDS = 1.5
 MIN_FRAME = 1 / 30
 
 SAMPLE_DRIVE = {
-    "screen": "play", "bank": "BANK 1", "page": 1, "pages": 2, "cpu": 18, "midi": True,
+    "screen": "play", "bank": "BANK 1", "page": 1, "pages": 2, "cpu": 18, "temp": 74, "midi": True,
     "preset": {"number": "03", "name": "Crunch Lead", "edited": True},
     "plugin": "Melon Drive",
     "params": [
@@ -71,6 +72,7 @@ class Screen:
         self.dirty, self.last = True, 0.0
         self.tuner_idle_since = None        # time the last tuner note ended
         self.rec_sec = None                 # REC timer second last drawn
+        self.clip_until = 0.0               # "CLIP" in the header until then
 
     def tuner_idle(self):
         return None if self.tuner_idle_since is None else time.monotonic() - self.tuner_idle_since
@@ -96,6 +98,9 @@ class Screen:
                     self.popup, self.popup_until = i, time.monotonic() + POPUP_SECONDS
         elif op == "fine":
             self.fine = bool(m.get("on"))
+        elif op == "clip":                  # input / output clipped (melon-pedald, from melon-mix's peaks)
+            self.st["clip"] = "in" if m.get("where") == "in" else "out"
+            self.clip_until = time.monotonic() + CLIP_SECONDS
         elif op == "tuner":                 # frequent: reading (or None) / mute
             t = self.st.setdefault("tuner", {})
             if "mute" in m:
@@ -139,6 +144,9 @@ class Screen:
         if self.popup is not None and not self.fine and now >= self.popup_until:
             self.popup = None
             self.dirty = True
+        if self.st.get("clip") and now >= self.clip_until:
+            self.st.pop("clip", None)
+            self.dirty = True
         since = self.st.get("rec_since")
         if since and self.st.get("screen") in ("play", "tuner"):     # REC m:ss in the header: once a second
             sec = int(time.time() - since)
@@ -166,6 +174,8 @@ class Screen:
         idle = self.tuner_idle()
         if idle is not None:
             t = min(t, max(0.0, 1.5 - idle))
+        if self.st.get("clip"):
+            t = min(t, max(0.0, self.clip_until - now))
         since = self.st.get("rec_since")
         if since:
             t = min(t, 1.0 - ((time.time() - since) % 1.0) + 0.01)

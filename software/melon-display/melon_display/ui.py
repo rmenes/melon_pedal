@@ -178,9 +178,17 @@ def header(c, st):
     c.rect(0, 20, W, 1, fill=RULE)
     f = font("barlow", 600, 12)
     c.text(8, 14.5, st.get("bank", ""), f, SAGE, spacing=0.5)
+    if st.get("scene"):                           # scene in use: a small chip with its letter
+        sx = 8 + c.textw(st.get("bank", ""), f) + 6
+        c.rect(sx, 4, 14, 13, fill=LIME, r=3)
+        c.center(sx + 7, 10.5, str(st["scene"])[:1], f, GROUND)
     since = st.get("rec_since")
     pages, page = int(st.get("pages", 1) or 1), int(st.get("page", 1) or 1)
-    if since:                                     # recording: red dot + REC m:ss in place of the page dots
+    if st.get("clip"):                            # input / output clipped: for 1.5 s
+        s = "CLIP IN" if st["clip"] == "in" else "CLIP OUT"
+        c.rect(W / 2 - c.textw(s, f) / 2 - 5, 3, c.textw(s, f) + 10, 15, fill=BYPASS_RED, r=3)
+        c.center(W / 2, 10.5, s, f, CREAM)
+    elif since:                                     # recording: red dot + REC m:ss in place of the page dots
         secs = max(0, int(time.time() - since))
         s = f"REC {secs // 60}:{secs % 60:02d}"
         x = W / 2 - (c.textw(s, f) + 10) / 2
@@ -194,6 +202,11 @@ def header(c, st):
     if st.get("cpu") is not None:                  # DSP load (% of the JACK period), docs/dsp-budget.md §6
         s = f"DSP {int(round(st['cpu']))}%"
         col = BYPASS_RED if st["cpu"] >= 85 else AMBER if st["cpu"] >= 60 else SAGE
+        c.text(x, 14.5, s, f, col, anchor="rs")
+        x -= c.textw(s, f) + 8
+    if st.get("temp") is not None:                 # CPU temperature; the Pi 4 throttles from 80 °C
+        s = f"{int(round(st['temp']))}°"
+        col = BYPASS_RED if st["temp"] >= 80 else AMBER if st["temp"] >= 70 else SAGE
         c.text(x, 14.5, s, f, col, anchor="rs")
         x -= c.textw(s, f) + 8
     if st.get("midi") is not None:

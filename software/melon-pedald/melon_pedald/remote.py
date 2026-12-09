@@ -32,6 +32,7 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  {"op":"split_set","i":3,"path":"A/B.wav"}   ev "split" controls); path = its IR (null = none)
     split_lib    {"op":"split_lib","i":3,"folder":""}        IR library folder for the split cab -> ev "split_lib"
     hw_set       {"op":"hw_set","flip":true}                 pedal hardware (hardware.py): LCD turned 180°
+                 {"op":"hw_set","pc":"chain"|"plugin"|"scene"|"off","trails":true}   MIDI Program Change, trails
                  {"op":"hw_set","knob":0,"turn":2,"reverse":true,"press":2}   knob 0-3 <- encoder 0-3
                  {"op":"hw_set","reset":true}                (any field may be missing); saved on the pedal
     hw_watch     {"op":"hw_watch","on":true,"learn":false}   send ev "hw_input" for every encoder turn / press
@@ -40,6 +41,18 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     rec          {"op":"rec","on":true}                      record the outputs (as heard) to a WAV take
     rec_list     {"op":"rec_list"}                           -> ev "rec_list" (the takes + Wi-Fi download URLs)
     rec_delete   {"op":"rec_delete","name":"take-0003.wav"}  delete a take (not the one being recorded) -> ev "rec_list"
+    scene_recall {"op":"scene_recall","n":1}                 scene A-D = 0-3 of the live sound (ramped over scene_ramp)
+    scene_save   {"op":"scene_save","n":1,"name":"Lead","store":true}   the live values as scene n; store true =
+                                                             also save the chain preset it came from (if any)
+    scene_clear  {"op":"scene_clear","n":1,"store":true}
+    scene_ramp   {"op":"scene_ramp","s":0.5}                 scene change ramp (0 = at once, up to 10 s)
+    scene_trim   {"op":"scene_trim","db":-1.5}               level trim of the scene in use (melon-mix)
+    dsp_reset    {"op":"dsp_reset"}                          start the timing stats again
+    audio_buffer {"op":"audio_buffer","period":128,"nperiods":2}   JACK buffer for this interface; restarts the
+                                                             audio (a few seconds), the sound comes back
+    t3k_download {"op":"t3k_download","url":"https://...","token":"...","format":"nam","tone":"JCM800",
+                  "name":"Crunch","tone_id":123,"model_id":456}   the pedal downloads a TONE3000 model / IR into its
+                                                             library (tone3000.py); the token is used once, not kept
     wifi_status  {"op":"wifi_status"}                        -> ev "wifi" (status, saved)
     wifi_scan    {"op":"wifi_scan"}                          -> ev "wifi" (busy, then networks)
     wifi_connect {"op":"wifi_connect","ssid":"Studio","password":"...","hidden":false}
@@ -65,7 +78,9 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "layout":[[i,i,i,-1],...],"bands":[i,...] (knob pages / GraphicEQ bands in use, control indices),
                   "files":[null | "Marshall/JCM800.nam", ...],    chosen file per control (lib controls)
                   "cur":2, "chain":[{"b","i","name","uri","cat","tag","on","cost"}],
-                  "dsp":{"predicted","limit","load","peak","xruns"}}   values/files/plugin = selected block;
+                  "dsp":{"predicted","limit","load","peak","xruns","temp","mix","clips":{"in","out"},
+                         "timing":{"worst","high","late","xrun_ms","period_ms","buffer","since"}},
+                  "scene":1|null, "missing":[{"kind","path","tone_id","model_id"}]}   values/files/plugin = selected block;
                                                              i = plugin index; cost and dsp in % of the JACK period
     param        {"ev":"param","gen":3,"i":5,"v":-2.5}       a knob, MIDI or another app moved it
     audio        {"ev":"audio","card":"Sono","info":"USB-Audio - Audient Sono (12 in / 4 out)",
@@ -93,6 +108,12 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "files":["JCM800.nam",...],"current":"Marshall/JCM800.nam"|null,"total":24}
     wifi         {"ev":"wifi","status":{...},"saved":[...],"networks":[...],"busy":"...","result":{"ok","msg"}}
                  only the fields that changed; see wifi.py. Wi-Fi jobs run on their own thread.
+    scenes       {"ev":"scenes","list":[{"name":"Lead","trim":-1.5}|null,...x4],"cur":1|null,"ramp":0.5,
+                  "mix":true}                                mix = melon-mix runs (level trim works)
+    clip         {"ev":"clip","where":"in"|"out","counts":{"in":2,"out":0}}   input / output clipped (>= 0.98 FS)
+    buffer       {"ev":"buffer","period":256,"nperiods":3,"rate":48000,"latency_ms":21.3,"card":"Sono",
+                  "options":{"periods":[...],"nperiods":[2,3]}}
+    t3k          {"ev":"t3k","state":"downloading"|"done"|"error","model_id","tone_id","path","kind","msg"}
     error        {"ev":"error","msg":"..."}
 
 `gen` goes up every time another block is selected or the selected block gets another plugin,
@@ -115,8 +136,9 @@ from .wifi import Wifi
 WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 
 PROTO = 1
-VERSION = "0.5"
-FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec", "rec_download", "rec_delete"]
+VERSION = "0.6"
+FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec", "rec_download", "rec_delete",
+            "scenes", "timing", "clip", "pc", "trails", "buffer", "t3k", "seamless"]
 HW_WATCH_SECONDS = 120
 
 
@@ -204,6 +226,7 @@ class RemoteHub:
         self._plugin = None          # (block, plugin) last announced
         self._presets_sig = None
         self._pp_sig = None
+        self._scenes_sig = None
         self._mode_sent = None
         self.wifi = None
         self.hw_watch_until = 0.0    # apps get ev "hw_input" until then (Setup screen open)
@@ -333,6 +356,25 @@ class RemoteHub:
                      cost=round(p.costs.cost(b or p._split_trial()), 1))
         return d
 
+    def msg_scenes(self):
+        p = self.pedal
+        return {"ev": "scenes", "list": [{"name": sc.get("name", ""), "trim": sc.get("trim", 0.0)} if sc else None
+                                         for sc in p.scenes],
+                "cur": p.scene, "ramp": p.scene_ramp, "mix": p.mix_ok()}
+
+    def _send_scenes(self, force=False):
+        msg = self.msg_scenes()
+        sig = json.dumps(msg)
+        if force or sig != self._scenes_sig:
+            self._scenes_sig = sig
+            self.broadcast(msg)
+
+    def msg_buffer(self):
+        from . import audio_io, buffer
+        cur = buffer.current()
+        return {"ev": "buffer", **cur, "latency_ms": buffer.latency_ms(cur["period"], cur["nperiods"], cur["rate"] or 48000),
+                "card": audio_io.card(), "options": buffer.options()}
+
     def msg_hw(self):
         p = self.pedal
         return {"ev": "hw", **p.hw.to_dict(), "encoders": len(p.hw.knobs), "gpio": bool(p.gpio_ok)}
@@ -372,6 +414,13 @@ class RemoteHub:
             p.set_flip(bool(msg["flip"]))
         if "knob" in msg:
             p.set_knob_map(int(msg["knob"]), msg.get("turn"), msg.get("press"), msg.get("reverse"))
+        if "pc" in msg or "trails" in msg:
+            if "pc" in msg:
+                p.hw.set_pc(str(msg["pc"]))
+            if "trails" in msg:
+                p.hw.trails = bool(msg["trails"])
+            p.hw.save()
+            print(f"  MIDI Program Change: {p.hw.pc} · trails {'on' if p.hw.trails else 'off'}")
         if msg.get("reset") or "flip" in msg:
             if p.mode == "play":
                 p.show_page()                     # redraw the LCD the new way up
@@ -409,7 +458,8 @@ class RemoteHub:
                 "values": [p.values.get(c.key, c.default) for c in p.plugin.controls],
                 "files": [p.files.get(c.key) for c in p.plugin.controls],
                 **self._layout(),
-                "cur": p.cur, "chain": self._chain(), "dsp": p.dsp()}
+                "cur": p.cur, "chain": self._chain(), "dsp": p.dsp(), "scene": p.scene,
+                "missing": [{k: m[k] for k in ("kind", "path", "tone_id", "model_id")} for m in p.missing]}
 
     def _layout(self):
         """Knob pages and graph bands as control indices, so the app pages like the pedal
@@ -450,6 +500,7 @@ class RemoteHub:
             self._send_pp()
         except Exception as e:              # a broken preset folder must not stop the app updates
             print(f"! remote pp: {e!r}")
+        self._send_scenes()
 
     def mode_changed(self):
         """Pedal opened its browser / save screen: apps show it (only once per change)."""
@@ -486,7 +537,8 @@ class RemoteHub:
                                  "features": FEATURES})
                     # each part on its own: one that fails (e.g. jack_lsp hanging) must not hold back the rest
                     for make in (self.msg_plugins, self.msg_presets, self.msg_plugin, self.msg_state,
-                                 self.msg_audio, self.msg_split, self.msg_pp, self.msg_hw, self.msg_rec):
+                                 self.msg_audio, self.msg_split, self.msg_pp, self.msg_hw, self.msg_rec,
+                                 self.msg_scenes, self.msg_buffer):
                         try:
                             client.send(make())
                         except Exception as e:
@@ -496,7 +548,7 @@ class RemoteHub:
                     makers = {"plugins": self.msg_plugins, "presets": self.msg_presets,
                               "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio,
                               "split": self.msg_split, "pp": self.msg_pp, "hw": self.msg_hw,
-                              "rec": self.msg_rec}
+                              "rec": self.msg_rec, "scenes": self.msg_scenes, "buffer": self.msg_buffer}
                     for k, make in makers.items():
                         if what in ("all", k):
                             client.send(make())
@@ -577,6 +629,20 @@ class RemoteHub:
                     on = bool(msg.get("on", True))
                     self.hw_watch_until = time.monotonic() + HW_WATCH_SECONDS if on else 0.0
                     p.hw_learn = on and bool(msg.get("learn"))
+                elif op in ("scene_recall", "scene_save", "scene_clear", "scene_ramp", "scene_trim"):
+                    self._scene(op, msg)
+                elif op == "dsp_reset":
+                    if p.meter and hasattr(p.meter, "reset"):
+                        p.meter.reset()
+                    p.clips = {"in": 0, "out": 0}
+                    self.broadcast(self.msg_state())
+                elif op == "audio_buffer":
+                    self._buffer(client, msg)
+                elif op == "t3k_download":
+                    if p.t3k is None:
+                        raise ValueError("TONE3000 downloads are not available")
+                    rel = p.t3k.download(msg, on_done=lambda kind, rel, mid: p.safely(p.t3k_done, kind, rel, mid))
+                    print(f"  TONE3000: downloading {rel} (app)")
                 elif op == "audio_set":
                     p.set_io(msg.get("in"), msg.get("out"))
                     if p.mode == "browse" and p.tab == "audio":
@@ -586,6 +652,35 @@ class RemoteHub:
         except Exception as e:      # a bad message must never take the pedal down
             print(f"! remote {op}: {e}")
             client.send({"ev": "error", "msg": f"{op}: {e}"})
+
+    def _scene(self, op, msg):
+        p = self.pedal
+        if op == "scene_recall":
+            p.mode = "play"
+            p.recall_scene(int(msg["n"]))
+        elif op in ("scene_save", "scene_clear"):
+            (p.save_scene(int(msg["n"]), str(msg.get("name", ""))[:16]) if op == "scene_save"
+             else p.clear_scene(int(msg["n"])))
+            sp = p.presets.get(p.slot) if p.slot is not None else None
+            if msg.get("store") and sp:
+                p.save_preset(p.slot, sp["name"])        # keep the scenes in the chain preset right away
+                if p.mode == "play":
+                    p.show_page()
+        elif op == "scene_ramp":
+            p.set_scene_ramp(msg.get("s", 0.0))
+        else:
+            p.set_scene_trim(float(msg.get("db", 0.0)))
+        self._send_scenes(force=True)
+
+    def _buffer(self, client, msg):
+        from . import audio_io, buffer
+        path = buffer.write(audio_io.card(), msg.get("period"), msg.get("nperiods", 2))
+        print(f"  JACK buffer for {audio_io.card()}: {msg.get('period')} x {msg.get('nperiods', 2)} ({path}); restarting the audio")
+        self.broadcast({"ev": "buffer", **self.msg_buffer(), "pending": {"period": int(msg["period"]),
+                                                                          "nperiods": int(msg.get("nperiods", 2))}})
+        err = buffer.restart_jack()
+        if err:
+            client.send({"ev": "error", "msg": f"saved; restart the pedal to use it ({err})"})
 
     def _set(self, msg):
         p = self.pedal
@@ -746,3 +841,7 @@ class _HubDisplay:
     def rec(self, since):
         self._d.rec(since)
         self._hub.broadcast(self._hub.msg_rec())
+
+    def clip(self, where, counts=None):
+        self._d.clip(where, counts)
+        self._hub.broadcast({"ev": "clip", "where": where, "counts": dict(counts or {})})

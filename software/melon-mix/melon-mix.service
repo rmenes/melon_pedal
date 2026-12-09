@@ -1,0 +1,21 @@
+[Unit]
+Description=Melon Pedal: melon-mix (output crossfade, scene level, clip meter)
+After=melon-jack.service
+BindsTo=melon-jack.service
+PartOf=melon-pedal.target
+StartLimitIntervalSec=0
+
+[Service]
+User=__USER__
+SupplementaryGroups=audio
+# give JACK a moment to come up; if it isn't ready, melon-mix exits and is restarted
+ExecStartPre=/bin/sleep 2
+ExecStart=/usr/local/bin/melon-mix
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
+CPUAffinity=2 3
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=melon-pedal.target

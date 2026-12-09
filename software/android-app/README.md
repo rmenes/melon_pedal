@@ -47,3 +47,27 @@ Knob turns, MIDI and footswitch changes on the pedal show up in the app live; ap
 
 Fonts: the app uses the system font. To match the LCD, add Fredoka / Barlow Semi Condensed TTFs to
 `app/src/main/res/font/` and set them in `Theme.kt`.
+
+## 0.6 (2026-12): scenes, timing, buffer, MIDI, TONE3000
+
+- **Scenes:** the bar under the bypass button: tap A-D to recall, long-press to save / rename / clear;
+  *Ramp · Level* sets the change ramp and the scene's level trim. Saving a scene also saves it into the chain
+  preset the sound came from.
+- **Chain tab › DSP:** timing stats (worst, close calls, late callbacks, period) with Reset, and clip counts.
+  A red **CLIP IN / CLIP OUT** badge appears next to the preset name when the pedal clips.
+- **Audio › Buffer:** the JACK buffer for this interface (the pedal restarts its audio).
+- **Setup › MIDI Program Change** (Presets / Plugin / Scenes / Off) and **Trails**.
+- **T3K (TONE3000):** sign in, pick a tone (favorites, downloads, trending, or TONE3000's catalog), send a model to
+  the pedal. The pedal downloads it over its own Wi-Fi. A preset whose TONE3000 file is missing shows a banner
+  with *Fetch from TONE3000*.
+
+### TONE3000 key
+
+The publishable key is not in the repository. Put it in `software/android-app/local.properties`:
+
+    TONE3000_CLIENT_ID=your_publishable_key
+
+(or a Gradle property / environment variable of the same name; on GitHub: the repository secret
+`TONE3000_CLIENT_ID`). Register `melonpedal://tone3000` as the redirect URI for the key on TONE3000. TONE3000's
+design requirements ask for their official logo assets in the sign-in splash and tone lists: the app shows the
+name as text for now; add the assets from TONE3000 before publishing the app.

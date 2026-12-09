@@ -1,4 +1,4 @@
-# melon-pedald 0.5 (test version)
+# melon-pedald 0.6 (test version)
 
 Controls a **multi-FX chain** of LV2 plugins in mod-host (up to 10 blocks in series, see
 `docs/multifx-design.md`) with a Livtra NexFoot (USB MIDI), the LCD and the phone app.
@@ -17,7 +17,7 @@ The knobs, the LCD and the app's Sound screen always work on the **selected bloc
 (turn, press, hold). They are relative: no pick-up, one click = one step (100 clicks end to end, up to 4× when turned fast),
 one option per click on lists and switches. Footswitch: press = bypass the whole pedal; **hold (0.7 s) = tuner** with the output muted (Melon Tuner on its own
 mod-host instance, fed from the input; encoder 1 = tuning; press the footswitch or any knob to leave).
-LED: on while the effect is on, blinking in the tuner. Pins (BCM): encoders `6:13:18,16:17:19,22:23:20,26:27:21` (A:B:push), footswitch 12, LED 14;
+LED: on while the effect is on, blinking in the tuner, a short flash on a clip. Pins (BCM): encoders `6:13:18,16:17:19,22:23:20,26:27:21` (A:B:push), footswitch 12, LED 14;
 change with `--gpio-encoders`, `--gpio-footswitch`, `--gpio-led` (0 = none), or `--no-gpio`. Needs `python3-gpiozero`.
 The NexFoot and the GPIO controls can be used at the same time.
 
@@ -65,6 +65,45 @@ start with that instead; `--state ''` turns this off.
 
 Knobs "pick up" a parameter once they pass its current value (no jumps);
 the terminal tells you which way to turn.
+
+## Backlog features (0.6, 2026-12)
+
+Not tested on a Pi yet. See `docs/optimization-backlog.md` for the background of each one.
+
+- **melon-mix** (`software/melon-mix`, C, optional): the output stage. The chain feeds one of its two sides;
+  it feeds the outputs. Without it everything works as before (chain straight to the outputs). It brings:
+  - **Seamless preset changes:** a preset with other plugins is built *beside* the one that plays (chain
+    blocks use mod-host instances 0-9 and 12-21), fed into melon-mix's other side and crossfaded in 20 ms,
+    0.6 s later when the new chain has NAM / IR files to load. Then the old chain is removed. Only when both
+    chains together fit the DSP limit; otherwise the old way (a short gap). The split cab (Right) follows the
+    new chain at once.
+  - **Clip indicator:** input or output peaks ≥ 0.98 of full scale: LED flash, **CLIP IN / CLIP OUT** in the
+    LCD header, ev `clip` for the app; counts in `dsp.clips`.
+  - **Scene level trim** (below).
+- **Scenes** (`scenes.py`): four snapshots A-D inside a chain preset: every block's values and on/off plus a
+  level trim (−24…+12 dB, melon-mix). Recall at once or ramped over 0.1-10 s (continuous controls move, lists and
+  switches jump, blocks switch on at the start and off at the end). Files are not part of scenes. Saved with the
+  chain preset; a recalled scene is not an edit (EDITED compares against it). The app's scene bar saves and
+  recalls; on the pedal **footswitch 2** (`--gpio-footswitch2 7` on the V2 two-switch lid): press = next scene,
+  hold = previous; `--gpio-led2` = LED on while a scene is in use. The LCD header shows the scene letter.
+- **Trails:** a delay or reverb switched off (block off, or by a scene) stops getting the input but keeps
+  sounding for 8 s while the dry signal goes around it, then is bypassed. Off in the app (Setup › Trails).
+  Global bypass never rings.
+- **Melon NAM gain staging** (`levels.py`, needs the melon_plugins gain-staging build): the pedal sets Melon NAM's
+  *Interface Level* from `INPUT_DBU` in `/etc/melon-pedal/audio.d/<card>.conf` (dBu at the input jack for
+  0 dBFS: measure it), switches *Input Calibration* on when that is known, and *Calibrated Out* on for a NAM
+  block followed by another NAM block. These three are hidden from the knobs and never make a preset EDITED.
+- **DSP timing stats** (`chain.DspMeter`): worst load, close calls (≥ 90 %), late callbacks (xruns) and the longest
+  one, the JACK period; since the start or `dsp_reset`. In `dsp.timing`; the app's Chain tab shows them.
+- **Lower latency:** the app's Audio › Buffer writes `/etc/melon-pedal/user.d/<card>.conf` (PERIOD, NPERIODS;
+  melon-audio reads it over audio.d) and restarts JACK (polkit rule from `install.sh`); the sound comes back.
+- **MIDI Program Change** (any channel, from the same MIDI port as the knobs): `chain` (PC n = preset n + 1, the
+  default), `plugin` (PC n = plugin preset n of the selected block), `scene` (PC n = scene n mod 4) or `off`;
+  app: Setup › MIDI. Saved in hardware.json.
+- **TONE3000** (`tone3000.py`): the app signs in and picks a model; the pedal downloads it itself over its
+  Wi-Fi into `/data/media/NAM|IR/TONE3000/<tone>/<model>.<ext>` (the token is only sent to tone3000.com and never
+  stored). A hidden `.tone3000.json` per library remembers tone / model ids; chain presets store them per file
+  (`t3k`), so when a preset's file is missing the state lists it under `missing` and the app can fetch it again.
 
 ## Run on the Pi
 

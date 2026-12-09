@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# Melon Pedal — automatic NAM / IR import from a USB stick
+# Melon Pedal — automatic NAM / IR / preset import from a USB stick
 #
 # On a Windows or Mac machine, make these folders at the top of a FAT32 or exFAT stick:
-#     put_NAM_here/   .nam  .aidax  .json        (sub-folders are fine)
-#     put_IR_here/    .wav  .aif  .aiff  .flac   (sub-folders are fine)
-# Plug the stick into the pedal. It is mounted READ-ONLY, new or changed files are
-# copied to /data/media/NAM and /data/media/IR, the stick is unmounted, and you
-# can pull it out. Nothing on the stick is changed; nothing on the Pi is deleted.
+#     put_NAM_here/      .nam  .aidax  .json        (sub-folders are fine)
+#     put_IR_here/       .wav  .aif  .aiff  .flac   (sub-folders are fine)
+#     put_PRESETS_here/  .melonpreset (plugin presets saved by Melon Plugins on the computer: copy the
+#                        "Documents/Melon Plugins/Presets" folder's contents, or loose files)
+#     get_PRESETS_here/  (optional, empty) the pedal copies its own plugin presets into it, to take them
+#                        back to the computer
+# Plug the stick into the pedal. It is mounted READ-ONLY (read-write only when get_PRESETS_here is there),
+# new or changed files are copied to /data/media/NAM, /data/media/IR and the pedal's plugin preset folder,
+# the stick is unmounted, and you can pull it out. Nothing else on the stick is changed; nothing on the Pi
+# is deleted. A preset whose name is taken by a different preset is kept as "<name> 2" (no overwriting).
 #
 # Install on the Pi:   sudo ./setup-usb-import.sh
 # Watch an import:     journalctl -f -u 'melon-usb-import@*'
@@ -18,11 +23,19 @@ set -euo pipefail
 MEDIA_ROOT=/data/media
 GROUP=melon-media
 OWNER_USER="${SUDO_USER:-}"
+# where melon-pedald reads plugin presets (MELON_PRESETS_DIR, else ~/Documents/Melon Plugins/Presets)
+OWNER_HOME="$( [[ -n "$OWNER_USER" ]] && getent passwd "$OWNER_USER" | cut -d: -f6 || true)"
+PRESETS_DIR="${MELON_PRESETS_DIR:-${OWNER_HOME:+$OWNER_HOME/Documents/Melon Plugins/Presets}}"
 
 echo "== Folders"
 getent group "$GROUP" >/dev/null || groupadd --system "$GROUP"
 [[ -n "$OWNER_USER" ]] && usermod -aG "$GROUP" "$OWNER_USER"
 install -d -o root -g "$GROUP" -m 2775 "$MEDIA_ROOT" "$MEDIA_ROOT/NAM" "$MEDIA_ROOT/IR"
+
+if [[ -n "$PRESETS_DIR" ]]; then
+  install -d -o "$OWNER_USER" -m 755 "$PRESETS_DIR"
+  echo "== plugin presets: $PRESETS_DIR"
+fi
 
 echo "== Import script"
 cat > /usr/local/sbin/melon-usb-import <<'SCRIPT'
@@ -39,13 +52,15 @@ MNT="$RUN/mnt-$DEV"
 STATUS="$RUN/status.json"
 NAM_EXT="nam aidax json"
 IR_EXT="wav aif aiff flac"
+PRESETS="$(cat /etc/melon-pedal/presets-dir 2>/dev/null || true)"     # written by setup-usb-import.sh
+PRESETS_OWNER="$(cat /etc/melon-pedal/presets-owner 2>/dev/null || true)"
 
 mkdir -p "$RUN"
 log() { echo "$*"; }
-status() {  # state message nam ir
+status() {  # state message nam ir [presets]
   local m=${2//\"/\'}
-  printf '{"state":"%s","message":"%s","nam":%d,"ir":%d,"device":"%s","time":"%s"}\n' \
-    "$1" "$m" "$3" "$4" "$DEV" "$(date -Is)" > "$STATUS.tmp" && mv -f "$STATUS.tmp" "$STATUS"
+  printf '{"state":"%s","message":"%s","nam":%d,"ir":%d,"presets":%d,"device":"%s","time":"%s"}\n' \
+    "$1" "$m" "$3" "$4" "${5:-0}" "$DEV" "$(date -Is)" > "$STATUS.tmp" && mv -f "$STATUS.tmp" "$STATUS"
 }
 
 skip() { log "skip $NODE: $*"; exit 0; }
@@ -92,8 +107,11 @@ fi
 find_dir() { find "$MNT" -mindepth 1 -maxdepth 1 -type d -iname "$1" -print -quit; }
 SRC_NAM=$(find_dir put_NAM_here)
 SRC_IR=$(find_dir put_IR_here)
-if [[ -z "$SRC_NAM" && -z "$SRC_IR" ]]; then
-  log "$NODE has no put_NAM_here / put_IR_here folder - ignored"; exit 0
+SRC_PRE=$(find_dir put_PRESETS_here)
+DST_PRE=$(find_dir get_PRESETS_here)
+[[ -n "$PRESETS" ]] || { SRC_PRE=""; DST_PRE=""; }
+if [[ -z "$SRC_NAM" && -z "$SRC_IR" && -z "$SRC_PRE" && -z "$DST_PRE" ]]; then
+  log "$NODE has no put_NAM_here / put_IR_here / put_PRESETS_here / get_PRESETS_here folder - ignored"; exit 0
 fi
 
 status importing "Importing from USB stick - don't remove it" 0 0
@@ -122,19 +140,65 @@ import_dir() {  # src  dest-subfolder  "ext list"  -> prints number of files cop
   return $FAILED
 }
 
+# .melonpreset -> <presets>/<plugin>/<name>.melonpreset, the plugin taken from the file (plugin="Melon Chorus").
+# Same name, same content: skipped. Same name, other content: kept as "<name> 2", "<name> 3"...
+import_presets() {  # -> prints number of presets copied
+  local src="$1" n=0 f base plug name dir dst k
+  [[ -n "$src" ]] || { echo 0; return; }
+  while IFS= read -r -d '' f; do
+    base=${f##*/}
+    [[ "$base" == .* ]] && continue
+    [[ "${base,,}" == *.melonpreset ]] || continue
+    plug=$(head -c 4096 "$f" | grep -o 'plugin="[^"]*"' | head -n1 | sed 's/^plugin="//; s/"$//')
+    plug=${plug//[\/:*?<>|]/}
+    [[ -n "$plug" ]] || { log "skip $base: no plugin name inside" >&2; continue; }
+    name=${base%.*}
+    dir="$PRESETS/$plug"; dst="$dir/$name.melonpreset"; k=2
+    while [[ -f "$dst" ]] && ! cmp -s "$f" "$dst"; do dst="$dir/$name $k.melonpreset"; k=$((k + 1)); done
+    [[ -f "$dst" ]] && continue                          # already there, identical
+    install -d -m 755 "$dir" || { FAILED=1; continue; }
+    [[ -n "$PRESETS_OWNER" ]] && chown "$PRESETS_OWNER" "$dir"
+    if cp "$f" "$dst.importing" && mv -f "$dst.importing" "$dst"; then
+      [[ -n "$PRESETS_OWNER" ]] && chown "$PRESETS_OWNER" "$dst"
+      n=$((n + 1)); log "preset $plug/${dst##*/}" >&2
+    else
+      rm -f "$dst.importing"; FAILED=1; log "FAILED preset $plug/$name" >&2
+    fi
+  done < <(find "$src" -type f -print0)
+  echo "$n"
+  return $FAILED
+}
+
 N_NAM=$(import_dir "$SRC_NAM" NAM "$NAM_EXT") || FAILED=1
 N_IR=$(import_dir "$SRC_IR" IR "$IR_EXT") || FAILED=1
+N_PRE=$(import_presets "$SRC_PRE") || FAILED=1
+N_OUT=0
+if [[ -n "$DST_PRE" && -d "$PRESETS" ]]; then           # export: the pedal's plugin presets onto the stick
+  if mount -o remount,rw "$MNT"; then
+    N_OUT=$(find "$PRESETS" -type f -iname '*.melonpreset' | wc -l)
+    cp -r "$PRESETS"/. "$DST_PRE"/ || FAILED=1
+    sync
+    mount -o remount,ro "$MNT" || true
+    log "exported $N_OUT plugin presets to get_PRESETS_here"
+  else
+    log "could not write to the stick (get_PRESETS_here)"; FAILED=1
+  fi
+fi
 sync
 
 if [[ $FAILED -eq 0 ]]; then
-  status done "Imported $N_NAM NAM and $N_IR IR files - you can remove the stick" "$N_NAM" "$N_IR"
-  log "Done: $N_NAM NAM, $N_IR IR"
+  extra=""; [[ $N_PRE -gt 0 ]] && extra=", $N_PRE presets"; [[ $N_OUT -gt 0 ]] && extra="$extra, $N_OUT presets saved to the stick"
+  status done "Imported $N_NAM NAM and $N_IR IR files$extra - you can remove the stick" "$N_NAM" "$N_IR" "$N_PRE"
+  log "Done: $N_NAM NAM, $N_IR IR, $N_PRE presets in, $N_OUT presets out"
 else
-  status error "Some files could not be copied (disk full?) - check the log" "$N_NAM" "$N_IR"
-  log "Finished with errors: $N_NAM NAM, $N_IR IR copied"
+  status error "Some files could not be copied (disk full?) - check the log" "$N_NAM" "$N_IR" "$N_PRE"
+  log "Finished with errors: $N_NAM NAM, $N_IR IR, $N_PRE presets copied"
 fi
 SCRIPT
 chmod 0755 /usr/local/sbin/melon-usb-import
+install -d /etc/melon-pedal
+printf '%s\n' "$PRESETS_DIR" > /etc/melon-pedal/presets-dir
+printf '%s\n' "$OWNER_USER" > /etc/melon-pedal/presets-owner
 
 echo "== systemd unit"
 cat > /etc/systemd/system/melon-usb-import@.service <<'UNIT'
