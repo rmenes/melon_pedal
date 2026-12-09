@@ -66,14 +66,23 @@ class GpioControls:
                 foot.when_held = self._foot_hold
                 self.devices.append(foot)
             if footswitch2:
-                foot2 = Button(footswitch2, bounce_time=0.03, hold_time=FOOT_HOLD)
-                foot2.when_pressed = self._foot2
-                foot2.when_held = self._foot2_hold
-                foot2.when_released = self._foot2_up
-                self.devices.append(foot2)
-                self._foot2_held = False
+                try:
+                    foot2 = Button(footswitch2, bounce_time=0.03, hold_time=FOOT_HOLD)
+                except Exception as e:      # e.g. GPIO 7 still taken by SPI (CE1): keep the other controls
+                    print(f"! footswitch 2 (GPIO {footswitch2}) off: {e!r}. GPIO 7 needs "
+                          "dtoverlay=spi0-1cs in /boot/firmware/config.txt (frees SPI CE1), then a reboot")
+                else:
+                    foot2.when_pressed = self._foot2
+                    foot2.when_held = self._foot2_hold
+                    foot2.when_released = self._foot2_up
+                    self.devices.append(foot2)
+                    self._foot2_held = False
             self.led = LED(led) if led else None
-            self.led2 = LED(led2) if led2 else None
+            try:
+                self.led2 = LED(led2) if led2 else None
+            except Exception as e:
+                print(f"! LED 2 (GPIO {led2}) off: {e!r}")
+                self.led2 = None
         except Exception:
             self.close()
             raise
