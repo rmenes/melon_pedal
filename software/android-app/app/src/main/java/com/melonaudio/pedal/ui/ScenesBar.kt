@@ -29,6 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.melonaudio.pedal.data.RecState
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,46 +47,68 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
- * Scenes A-D of the live sound (pedal 0.6): tap = recall, long press = save / rename / clear.
- * "Ramp · Level" opens the ramp time and the level trim of the scene in use.
+ * One compact line under the bypass button (pedal 0.6): record, scenes A-D, scene ramp / level, takes.
+ *   ● / ■ 0:42   record what you hear (tap to start / stop)
+ *   A B C D      scenes: tap = recall, long press = save / rename / clear
+ *   ⚙            scene change ramp and the level of the scene in use
+ *   Takes ›      the recordings on the pedal
+ * Scenes are left out on pedals without them, or when the chain is empty.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ScenesBar(s: PedalState, vm: PedalViewModel) {
+fun PerformBar(s: PedalState, vm: PedalViewModel, onTakes: (() -> Unit)?) {
+    val showScenes = s.scenesSupported && s.chain.isNotEmpty()
+    val rec = s.rec
+    if (!showScenes && rec == null) return
     val sc = s.scenes ?: ScenesState(List(4) { null }, s.scene, 0f, s.dsp?.mix ?: false)
     var editing by remember { mutableStateOf<Int?>(null) }
     var settings by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(top = 8.dp),
+        Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("SCENE", color = Melon.sage, fontSize = 11.sp, letterSpacing = 2.sp)
-        for (i in 0 until 4) {
-            val info = sc.list.getOrNull(i)
-            val cur = sc.cur == i
-            Box(
-                Modifier.weight(1f).height(40.dp)
-                    .background(if (cur) Melon.lime else Melon.surface, RoundedCornerShape(6.dp))
-                    .border(1.dp, if (info != null) Melon.lime else Melon.line, RoundedCornerShape(6.dp))
-                    .combinedClickable(
-                        onClick = { if (info != null) vm.recallScene(i) else editing = i },
-                        onLongClick = { editing = i },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        ScenesState.LETTERS[i].toString(), fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                        color = if (cur) Melon.ground else if (info != null) Melon.cream else Melon.dim,
-                    )
-                    if (!info?.name.isNullOrEmpty()) Text(
-                        info!!.name, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (cur) Melon.ground else Melon.sage,
-                    )
+        if (rec != null) RecChip(rec) { vm.setRec(it) }
+        if (showScenes) {
+            for (i in 0 until 4) {
+                val info = sc.list.getOrNull(i)
+                val cur = sc.cur == i
+                Box(
+                    Modifier.weight(1f).fillMaxHeight()
+                        .background(if (cur) Melon.lime else Melon.surface, RoundedCornerShape(6.dp))
+                        .border(1.dp, if (info != null) Melon.lime else Melon.line, RoundedCornerShape(6.dp))
+                        .combinedClickable(
+                            onClick = { if (info != null) vm.recallScene(i) else editing = i },
+                            onLongClick = { editing = i },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            ScenesState.LETTERS[i].toString(), fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                            color = if (cur) Melon.ground else if (info != null) Melon.cream else Melon.dim,
+                        )
+                        if (!info?.name.isNullOrEmpty()) Text(
+                            info!!.name, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (cur) Melon.ground else Melon.sage,
+                        )
+                    }
                 }
             }
+            Box(
+                Modifier.width(36.dp).fillMaxHeight().background(Melon.surface, RoundedCornerShape(6.dp))
+                    .clickable { settings = true },
+                contentAlignment = Alignment.Center,
+            ) { Text("⚙", color = Melon.lime, fontSize = 18.sp) }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
-        TextButton(onClick = { settings = true }) { Text("Ramp · Level", color = Melon.lime, fontSize = 11.sp) }
+        if (onTakes != null && rec?.on != true) {
+            Box(
+                Modifier.fillMaxHeight().background(Melon.surface, RoundedCornerShape(6.dp)).clickable(onClick = onTakes)
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("Takes ›", color = Melon.lime, fontSize = 12.sp, maxLines = 1) }
+        }
     }
 
     editing?.let { i ->
@@ -90,6 +118,39 @@ fun ScenesBar(s: PedalState, vm: PedalViewModel) {
             onClear = { vm.clearScene(i); editing = null })
     }
     if (settings) SceneSettingsDialog(sc, onDismiss = { settings = false }, onRamp = vm::setSceneRamp, onTrim = vm::setSceneTrim)
+}
+
+/** Record button: ● to start, ■ + the running time while recording (red frame). */
+@Composable
+private fun RecChip(rec: RecState, onToggle: (Boolean) -> Unit) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(rec.on, rec.receivedAt) {
+        while (rec.on) {
+            now = System.currentTimeMillis()
+            delay(250)
+        }
+    }
+    val secs = if (rec.on) (rec.elapsed + (now - rec.receivedAt) / 1000f).toInt().coerceAtLeast(0) else 0
+    Row(
+        Modifier.fillMaxHeight()
+            .background(if (rec.on) Melon.bypass.copy(alpha = 0.18f) else Melon.surface, RoundedCornerShape(6.dp))
+            .border(1.dp, if (rec.on) Melon.bypass else Melon.line, RoundedCornerShape(6.dp))
+            .clickable(enabled = rec.available) { onToggle(!rec.on) }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(12.dp).background(
+                if (rec.available) Melon.bypass else Melon.dim,
+                if (rec.on) RoundedCornerShape(2.dp) else CircleShape,
+            ),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (rec.on) "${secs / 60}:${"%02d".format(secs % 60)}" else "REC",
+            color = if (rec.available) Melon.cream else Melon.dim, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+        )
+    }
 }
 
 @Composable
