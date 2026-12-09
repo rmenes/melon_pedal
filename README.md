@@ -16,6 +16,13 @@
   phone app.
 </p>
 
+<p align="center">
+  <a href="https://www.tone3000.com"><img src="docs/images/readme/tone3000-logo.png" alt="TONE3000" height="32"></a><br>
+  <b>Integrated with <a href="https://www.tone3000.com">TONE3000</a>:</b> sign in from the phone app to browse a huge community library of<br>
+  Neural Amp Modeler (NAM) captures and IRs of real analog gear and send them straight to the pedal,<br>
+  which downloads them itself; a preset whose TONE3000 file is missing fetches it again.
+</p>
+
 <br>
 
 <p align="center">
