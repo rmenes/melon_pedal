@@ -68,6 +68,9 @@ for u in melon-jack melon-modhost melon-pedald $MIX_UNIT; do
 done
 cp "$HERE/melon-pedal.target" /etc/systemd/system/
 
+# a re-install: stop the pedal's own services first, so they don't look like processes started by hand
+systemctl stop melon-pedal.target melon-pedald.service melon-modhost.service melon-jack.service melon-mix.service 2>/dev/null || true
+sleep 1
 if pgrep -x jackd >/dev/null || pgrep -x mod-host >/dev/null || pgrep -f "python3 -m melon_pedald" >/dev/null; then
     echo
     echo "jackd / mod-host / melon_pedald are still running by hand. Stop them first:"
