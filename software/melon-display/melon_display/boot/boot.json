@@ -1,0 +1,16 @@
+{
+ "fps": 20,
+ "width": 320,
+ "height": 240,
+ "count": 88,
+ "cols": 10,
+ "intro": [
+  0,
+  47
+ ],
+ "loop": [
+  48,
+  87
+ ],
+ "source": "melon-branding/boot-animation (tools/build_boot_animation.py timing)"
+}

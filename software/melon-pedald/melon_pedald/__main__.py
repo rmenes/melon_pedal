@@ -1399,6 +1399,12 @@ class Pedal:
         self.display.set_flip(self.hw.flip)
         print(f"  screen {'flipped 180°' if self.hw.flip else 'not flipped'}")
 
+    def set_theme(self, key):
+        self.hw.set_theme(key)
+        self.hw.save()
+        self.display.set_theme(self.hw.theme)
+        print(f"  theme: {dict(hardware.THEMES)[self.hw.theme]}")
+
     def set_knob_map(self, k, turn=None, press=None, reverse=None):
         self.hw.set_knob(k, turn, press, reverse)
         self.hw.save()
@@ -2012,6 +2018,7 @@ def main():
     pedal.hw = hardware.HardwareSettings(hardware.HARDWARE_PATH if not args.fake else None)
     pedal.midi_map = midi_map.MidiMap(midi_map.MIDI_PATH if not args.fake else None)
     display.set_flip(pedal.hw.flip)      # through the app wrapper too (an attribute set would stay on the wrapper)
+    display.set_theme(pedal.hw.theme)
     pedal.recorder = recorder.Recorder(folder=args.rec_dir or None,
                                        on_end=lambda msg: pedal.safely(pedal.rec_ended, msg))
     if args.rec_http_port and not args.fake:

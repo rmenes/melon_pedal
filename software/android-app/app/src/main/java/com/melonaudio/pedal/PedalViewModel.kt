@@ -400,6 +400,15 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetHardware() = ble.send(Protocol.hwReset())
 
+    /** Colour theme of the pedal's screen and boot animation (a melon key from ev "hw" themes). */
+    fun setTheme(key: String) {
+        _state.update { st -> st.copy(hardware = st.hardware?.copy(theme = key)) }   // ev "hw" confirms it
+        ble.send(Protocol.hwTheme(key))
+    }
+
+    /** Play the boot animation once on the pedal's screen (to see the theme). */
+    fun previewBoot() = ble.send(Protocol.hwBootAnim())
+
     /**
      * Ask the pedal to report every encoder turn / press (ev "hw_input") while the Setup screen is open.
      * [learn] = the encoders only report and don't change the sound (while a knob is being learned).

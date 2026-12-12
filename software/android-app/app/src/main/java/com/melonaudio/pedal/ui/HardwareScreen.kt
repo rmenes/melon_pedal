@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 /**
  * The pedal's own hardware (melon_pedald/hardware.py):
  * - flip the LCD picture 180° (a screen mounted the other way up);
+ * - the screen's colour theme and boot animation, one per melon (ThemeCard.kt);
  * - which physical encoder turns / presses each knob 1-4, and its direction. "Learn": turn the knob
  *   one click clockwise, then press it; the pedal reports which encoder that was.
  * Everything is saved on the pedal.
@@ -112,6 +113,9 @@ fun HardwareScreen(
             onLevels?.let { open -> item { LevelsCard(s, open) } }
             onMidi?.let { open -> item { MidiControllersCard(s, open) } }
             item { ScreenCard(h) { vm.setFlip(it) } }
+            if (h.theme != null && h.themes.isNotEmpty()) {
+                item { ThemeCard(h, onPick = { vm.setTheme(it) }, onPreview = { vm.previewBoot() }) }
+            }
             if (h.pc != null) item { MidiCard(h, onPc = { vm.setPc(it) }, onTrails = { vm.setTrails(it) }) }
             item {
                 Column {                      // several views in one list item: stack them, don't overlap

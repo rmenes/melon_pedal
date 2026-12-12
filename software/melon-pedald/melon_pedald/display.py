@@ -19,6 +19,7 @@ class Display:
         self.bands = []            # GraphicEQ-style plugins: controls drawn as a graph
         self.pedal = None          # set by page(): file names for the Library controls
         self.flip = False          # picture turned 180° (hardware setting, sent with every full update)
+        self.theme = "watermelon"  # colour theme + boot animation (hardware setting, sent with every full update)
         self.rec_since = None      # recording: time.time() at the start (LCD header: REC mm:ss)
 
     def rec(self, since):
@@ -29,11 +30,20 @@ class Display:
         self.flip = bool(on)
         self._send({"op": "update", "flip": self.flip})
 
+    def set_theme(self, key):
+        self.theme = key
+        self._send({"op": "update", "theme": key})
+
+    def boot_anim(self):
+        """Play the boot animation once on the LCD (theme preview from the app)."""
+        self._send({"op": "boot_anim"})
+
     def _send(self, msg):
         if not self.enabled:
             return
         if msg.get("op") == "update":
             msg.setdefault("flip", self.flip)     # melon-display restarted: the next update puts it right
+            msg.setdefault("theme", self.theme)
             msg.setdefault("rec_since", self.rec_since)
         try:
             self.sock.sendto(json.dumps(msg).encode(), self.addr)

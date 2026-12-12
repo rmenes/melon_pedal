@@ -34,6 +34,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     hw_set       {"op":"hw_set","flip":true}                 pedal hardware (hardware.py): LCD turned 180°
                  {"op":"hw_set","pc":"chain"|"plugin"|"scene"|"off","trails":true}   MIDI Program Change, trails
                  {"op":"hw_set","knob":0,"turn":2,"reverse":true,"press":2}   knob 0-3 <- encoder 0-3
+                 {"op":"hw_set","theme":"gothic-melon"}      screen colours + boot animation (ev "hw" lists them)
+                 {"op":"hw_set","boot_anim":true}            play the boot animation once on the LCD (preview)
                  {"op":"hw_set","reset":true}                (any field may be missing); saved on the pedal
     hw_watch     {"op":"hw_watch","on":true,"learn":false}   send ev "hw_input" for every encoder turn / press
                                                              for 2 minutes (on false = stop). learn true: the
@@ -107,7 +109,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  on = the setting, active = the cab is loaded now (needs Melon Cab and a stereo output pair)
     split_lib    like lib_list, for the split cab's IR control (no gen)
     hw           {"ev":"hw","flip":false,"knobs":[{"turn":0,"press":0,"reverse":false},...],"encoders":4,
-                  "gpio":true}                               gpio = the pedal's own controls are running
+                  "gpio":true,"theme":"watermelon",          gpio = the pedal's own controls are running
+                  "themes":[{"key":"watermelon","name":"Watermelon"},...]}   theme = screen colours (hw_set)
     hw_input     {"ev":"hw_input","enc":2,"kind":"turn"|"press","dir":1|-1}   physical encoder 0-3 (only while
                                                              an app watches, see hw_watch); dir: 1 = clockwise
                                                              as wired (before the knob's "reverse")
@@ -157,7 +160,7 @@ import socket
 import threading
 import time
 
-from . import midi_map
+from . import hardware, midi_map
 from .bt_midi import BtMidi
 from .presets import BANK_SIZE, CHARSET, NAME_LEN, SLOTS
 from .wifi import Wifi
@@ -414,7 +417,8 @@ class RemoteHub:
 
     def msg_hw(self):
         p = self.pedal
-        return {"ev": "hw", **p.hw.to_dict(), "encoders": len(p.hw.knobs), "gpio": bool(p.gpio_ok)}
+        return {"ev": "hw", **p.hw.to_dict(), "encoders": len(p.hw.knobs), "gpio": bool(p.gpio_ok),
+                "themes": [{"key": k, "name": n} for k, n in hardware.THEMES]}
 
     def msg_midi(self):
         p = self.pedal
@@ -484,6 +488,10 @@ class RemoteHub:
             p.reset_hardware()
         if "flip" in msg:
             p.set_flip(bool(msg["flip"]))
+        if "theme" in msg:
+            p.set_theme(str(msg["theme"]))
+        if msg.get("boot_anim"):
+            p.display.boot_anim()
         if "knob" in msg:
             p.set_knob_map(int(msg["knob"]), msg.get("turn"), msg.get("press"), msg.get("reverse"))
         if "pc" in msg or "trails" in msg:
@@ -493,7 +501,7 @@ class RemoteHub:
                 p.hw.trails = bool(msg["trails"])
             p.hw.save()
             print(f"  MIDI Program Change: {p.hw.pc} · trails {'on' if p.hw.trails else 'off'}")
-        if msg.get("reset") or "flip" in msg:
+        if msg.get("reset") or "flip" in msg or "theme" in msg:
             if p.mode == "play":
                 p.show_page()                     # redraw the LCD the new way up
             else:

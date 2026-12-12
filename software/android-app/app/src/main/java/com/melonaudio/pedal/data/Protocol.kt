@@ -222,6 +222,9 @@ data class SplitState(
     val cost: Float?,
 )
 
+/** A colour theme of the pedal's screen (one per melon of the Melon branding). */
+data class ThemeInfo(val key: String, val name: String)
+
 /** Which physical encoder turns / presses one of the pedal's knobs 1-4 (hardware.py on the pedal). */
 data class KnobMap(val turn: Int, val press: Int, val reverse: Boolean)
 
@@ -233,6 +236,8 @@ data class HardwareState(
     val gpio: Boolean,              // the pedal's own knobs / footswitch are running
     val pc: String? = null,         // MIDI Program Change: chain / plugin / scene / off (pedal 0.6)
     val trails: Boolean? = null,    // delay / reverb tails ring out when switched off (pedal 0.6)
+    val theme: String? = null,      // screen colours + boot animation (null = pedal software without themes)
+    val themes: List<ThemeInfo> = emptyList(),
 )
 
 /** One physical encoder event (ev "hw_input", only while the Setup screen watches). [seq] counts the events. */
@@ -466,6 +471,8 @@ object Protocol {
 
     fun hwPc(mode: String) = op("hw_set").put("pc", mode).toString()
     fun hwTrails(on: Boolean) = op("hw_set").put("trails", on).toString()
+    fun hwTheme(key: String) = op("hw_set").put("theme", key).toString()
+    fun hwBootAnim() = op("hw_set").put("boot_anim", true).toString()
 
     // scenes of the live sound (A-D = 0-3)
     fun sceneRecall(n: Int) = op("scene_recall").put("n", n).toString()
@@ -849,6 +856,12 @@ object Protocol {
                         gpio = o.optBoolean("gpio"),
                         pc = if (o.has("pc")) o.optString("pc") else null,
                         trails = if (o.has("trails")) o.optBoolean("trails") else null,
+                        theme = if (o.has("theme")) o.optString("theme") else null,
+                        themes = o.optJSONArray("themes")?.let { t ->
+                            (0 until t.length()).map { i ->
+                                t.getJSONObject(i).let { ThemeInfo(it.optString("key"), it.optString("name")) }
+                            }
+                        } ?: emptyList(),
                     ),
                 )
             }
