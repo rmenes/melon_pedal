@@ -9,6 +9,7 @@ import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.melonaudio.pedal.ble.PedalBle
+import com.melonaudio.pedal.data.MidiRule
 import com.melonaudio.pedal.data.PedalState
 import com.melonaudio.pedal.data.Protocol
 import kotlinx.coroutines.Job
@@ -401,6 +402,29 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
      * The pedal stops by itself after 2 minutes, so the screen renews it.
      */
     fun hwWatch(on: Boolean, learn: Boolean = false) = ble.send(Protocol.hwWatch(on, learn))
+
+    // ------------------------------------------------------------------ MIDI
+    fun midiRefresh() = ble.send(Protocol.midiStatus())
+    fun midiScan() {
+        _state.update { it.copy(midi = it.midi.copy(busy = "Scanning for Bluetooth MIDI controllers…")) }
+        ble.send(Protocol.midiScan())
+    }
+    fun midiAdd(mac: String, name: String) {
+        _state.update { it.copy(midi = it.midi.copy(busy = "Connecting to $name…", result = null)) }
+        ble.send(Protocol.midiAdd(mac, name))
+    }
+    fun midiForget(mac: String) = ble.send(Protocol.midiForget(mac))
+    fun clearMidiResult() = _state.update { it.copy(midi = it.midi.copy(result = null)) }
+
+    /** Show every PC / CC the pedal receives (ev "midi_in"); the pedal stops by itself after 2 minutes. */
+    fun midiWatch(on: Boolean) = ble.send(Protocol.midiWatch(on))
+
+    /** Replace the pedal's MIDI map; the pedal answers with the saved map (ev "midi"). */
+    fun setMidiRules(rules: List<MidiRule>) {
+        _state.update { it.copy(midi = it.midi.copy(rules = rules)) }
+        ble.send(Protocol.midiMapSet(rules))
+    }
+    fun resetMidiRules() = ble.send(Protocol.midiMapReset())
 
     // ------------------------------------------------------------------ Wi-Fi
     fun wifiRefresh() = ble.send(Protocol.wifiStatus())
