@@ -49,7 +49,7 @@ import kotlinx.coroutines.delay
  * Everything is saved on the pedal.
  */
 @Composable
-fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
+fun HardwareScreen(s: PedalState, vm: PedalViewModel, onMidi: (() -> Unit)? = null, onClose: () -> Unit) {
     val h = s.hardware
     var learning by remember { mutableStateOf<Int?>(null) }        // knob being learned (0-3)
     var learnStep by remember { mutableStateOf("turn") }            // "turn", then "press"
@@ -105,6 +105,7 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
             return@Column
         }
         LazyColumn(Modifier.weight(1f)) {
+            onMidi?.let { open -> item { MidiCard(s, open) } }
             item { ScreenCard(h) { vm.setFlip(it) } }
             item {
                 Column {                      // several views in one list item: stack them, don't overlap
@@ -145,6 +146,29 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Way into the MIDI screen: controllers (USB / Bluetooth) and what their buttons do. */
+@Composable
+private fun MidiCard(s: PedalState, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .background(Melon.surface, RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("MIDI controllers", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            val n = s.midi.ports.size
+            Text(
+                (if (n == 0) "None connected" else "$n connected") +
+                    " · Bluetooth pairing · what PC / CC messages do",
+                color = Melon.dim, fontSize = 12.sp,
+            )
+        }
+        Text("›", color = Melon.lime, fontSize = 24.sp)
     }
 }
 
