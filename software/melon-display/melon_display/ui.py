@@ -188,6 +188,13 @@ def header(c, st):
         s = "CLIP IN" if st["clip"] == "in" else "CLIP OUT"
         c.rect(W / 2 - c.textw(s, f) / 2 - 5, 3, c.textw(s, f) + 10, 15, fill=BYPASS_RED, r=3)
         c.center(W / 2, 10.5, s, f, CREAM)
+    elif st.get("meter_result"):                  # level check verdict: for 4 s
+        r = st["meter_result"]
+        s = r.get("text", "")
+        c.rect(W / 2 - c.textw(s, f) / 2 - 5, 3, c.textw(s, f) + 10, 15, fill=LIME if r.get("ok") else AMBER, r=3)
+        c.center(W / 2, 10.5, s, f, GROUND)
+    elif st.get("meter"):                         # level meter: IN / OUT peak bars (level check, LCD meter on)
+        meter_bars(c, st["meter"], f)
     elif since:                                     # recording: red dot + REC m:ss in place of the page dots
         secs = max(0, int(time.time() - since))
         s = f"REC {secs // 60}:{secs % 60:02d}"
@@ -213,6 +220,32 @@ def header(c, st):
         c.text(x, 14.5, "MIDI", f, SAGE, anchor="rs")
         x -= c.textw("MIDI", f) + 3
         c.circle(x - 2.5, 10.5, 2.5, fill=LIME if st["midi"] else IDLE)
+
+
+def meter_colour(dbfs):
+    """Peak colour: grey too low, lime in the target (-12..-6 dBFS and the range below it), amber hot, red clip."""
+    if dbfs is None or dbfs < -24:
+        return IDLE
+    if dbfs >= -1:
+        return BYPASS_RED
+    if dbfs > -6:
+        return AMBER
+    return LIME
+
+
+def meter_bars(c, m, f, bw=34):
+    """Two small bars in the header's middle: IN and OUT peaks, -48..0 dBFS."""
+    labels = (("IN", m.get("in")), ("OUT", m.get("out")))
+    total = sum(c.textw(l, f) + 3 + bw for l, _ in labels) + 10
+    x = W / 2 - total / 2
+    for name, v in labels:
+        c.text(x, 14.5, name, f, SAGE)
+        x += c.textw(name, f) + 3
+        c.rect(x, 6, bw, 9, fill=RULE, r=2)
+        frac = 0.0 if v is None else min(max((float(v) + 48.0) / 48.0, 0.0), 1.0)
+        c.rect(x, 6, bw * frac, 9, fill=meter_colour(v), r=2)
+        c.rect(x + bw * 36 / 48, 5, 1, 11, fill=SAGE)         # -12 dBFS tick: the target starts here
+        x += bw + 10
 
 
 def preset_band(c, st, y, h, bypassed):

@@ -21,6 +21,9 @@ Edits the pedal over Bluetooth LE through `software/melon-ble`. Kotlin + Jetpack
 
 - **Audio** (top bar): input / output of the interface, and **Split**: on/off for the split output (Left = chain,
   Right = chain + Melon Cab), the cab's IR (from the pedal's IR library) and its controls. Not part of presets.
+- **Setup → Input & output levels:** live IN / OUT meters (input target −12…−6 dBFS), **Check levels** (play hard
+  10 s → input gain advice, output clipping, this sound vs the dry guitar with "Set preset level to …"), the preset
+  level slider, and the LCD meter switch.
 - **Setup → MIDI controllers:** the MIDI inputs the pedal reads (USB / Bluetooth); **Bluetooth controllers**: Scan,
   tap a found controller to add it (the pedal connects and remembers it, and reconnects it by itself), Forget;
   **What the buttons do**: the pedal's MIDI map — rules like "CC 20 · press → Next preset" or "Program Change 5 →
@@ -49,6 +52,7 @@ Knob turns, MIDI and footswitch changes on the pedal show up in the app live; ap
 | `data/Protocol.kt` | JSON messages of the remote API, parameter formatting (same text as the LCD) |
 | `PedalViewModel.kt` | State, sends slider moves at most ~30×/s (newest value only), ignores echoes while dragging |
 | `ui/PedalScreen.kt`, `ui/Controls.kt`, `MainActivity.kt` | Compose screens |
+| `ui/LevelsScreen.kt` | Levels: IN / OUT meters, level check, preset level, LCD meter |
 | `ui/MidiScreen.kt` | MIDI controllers: inputs, Bluetooth scan / add / forget, the MIDI map editor, last message |
 | `ui/Theme.kt` | Melon colour tokens from `docs/lcd-gui-design.md` |
 

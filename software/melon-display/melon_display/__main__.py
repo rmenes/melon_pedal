@@ -23,6 +23,7 @@ ROTATE_180 = getattr(Image, "Transpose", Image).ROTATE_180
 
 POPUP_SECONDS = 1.0
 CLIP_SECONDS = 1.5
+METER_RESULT_SECONDS = 4.0
 MIN_FRAME = 1 / 30
 
 SAMPLE_DRIVE = {
@@ -73,6 +74,7 @@ class Screen:
         self.tuner_idle_since = None        # time the last tuner note ended
         self.rec_sec = None                 # REC timer second last drawn
         self.clip_until = 0.0               # "CLIP" in the header until then
+        self.result_until = 0.0             # level check verdict ("IN OK") in the header until then
 
     def tuner_idle(self):
         return None if self.tuner_idle_since is None else time.monotonic() - self.tuner_idle_since
@@ -101,6 +103,14 @@ class Screen:
         elif op == "clip":                  # input / output clipped (melon-pedald, from melon-mix's peaks)
             self.st["clip"] = "in" if m.get("where") == "in" else "out"
             self.clip_until = time.monotonic() + CLIP_SECONDS
+        elif op == "meter":                 # level meter (melon-pedald level_meter.py): input / output peaks
+            if m.get("on"):
+                self.st["meter"] = {"in": m.get("in"), "out": m.get("out"), "secs": m.get("secs")}
+            else:
+                self.st.pop("meter", None)
+        elif op == "meter_result":          # level check verdict, for a few seconds
+            self.st["meter_result"] = {"text": str(m.get("text", "")), "ok": bool(m.get("ok"))}
+            self.result_until = time.monotonic() + METER_RESULT_SECONDS
         elif op == "tuner":                 # frequent: reading (or None) / mute
             t = self.st.setdefault("tuner", {})
             if "mute" in m:
@@ -147,6 +157,9 @@ class Screen:
         if self.st.get("clip") and now >= self.clip_until:
             self.st.pop("clip", None)
             self.dirty = True
+        if self.st.get("meter_result") and now >= self.result_until:
+            self.st.pop("meter_result", None)
+            self.dirty = True
         since = self.st.get("rec_since")
         if since and self.st.get("screen") in ("play", "tuner"):     # REC m:ss in the header: once a second
             sec = int(time.time() - since)
@@ -176,6 +189,8 @@ class Screen:
             t = min(t, max(0.0, 1.5 - idle))
         if self.st.get("clip"):
             t = min(t, max(0.0, self.clip_until - now))
+        if self.st.get("meter_result"):
+            t = min(t, max(0.0, self.result_until - now))
         since = self.st.get("rec_since")
         if since:
             t = min(t, 1.0 - ((time.time() - since) % 1.0) + 0.01)

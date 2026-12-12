@@ -407,6 +407,21 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun hwWatch(on: Boolean, learn: Boolean = false) = ble.send(Protocol.hwWatch(on, learn))
 
+    // ------------------------------------------------------------------ levels
+    /** Live meter while the Levels screen is open (the pedal stops by itself after 2 minutes: renew). */
+    fun levelWatch(on: Boolean) = ble.send(Protocol.levelWatch(on))
+    fun levelCheck() {
+        _state.update { it.copy(levelCheck = null, levelState = it.levelState.copy(checking = true)) }
+        ble.send(Protocol.levelCheck())
+    }
+    fun levelCancel() = ble.send(Protocol.levelCancel())
+    fun setLevel(db: Float) {
+        _state.update { it.copy(levelState = it.levelState.copy(level = db)) }
+        ble.send(Protocol.levelSet(db))
+    }
+    fun levelLcd(on: Boolean) = ble.send(Protocol.levelLcd(on))
+    fun clearLevelCheck() = _state.update { it.copy(levelCheck = null) }
+
     // ------------------------------------------------------------------ MIDI
     fun midiRefresh() = ble.send(Protocol.midiStatus())
     fun midiScan() {

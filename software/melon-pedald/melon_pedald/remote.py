@@ -66,6 +66,11 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "action":"preset_next","slot":0,"src":""},...]}   replace the MIDI map (midi_map.py)
     midi_map_reset {"op":"midi_map_reset"}                   remove all rules (PCs follow the hw "pc" setting)
     midi_watch   {"op":"midi_watch","on":true}               send ev "midi_in" for every PC / CC for 2 minutes
+    level_watch  {"op":"level_watch","on":true}              send ev "levels" (live meter) for 2 minutes
+    level_check  {"op":"level_check","seconds":10}           measure while the guitarist plays hard -> ev "level_check"
+    level_cancel {"op":"level_cancel"}
+    level_set    {"op":"level_set","db":-3.5}                the preset's level (save the preset to keep it)
+    level_lcd    {"op":"level_lcd","on":true}                IN / OUT meter in the LCD header (until the pedal restarts)
 
   pedal -> app   {"ev": ...}
     hello        {"ev":"hello","proto":1,"name":"Melon Pedal","version":"0.5","features":["chain","audio","split"]}
@@ -120,6 +125,13 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "saved":[...],"found":[...],"bt":{...},"busy":...,"result":...}
                  ports / rules / actions come with every full message (hello, get, changes); the Bluetooth
                  fields only when they change (see bt_midi.py)
+    level        {"ev":"level","level":-3.5,"available":true,"why":"","lcd":false,"checking":false,
+                  "target":[-12,-6],"nam_calibrated":true}   preset level, level meter state (level_meter.py)
+    levels       {"ev":"levels","in_peak":-9.1,"out_peak":-4.0,"in_rms":-24.3,"out_rms":-20.0,"checking":6.5|null}
+                 live, about 5 a second while watched (dBFS; null rms = melon-mix without loudness)
+    level_check  {"ev":"level_check","in_peak":-8.2,"out_peak":-3.1,"verdict":"good"|"hot"|"clip"|"low"|"very_low"|
+                  "none","msg":"...","adjust_db":0,"out_msg":"","playing":8.4,"level":0.0,"diff_db":4.2,
+                  "match_db":-4.2,"match_msg":"..."}         result of a level check (diff = sound vs dry guitar)
     midi_in      {"ev":"midi_in","src":"CHOCOLATE","type":"cc","ch":1,"num":20,"value":127}  (while watched)
     wifi         {"ev":"wifi","status":{...},"saved":[...],"networks":[...],"busy":"...","result":{"ok","msg"}}
                  only the fields that changed; see wifi.py. Wi-Fi jobs run on their own thread.
@@ -157,7 +169,7 @@ MIDI_WATCH_SECONDS = 120
 PROTO = 1
 VERSION = "0.6"
 FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec", "rec_download", "rec_delete",
-            "scenes", "timing", "clip", "pc", "trails", "buffer", "t3k", "seamless", "midi"]
+            "scenes", "timing", "clip", "pc", "trails", "buffer", "t3k", "seamless", "midi", "levels"]
 HW_WATCH_SECONDS = 120
 
 
@@ -416,6 +428,18 @@ class RemoteHub:
             d.update(saved=bt.saved, bt=bt.bt)
         return d
 
+    def msg_level(self):
+        p = self.pedal
+        m = p.level_meter
+        mx = p.mixer
+        ok = bool(mx is not None and mx.ok)
+        why = ("" if ok and mx.has_levels else
+               "needs melon-mix (software/melon-mix, re-run install.sh)" if not ok else
+               "update melon-mix (re-run install.sh) for the loudness match")
+        return {"ev": "level", "level": p.level, "available": bool(ok and m is not None), "why": why,
+                "lcd": bool(m and m.lcd), "checking": bool(m and m.check is not None),
+                "target": [-12, -6], "nam_calibrated": p.input_dbu is not None}
+
     def midi_ports_changed(self):
         """A MIDI input came or went (midi_input.py): apps update their list; Bluetooth status follows."""
         self.broadcast(self.msg_midi())
@@ -506,7 +530,7 @@ class RemoteHub:
                 "values": [p.values.get(c.key, c.default) for c in p.plugin.controls],
                 "files": [p.files.get(c.key) for c in p.plugin.controls],
                 **self._layout(),
-                "cur": p.cur, "chain": self._chain(), "dsp": p.dsp(), "scene": p.scene,
+                "cur": p.cur, "chain": self._chain(), "dsp": p.dsp(), "scene": p.scene, "level": p.level,
                 "missing": [{k: m[k] for k in ("kind", "path", "tone_id", "model_id")} for m in p.missing]}
 
     def _layout(self):
@@ -591,7 +615,8 @@ class RemoteHub:
                     # each part on its own: one that fails (e.g. jack_lsp hanging) must not hold back the rest
                     for make in (self.msg_plugins, self.msg_presets, self.msg_plugin, self.msg_state,
                                  self.msg_audio, self.msg_split, self.msg_pp, self.msg_hw, self.msg_rec,
-                                 self.msg_scenes, self.msg_buffer, self.msg_midi):
+                                 self.msg_scenes, self.msg_buffer, self.msg_midi,
+                                 self.msg_level):
                         try:
                             client.send(make())
                         except Exception as e:
@@ -602,7 +627,7 @@ class RemoteHub:
                               "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio,
                               "split": self.msg_split, "pp": self.msg_pp, "hw": self.msg_hw,
                               "rec": self.msg_rec, "scenes": self.msg_scenes, "buffer": self.msg_buffer,
-                              "midi": self.msg_midi}
+                              "midi": self.msg_midi, "level": self.msg_level}
                     for k, make in makers.items():
                         if what in ("all", k):
                             client.send(make())
@@ -705,6 +730,24 @@ class RemoteHub:
                     p.midi_map.reset()
                     print("  MIDI map: all rules removed (app)")
                     self.broadcast(self.msg_midi())
+                elif op in ("level_watch", "level_check", "level_cancel", "level_lcd"):
+                    m = p.level_meter
+                    if m is None:
+                        raise ValueError("the level meter needs melon-mix (software/melon-mix, re-run install.sh)")
+                    if op == "level_watch":
+                        m.watch(bool(msg.get("on", True)))
+                    elif op == "level_check":
+                        if p.mixer is not None and not p.mixer.has_levels:
+                            raise ValueError("update melon-mix (re-run install.sh) for the level check")
+                        m.start_check(float(msg.get("seconds", 10)))
+                    elif op == "level_cancel":
+                        m.cancel_check()
+                    else:
+                        m.set_lcd(bool(msg.get("on", True)))
+                    self.broadcast(self.msg_level())
+                elif op == "level_set":
+                    p.set_level(float(msg.get("db", 0.0)))
+                    self.broadcast(self.msg_level())
                 elif op == "midi_watch":
                     on = bool(msg.get("on", True))
                     self.midi_watch_until = time.monotonic() + MIDI_WATCH_SECONDS if on else 0.0
