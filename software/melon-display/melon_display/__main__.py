@@ -25,6 +25,32 @@ POPUP_SECONDS = 1.0
 CLIP_SECONDS = 1.5
 METER_RESULT_SECONDS = 4.0
 MIN_FRAME = 1 / 30
+# "screen mounted the other way up" (app: Setup): remembered here so the boot screen is already the right way up,
+# before the controller runs; the controller's own setting is read when this file doesn't exist yet
+FLIP_PATH = os.path.expanduser("~/.config/melon-display/flip")
+PEDALD_HARDWARE = os.path.expanduser("~/.config/melon-pedald/hardware.json")
+
+
+def saved_flip():
+    try:
+        with open(FLIP_PATH) as f:
+            return f.read().strip() == "1"
+    except OSError:
+        pass
+    try:
+        with open(PEDALD_HARDWARE) as f:
+            return bool(json.load(f).get("flip", False))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def save_flip(on):
+    try:
+        os.makedirs(os.path.dirname(FLIP_PATH), exist_ok=True)
+        with open(FLIP_PATH, "w") as f:
+            f.write("1" if on else "0")
+    except OSError as e:
+        print(f"! could not remember the screen orientation ({e})")
 
 SAMPLE_DRIVE = {
     "screen": "play", "bank": "BANK 1", "page": 1, "pages": 2, "cpu": 18, "temp": 74, "midi": True,
@@ -69,6 +95,8 @@ class Screen:
     def __init__(self, lcd):
         self.lcd = lcd
         self.st = copy.deepcopy(BOOT)
+        self.flip_saved = saved_flip()
+        self.st["flip"] = self.flip_saved
         self.popup, self.popup_until, self.fine = None, 0.0, False
         self.dirty, self.last = True, 0.0
         self.tuner_idle_since = None        # time the last tuner note ended
@@ -87,6 +115,9 @@ class Screen:
             if "params" in m and "screen" not in m and self.st.get("screen") == "boot":
                 m["screen"] = "play"
             self.st.update(m)
+            if "flip" in m and bool(m["flip"]) != self.flip_saved:   # changed in the app: right way up at the next boot
+                self.flip_saved = bool(m["flip"])
+                save_flip(self.flip_saved)
         elif op == "param":
             i, params = int(m.get("index", 0)), self.st.get("params") or []
             if 0 <= i < len(params) and params[i] is not None:
