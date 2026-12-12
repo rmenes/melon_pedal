@@ -56,5 +56,8 @@ Above the knob pages: **◀ [ Preset name * ] ▶ · Save · Save as…**, like 
 
 ## Later
 
+Both are in the [backlog](optimization-backlog.md#plugin-presets-follow-ups-added-2026-12-08).
+
+
 - Import `.melonpreset` files from the USB stick (a `put_PRESETS_here` folder, like NAM / IR).
 - MIDI Program Change → plugin preset of the selected block (optional).

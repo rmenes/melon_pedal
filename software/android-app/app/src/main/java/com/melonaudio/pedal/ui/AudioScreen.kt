@@ -51,6 +51,7 @@ fun AudioScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
     LaunchedEffect(Unit) {
         vm.audioRefresh()
         if (s.splitSupported) vm.splitRefresh()
+        if (s.bufferSupported) vm.bufferRefresh()
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -83,9 +84,14 @@ fun AudioScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
             Chip("Input", tab == "in", Modifier.weight(1f)) { tab = "in" }
             Chip("Output", tab == "out", Modifier.weight(1f)) { tab = "out" }
             if (s.splitSupported) Chip("Split", tab == "split", Modifier.weight(1f)) { tab = "split" }
+            if (s.bufferSupported) Chip("Buffer", tab == "buffer", Modifier.weight(1f)) { tab = "buffer" }
         }
         if (tab == "split") {
             SplitTab(s, vm, Modifier.weight(1f))
+            return@Column
+        }
+        if (tab == "buffer") {
+            BufferTab(s, vm, Modifier.weight(1f))
             return@Column
         }
         if (a == null) return@Column
@@ -251,6 +257,64 @@ private fun SplitCard(sp: SplitState, output: IoOption?, onToggle: (Boolean) -> 
         )
         if (!sp.available && sp.why.isNotEmpty()) {
             Text(sp.why.replaceFirstChar { it.uppercase() }, color = Melon.amber, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+/**
+ * JACK buffer for this interface (pedal 0.6): smaller = less latency, more DSP load. Changing it restarts the
+ * pedal's audio for a few seconds; the same sound comes back. Watch "late" in the Chain tab's DSP card.
+ */
+@Composable
+private fun BufferTab(s: PedalState, vm: PedalViewModel, modifier: Modifier) {
+    val b = s.buffer
+    LazyColumn(modifier) {
+        item {
+            Column(Modifier.fillMaxWidth().background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp)) {
+                if (b == null) {
+                    Text("Reading the buffer…", color = Melon.sage)
+                    return@Column
+                }
+                Text(
+                    "Now: ${b.period ?: "?"} × ${b.nperiods ?: "?"}" + (b.latencyMs?.let { " · about $it ms through the pedal" } ?: ""),
+                    color = Melon.cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                )
+                b.pending?.let { (p, n) ->
+                    Text("Switching to $p × $n: the audio restarts, a few seconds…", color = Melon.amber, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Smaller buffers lower the latency but leave the Pi less time per period. Pick one, play your " +
+                        "heaviest preset, and check \"late\" in the Chain tab's DSP card (Reset first). If it counts up, go back up.",
+                    color = Melon.dim, fontSize = 12.sp,
+                )
+            }
+        }
+        if (b != null) {
+            item {
+                Text("PERIOD (frames)", color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp,
+                     modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    b.periods.forEach { p ->
+                        Chip("$p", p == (b.pending?.first ?: b.period), Modifier.weight(1f)) {
+                            vm.setBuffer(p, b.pending?.second ?: b.nperiods ?: 2)
+                        }
+                    }
+                }
+                Text("PERIODS", color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp,
+                     modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    b.nperiodsOptions.forEach { n ->
+                        Chip("$n", n == (b.pending?.second ?: b.nperiods), Modifier.weight(1f)) {
+                            vm.setBuffer(b.pending?.first ?: b.period ?: 256, n)
+                        }
+                    }
+                }
+                Text(
+                    "Saved for ${b.card} only; other interfaces keep their own.",
+                    color = Melon.dim, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp),
+                )
+            }
         }
     }
 }

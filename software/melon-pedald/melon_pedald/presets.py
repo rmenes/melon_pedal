@@ -9,6 +9,9 @@ block's URI and a short summary of the chain ("Dirt + NAM + Cab").
 
 Version 1 presets (one plugin: "plugin" + "values" + "files") are read as a chain of one block.
 
+Optional: "scenes" (4 snapshots, see scenes.py), "scene" (the one in use when saved), "scene_ramp" (s), and per
+block "t3k" ({control key: {"tone_id", "model_id"}}: where a NAM / IR file came from on TONE3000).
+
 The file is written to a temporary file first and then renamed, so pulling the plug can't
 leave a half-written file.
 """
@@ -61,14 +64,17 @@ class PresetStore:
     def get(self, slot):
         return self.slots[slot] if 0 <= slot < SLOTS else None
 
-    def put(self, slot, name, blocks, cur=0):
-        """Save a chain (list of chain.Block) as preset `slot`."""
+    def put(self, slot, name, blocks, cur=0, extra=None):
+        """Save a chain (list of chain.Block) as preset `slot`. extra: more fields (scenes, scene, scene_ramp)."""
         chain = chain_entries(blocks)
         self.slots[slot] = {
             "name": name, "chain": chain, "cur": int(cur),
             "plugin": chain[0]["plugin"] if chain else "", "plugin_name": summary(chain),
             "saved": time.strftime("%Y-%m-%d %H:%M"),
         }
+        for k, v in (extra or {}).items():
+            if v is not None and v != [None] * 4:
+                self.slots[slot][k] = v
         self.save_file()
 
     def first_empty(self):
@@ -86,6 +92,9 @@ def chain_entries(blocks):
             entry["files"] = files
         if getattr(b, "preset", ""):
             entry["preset"] = b.preset        # the block's plugin preset (name only, for the LCD / apps)
+        t3k = {k: v for k, v in (getattr(b, "t3k", None) or {}).items() if k in files}
+        if t3k:
+            entry["t3k"] = t3k                # TONE3000 ids of its files (tone3000.py)
         chain.append(entry)
     return chain
 

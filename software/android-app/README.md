@@ -21,6 +21,15 @@ Edits the pedal over Bluetooth LE through `software/melon-ble`. Kotlin + Jetpack
 
 - **Audio** (top bar): input / output of the interface, and **Split**: on/off for the split output (Left = chain,
   Right = chain + Melon Cab), the cab's IR (from the pedal's IR library) and its controls. Not part of presets.
+- **Setup → Input & output levels:** live IN / OUT meters (input target −12…−6 dBFS), **Check levels** (play hard
+  10 s → input gain advice, output clipping, this sound vs the dry guitar with "Set preset level to …"), the preset
+  level slider, and the LCD meter switch.
+- **Setup → MIDI controllers:** the MIDI inputs the pedal reads (USB / Bluetooth); **Bluetooth controllers**: Scan,
+  tap a found controller to add it (the pedal connects and remembers it, and reconnects it by itself), Forget;
+  **What the buttons do**: the pedal's MIDI map — rules like "CC 20 · press → Next preset" or "Program Change 5 →
+  Scene B" (a Program Change without a rule follows the Program Change setting); tap a rule to edit (message, number, press/release/every message, channel, action,
+  preset, controller), ✕ to delete, **+ Add rule**, Reset. **Last message** shows what the controller just sent, and
+  "Use last" in the rule editor fills it in.
 - **Wi-Fi** (top bar) is also reachable while the app is still "Reading the pedal…".
 - Connecting: the app repeats its hello until the pedal answers, and also turns on Chain / DSP / Audio when the
   pedal's state shows them, so a hello lost right after connecting can't hide those features any more.
@@ -43,7 +52,33 @@ Knob turns, MIDI and footswitch changes on the pedal show up in the app live; ap
 | `data/Protocol.kt` | JSON messages of the remote API, parameter formatting (same text as the LCD) |
 | `PedalViewModel.kt` | State, sends slider moves at most ~30×/s (newest value only), ignores echoes while dragging |
 | `ui/PedalScreen.kt`, `ui/Controls.kt`, `MainActivity.kt` | Compose screens |
+| `ui/LevelsScreen.kt` | Levels: IN / OUT meters, level check, preset level, LCD meter |
+| `ui/MidiScreen.kt` | MIDI controllers: inputs, Bluetooth scan / add / forget, the MIDI map editor, last message |
 | `ui/Theme.kt` | Melon colour tokens from `docs/lcd-gui-design.md` |
 
 Fonts: the app uses the system font. To match the LCD, add Fredoka / Barlow Semi Condensed TTFs to
 `app/src/main/res/font/` and set them in `Theme.kt`.
+
+## 0.6 (2026-12): scenes, timing, buffer, MIDI, TONE3000
+
+- **Scenes:** the bar under the bypass button: tap A-D to recall, long-press to save / rename / clear;
+  *Ramp · Level* sets the change ramp and the scene's level trim. Saving a scene also saves it into the chain
+  preset the sound came from.
+- **Chain tab › DSP:** timing stats (worst, close calls, late callbacks, period) with Reset, and clip counts.
+  A red **CLIP IN / CLIP OUT** badge appears next to the preset name when the pedal clips.
+- **Audio › Buffer:** the JACK buffer for this interface (the pedal restarts its audio).
+- **Setup › MIDI Program Change** (Presets / Plugin / Scenes / Off) and **Trails**.
+- **T3K (TONE3000):** sign in, pick a tone (favorites, downloads, trending, or TONE3000's catalog), send a model to
+  the pedal. The pedal downloads it over its own Wi-Fi. A preset whose TONE3000 file is missing shows a banner
+  with *Fetch from TONE3000*.
+
+### TONE3000 key
+
+The publishable key is not in the repository. Put it in `software/android-app/local.properties`:
+
+    TONE3000_CLIENT_ID=your_publishable_key
+
+(or a Gradle property / environment variable of the same name; on GitHub: the repository secret
+`TONE3000_CLIENT_ID`). Register `melonpedal://tone3000` as the redirect URI for the key on TONE3000. TONE3000's
+design requirements ask for their official logo assets in the sign-in splash and tone lists: the app shows the
+name as text for now; add the assets from TONE3000 before publishing the app.

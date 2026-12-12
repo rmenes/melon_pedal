@@ -60,3 +60,16 @@ With `JACK_DEVICE=auto` in `/etc/default/melon-pedal`, the pedal uses any class-
 | No more autostart | `sudo systemctl disable melon-pedal.target` |
 
 After copying a new `melon-pedald` with `scp`, only the controller needs a restart: `sudo systemctl restart melon-pedald`.
+
+## Read-only system (optional)
+
+`sudo ./setup-readonly.sh status | prepare | enable | disable`: keeps the pedal's own data (presets, settings,
+Wi-Fi networks, Bluetooth pairing) on a separate `/data` partition and switches on Raspberry Pi OS's overlay root,
+so pulling the plug can't damage the system. Needs the `/data` partition first (see the top of the script).
+To update the system: `disable`, reboot, update, `enable`, reboot.
+
+## melon-mix
+
+`install.sh` builds `software/melon-mix` (needs `sudo apt install gcc libjack-jackd2-dev`) and starts it with the
+pedal (`melon-mix.service`): seamless preset changes, scene level, clip indicator. Copy `software/melon-mix` next to
+this folder on the Pi.

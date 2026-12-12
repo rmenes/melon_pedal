@@ -1,0 +1,37 @@
+# Melon Pedal software checks, on every push and pull request:
+#   melon-pedald tests (fake mod-host, no Pi needed), melon-mix DSP test + build against JACK,
+#   melon-display imports, shell syntax of the system scripts.
+name: Pedal software
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'      # Debian 13 (Raspberry Pi OS Trixie) ships 3.13
+      - name: melon-pedald tests
+        working-directory: software/melon-pedald
+        run: |
+          pip install -q numpy          # the recorder worker (python3-numpy on the Pi)
+          python -W ignore -m unittest discover -s tests -v
+      - name: melon-mix
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libjack-jackd2-dev
+          cd software/melon-mix
+          gcc -O2 -Wall -Werror -I. tests/test_mix.c -o test_mix -lm && ./test_mix
+          gcc -O2 -Wall -Werror -o melon-mix melon-mix.c -ljack -lm -lpthread
+      - name: melon-display
+        working-directory: software/melon-display
+        run: |
+          pip install -q pillow
+          python -c "import melon_display.ui, melon_display.__main__"
+      - name: Shell scripts
+        run: for f in software/system/*.sh software/plugins/*.sh; do bash -n "$f"; done

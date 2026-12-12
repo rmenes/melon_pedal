@@ -19,6 +19,7 @@ class Display:
         self.bands = []            # GraphicEQ-style plugins: controls drawn as a graph
         self.pedal = None          # set by page(): file names for the Library controls
         self.flip = False          # picture turned 180° (hardware setting, sent with every full update)
+        self.theme = "watermelon"  # colour theme + boot animation (hardware setting, sent with every full update)
         self.rec_since = None      # recording: time.time() at the start (LCD header: REC mm:ss)
 
     def rec(self, since):
@@ -29,11 +30,20 @@ class Display:
         self.flip = bool(on)
         self._send({"op": "update", "flip": self.flip})
 
+    def set_theme(self, key):
+        self.theme = key
+        self._send({"op": "update", "theme": key})
+
+    def boot_anim(self):
+        """Play the boot animation once on the LCD (theme preview from the app)."""
+        self._send({"op": "boot_anim"})
+
     def _send(self, msg):
         if not self.enabled:
             return
         if msg.get("op") == "update":
             msg.setdefault("flip", self.flip)     # melon-display restarted: the next update puts it right
+            msg.setdefault("theme", self.theme)
             msg.setdefault("rec_since", self.rec_since)
         try:
             self.sock.sendto(json.dumps(msg).encode(), self.addr)
@@ -80,6 +90,8 @@ class Display:
             "chain": [{"tag": b.tag, "name": b.short_name, "on": b.on, "sel": i == pedal.cur}
                       for i, b in enumerate(chain)],
             "dsp": pedal.dsp() if hasattr(pedal, "dsp") else None,
+            # scene in use (letter in the header), see scenes.py
+            "scene": "ABCD"[pedal.scene] if getattr(pedal, "scene", None) is not None else None,
         }
         if msg["dsp"]:                       # header "CPU nn%": live JACK load, else the prediction
             msg["cpu"] = msg["dsp"].get("load", msg["dsp"]["predicted"])
@@ -216,6 +228,30 @@ class Display:
     def dsp_load(self, percent):
         """Live DSP load for the header ("DSP nn%"); sent about once a second."""
         self._send({"op": "update", "cpu": round(float(percent))})
+
+    def clip(self, where, counts=None):
+        """The input ("in") or output ("out") clipped: "CLIP" in the header for a moment."""
+        self._send({"op": "clip", "where": where})
+
+    def meter(self, live):
+        """Live input / output peaks (dBFS) for the LCD header during a level check or with the LCD meter on;
+        None takes it away (level_meter.py)."""
+        if live is None:
+            if getattr(self, "_meter_on", False):
+                self._meter_on = False
+                self._send({"op": "meter", "on": False})
+            return
+        self._meter_on = True
+        self._send({"op": "meter", "on": True, "in": live.get("in_peak"), "out": live.get("out_peak"),
+                    "secs": live.get("checking")})
+
+    def meter_result(self, text, ok):
+        """The level check's verdict in the LCD header for a few seconds ("IN OK", "IN HOT"...)."""
+        self._send({"op": "meter_result", "text": str(text), "ok": bool(ok)})
+
+    def temp(self, celsius):
+        """CPU temperature for the header ("61°"); sent when it changes by 1 °C or more."""
+        self._send({"op": "update", "temp": round(float(celsius))})
 
     def audio(self, pedal):
         """Inputs / outputs changed (the list screen is redrawn by browser(); apps get ev "audio")."""

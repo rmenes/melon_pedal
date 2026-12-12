@@ -70,6 +70,15 @@ private fun dspColor(v: Float, limit: Float): Color = when {
     else -> Melon.sage
 }
 
+/** Colour of the CPU temperature: amber from 70 °C, red from 80 °C (the Pi 4 throttles there), as on the LCD. */
+private fun tempColor(t: Float): Color = when {
+    t >= 80f -> Melon.bypass
+    t >= 70f -> Melon.amber
+    else -> Melon.sage
+}
+
+private fun deg(t: Float): String = String.format(Locale.US, "%.0f°", t)
+
 // ---------------------------------------------------------------------------------- strip
 
 /** One chip per block, like the LCD: lit = on, dim = off, cream frame = on the knobs. Tap = select. */
@@ -88,6 +97,12 @@ fun ChainStrip(s: PedalState, onSelect: (Int) -> Unit) {
             Text(
                 "DSP ${pct(d.shown)}", color = dspColor(d.shown, d.limit), fontSize = 12.sp,
                 fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        s.dsp?.temp?.let { t ->
+            Text(
+                deg(t), color = tempColor(t), fontSize = 12.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp),
             )
         }
     }
@@ -120,7 +135,7 @@ private fun BlockChip(b: ChainBlock, selected: Boolean, modifier: Modifier = Mod
 fun ChainTab(s: PedalState, vm: PedalViewModel, onEdit: (Int) -> Unit) {
     var adding by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize()) {
-        item { DspCard(s.dsp, s.chain.size) }
+        item { DspCard(s.dsp, s.chain.size, onReset = { vm.resetTiming() }) }
         items(s.chain, key = { "${it.b}/${it.uri}" }) { b ->
             BlockRow(
                 b, selected = b.b == s.cur, count = s.chain.size,
@@ -156,7 +171,7 @@ fun ChainTab(s: PedalState, vm: PedalViewModel, onEdit: (Int) -> Unit) {
 }
 
 @Composable
-private fun DspCard(d: Dsp?, blocks: Int) {
+private fun DspCard(d: Dsp?, blocks: Int, onReset: () -> Unit = {}) {
     Column(
         Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp)
             .background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp),
@@ -169,6 +184,10 @@ private fun DspCard(d: Dsp?, blocks: Int) {
             Text("DSP", color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
             Text(pct(d.shown), color = dspColor(d.shown, d.limit), fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text("  of ${pct(d.limit)}", color = Melon.sage, fontSize = 13.sp)
+            d.temp?.let { t ->
+                Text("   CPU ", color = Melon.sage, fontSize = 13.sp)
+                Text(deg(t) + "C", color = tempColor(t), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
         }
         Spacer(Modifier.height(6.dp))
         // bar: 0..100 %, the limit is the end of the green/amber zone
@@ -184,6 +203,21 @@ private fun DspCard(d: Dsp?, blocks: Int) {
             "predicted ${pct(d.predicted)} for $blocks block${if (blocks == 1) "" else "s"} · $live",
             color = if ((d.xruns ?: 0) > 0) Melon.amber else Melon.sage, fontSize = 12.sp,
         )
+        d.timing?.let { t ->
+            // timing stats since the start or the last reset: whether this buffer size holds with this chain
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "worst ${pct(t.worst)} · close calls ${t.high} · late ${t.late}" +
+                        (if (t.late > 0) " (longest ${"%.1f".format(t.xrunMs)} ms)" else "") +
+                        (t.periodMs?.let { " · period ${"%.1f".format(it)} ms" } ?: ""),
+                    color = if (t.late > 0) Melon.amber else Melon.sage, fontSize = 12.sp, modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onReset) { Text("Reset", color = Melon.lime, fontSize = 12.sp) }
+            }
+        }
+        if (d.clipsIn + d.clipsOut > 0) {
+            Text("clips: input ${d.clipsIn} · output ${d.clipsOut}", color = Melon.amber, fontSize = 12.sp)
+        }
     }
 }
 

@@ -21,6 +21,8 @@ Per-interface settings: /etc/melon-pedal/audio.d/<card id>.conf, for example Son
     NPERIODS=2
     CAPTURE=system:capture_1
     PLAYBACK=system:playback_1,system:playback_2
+    INPUT_DBU=8.7          # dBu at the input jack for 0 dBFS (Melon NAM input calibration; measure it)
+The buffer chosen in the app (/etc/melon-pedal/user.d/<card id>.conf: PERIOD, NPERIODS) wins over audio.d.
 Missing keys use JACK_RATE / JACK_PERIOD / JACK_NPERIODS from /etc/default/melon-pedal,
 input 1 and outputs 1+2. Standard library only.
 """
@@ -33,6 +35,7 @@ import time
 
 DEFAULTS = "/etc/default/melon-pedal"
 CONF_DIR = "/etc/melon-pedal/audio.d"
+USER_DIR = "/etc/melon-pedal/user.d"       # the app's choices (buffer), written by melon-pedald: win over audio.d
 RUN_DIR = "/run/melon-pedal"
 ENV_OUT = os.path.join(RUN_DIR, "audio.env")
 LAST = os.path.join(RUN_DIR, "last-plugged")
@@ -130,6 +133,8 @@ def settings(card, cfg):
     conf = read_kv(os.path.join(CONF_DIR, card["id"] + ".conf"))
     if not conf and card["usbid"]:
         conf = read_kv(os.path.join(CONF_DIR, card["usbid"].replace(":", "_") + ".conf"))
+    user = read_kv(os.path.join(USER_DIR, card["id"] + ".conf"))
+    conf.update({k: v for k, v in user.items() if k in ("PERIOD", "NPERIODS")})
     playback_default = "system:playback_1,system:playback_2" if card["out"] >= 2 else "system:playback_1,system:playback_1"
     return {
         "JACK_DEVICE": f"hw:{card['id']}",
@@ -140,6 +145,8 @@ def settings(card, cfg):
         "MELON_PLAYBACK": conf.get("PLAYBACK", playback_default),
         "MELON_CARD": card["id"],
         "MELON_CARD_INFO": f"{card['desc']} ({card['in']} in / {card['out']} out)",
+        # dBu at the input jack for 0 dBFS (Melon NAM input calibration); "" = not known
+        "MELON_INPUT_DBU": conf.get("INPUT_DBU", ""),
     }
 
 

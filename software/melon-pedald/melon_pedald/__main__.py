@@ -1,4 +1,4 @@
-"""melon-pedald, test version 0.4: multi-FX chain + Livtra NexFoot + mod-host + presets + remote API.
+"""melon-pedald, test version 0.6: multi-FX chain + Livtra NexFoot + mod-host + presets + remote API.
 
 A preset is a chain of up to 10 blocks in series (docs/multifx-design.md). The knobs, the LCD
 and the app's Sound screen work on the SELECTED block.
@@ -28,6 +28,10 @@ GPIO (the pedal's own controls, gpio_input.py): encoders 1-4 = knobs A-D (same t
 footswitch press = bypass the whole pedal, hold = tuner (output muted, encoder 1 = tuning, press to leave),
 LED = effect on (blinks in the tuner). Encoders are relative: no pick-up.
 
+MIDI (midi_input.py, midi_map.py, bt_midi.py): every MIDI input is read at once, USB and Bluetooth LE MIDI
+controllers (set up in the app). The NexFoot's knob CCs are knobs A-D; every other Program / Control Change goes
+through the MIDI map (app -> Setup -> MIDI controllers): presets next / previous / by number, bypass.
+
 NexFoot knobs send absolute values (0-127), so on the play screen a knob only "picks up"
 a parameter once it passes the parameter's current position. Until then the
 terminal says which way to turn. Lists and switches follow the knob directly.
@@ -40,15 +44,16 @@ Run (with jackd and `mod-host -n -p 5555` already running):
 import argparse
 import os
 import re
-import shutil
-import subprocess
 import sys
 import threading
 import time
 
-from . import audio_io, catalog, gpio_input, hardware, library, plugin_presets, rec_server, recorder, tuner, views
-from .chain import (CHAIN_FACTOR, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block, CostTable, _slug,
-                    insert_position, open_meter)
+from . import (audio_io, bt_midi, catalog, gpio_input, hardware, level_meter, levels, library, midi_input,
+               midi_map, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views)
+from .mixer import FADE_MS, ClipWatch, Mixer
+from .temp import cpu_temp
+from .chain import (CHAIN_FACTOR, CHAIN_INSTS, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block,
+                    CostTable, _slug, insert_position, open_meter)
 from .display import Display
 from .engine import FakeEngine, Feedback, ModHost, ModHostError
 from .presets import CHARSET, DEFAULT_PATH, NAME_LEN, SLOTS, PresetStore, chain_entries, chain_of, label
@@ -65,7 +70,23 @@ HOLD_SECONDS = 0.7
 ENC_STEPS = 100                # GPIO encoders: clicks from minimum to maximum (turning fast: up to 4x)
 
 CC_LINE = re.compile(r"Control change\s+(\d+),\s*controller\s+(\d+),\s*value\s+(\d+)")
+PC_LINE = re.compile(r"Program change\s+(\d+),\s*program\s+(\d+)")
+KNOB_CONTROLLERS = ["nexfoot"]  # MIDI ports whose name contains this: their knob CCs are knobs A-D (--midi-port adds)
 WATCH_SECONDS = 1.5            # after adding a block: watch the live DSP load this long
+TRAIL_SECONDS = 8.0            # a delay / reverb switched off with trails rings this long, then is bypassed
+TRAIL_CATEGORIES = ("delay", "reverb")
+SETTLE_FILES = 0.6             # preset crossfade: time for NAM models / IRs of the new chain to load first
+SETTLE = 0.05
+CLIP_FLASH = 0.15              # LED flash on a clip (s)
+
+
+def clamp_level(db):
+    """A preset level (dB) inside the allowed range."""
+    try:
+        v = float(db)
+    except (TypeError, ValueError):
+        v = 0.0
+    return round(min(max(v, level_meter.LEVEL_RANGE[0]), level_meter.LEVEL_RANGE[1]), 2)
 
 
 # The "plugin" of an empty chain (a blank preset: dry signal, no blocks yet). No controls, no ports.
@@ -125,6 +146,28 @@ class Pedal:
         self.hw_learn = False            # Setup screen is learning a knob: encoders only report, don't act
         self.recorder = None             # recorder.Recorder (main() makes it): takes of the output, as heard
         self.rec_server = None           # rec_server.RecServer: Wi-Fi download of the takes for the app
+        self.mixer = None                # mixer.Mixer (melon-mix): crossfades, scene level trim, clip meter
+        self.mix_side = 0                # melon-mix side the chain feeds (0 = A, 1 = B)
+        self.fading = None               # preset crossfade: {"chain": old blocks, "side": their side}
+        self.fade_gen = 0                # cancels the timers of an older crossfade
+        self.ring = set()                # instances letting a delay / reverb ring (trails)
+        self.ring_gen = {}               # instance -> generation of its trail timer
+        self.input_dbu = levels.interface_dbu()   # interface level for Melon NAM calibration (or None)
+        self.scenes = scenes.empty()     # the live sound's scenes (saved with the chain preset)
+        self.scene = None                # scene in use (0-3) or None
+        self.scene_ramp = 0.0            # seconds (0 = at once)
+        self.trim = 0.0                  # level trim of the scene in use (dB, melon-mix)
+        self.level = 0.0                 # the preset's level (dB, saved in the preset; level match, level_meter.py)
+        self.level_meter = None          # level_meter.LevelMeter (main() makes it)
+        self.ramp = None                 # scenes.Ramp running, or None
+        self.clip_until = 0.0            # LED flash after a clip (time.monotonic())
+        self.clips = {"in": 0, "out": 0} # clips since the start (LCD / app)
+        self.t3k = None                  # tone3000.Tone3000: downloads for the app
+        self.missing = []                # files a preset needs that are not on the pedal: [{"kind", "path", "tone_id", "model_id"}]
+        self.midi_map = midi_map.MidiMap(path=None)   # PC / CC -> action (main() loads the saved file)
+        self.midi_listener = None        # remote API: every MIDI message, for the app's MIDI screen
+        self.midi_ports = {}             # MIDI inputs being read now: {"20:0": "Nexfoot MIDI", ...}
+        self.midi_input = None           # midi_input.MidiInput (main() makes it)
 
     # --- the selected block ---
     @property
@@ -168,7 +211,7 @@ class Pedal:
         custom = views.pages(self.plugin, self.values)      # e.g. GraphicEQ: only the bands in use
         if custom is not None:
             return [(p + [None] * 4)[:4] for p in custom] or [[None] * 4]
-        controls = list(self.plugin.controls)
+        controls = [c for c in self.plugin.controls if not levels.managed(self.plugin, c)]
         pages = []
         if self.plugin.is_tuner:
             mute = self.plugin.control("mute")
@@ -232,23 +275,41 @@ class Pedal:
 
     @property
     def edited(self):
+        """The live sound differs from the preset it came from (with the scene in use, if any)."""
         p = self.presets.get(self.slot) if self.slot is not None else None
         if not p:
             return False
         entries = chain_of(p)
         if [b.plugin.uri for b in self.chain] != [e["plugin"] for e in entries]:
             return True
-        for b, e in zip(self.chain, entries):
-            if b.on != e.get("on", True):
+        saved_scenes = scenes.normalize(p.get("scenes"))
+        if self.scenes != saved_scenes or abs(self.scene_ramp - float(p.get("scene_ramp") or 0.0)) > 1e-6:
+            return True
+        if abs(self.level - float(p.get("level") or 0.0)) > 0.05:
+            return True
+        sc = saved_scenes[self.scene] if self.scene is not None else None
+        sc_blocks = (sc or {}).get("blocks") or []
+        for n, (b, e) in enumerate(zip(self.chain, entries)):
+            se = sc_blocks[n] if n < len(sc_blocks) and sc_blocks[n].get("plugin") == b.plugin.uri else None
+            on = se.get("on", True) if se else e.get("on", True)
+            if b.on != on:
                 return True
-            saved, saved_files = e.get("values", {}), e.get("files", {})
+            saved, saved_files = dict(e.get("values", {})), e.get("files", {})
+            if se:
+                saved.update(se.get("values") or {})
             for c in b.plugin.controls:
+                if levels.managed(b.plugin, c):
+                    continue
                 if self.lib_of(c) is not None:
                     if b.files.get(c.key) != saved_files.get(c.key):
                         return True
                 elif abs(b.values[c.key] - float(saved.get(c.key, c.default))) > 1e-6:
                     return True
         return False
+
+    def scene_skip(self, b, c):
+        """Controls scenes leave alone: library files and the pedal's own gain staging."""
+        return self.lib_of(c) is not None or levels.managed(b.plugin, c)
 
     # --- NAM / IR library (Melon NAM model_index, Melon Cab ir_index) ---
     def lib_of(self, c):
@@ -276,6 +337,13 @@ class Pedal:
             self.send(c, float(library.NONE), b)   # same number: the plugin only reacts to a change
         b.values[c.key] = float(idx)
         b.files[c.key] = rel
+        ids = self.t3k.ids_of(library.LIB_PARAMS.get(c.short_id), rel) if (self.t3k and rel) else None
+        if ids:
+            b.t3k[c.key] = ids                  # stored with presets: the app can fetch the file again
+        else:
+            b.t3k.pop(c.key, None)
+        if rel:
+            self.missing = [m for m in self.missing if not (m["block"] == b.inst and m["key"] == c.key)]
         return self.send(c, float(idx), b)
 
     def _apply_files(self, values, files, block=None):
@@ -292,14 +360,40 @@ class Pedal:
                 self.set_file(c, rel, b)
 
     # --- chain plumbing ---
-    def _free_inst(self):
-        used = {b.inst for b in self.chain}
-        return next(i for i in range(MAX_BLOCKS) if i not in used)
+    def _free_inst(self, also=()):
+        used = {b.inst for b in self.chain} | {b.inst for b in (self.fading or {}).get("chain", [])} | set(also)
+        return next(i for i in CHAIN_INSTS if i not in used)
+
+    def mix_ok(self):
+        return self.mixer is not None and self.mixer.ok
 
     def route(self):
-        self.engine.route([b.inst for b in self.chain], self.capture, self.playback,
+        """Connect the chain (and, during a preset crossfade, the old chain beside it). With melon-mix the
+        chain feeds one of its sides and melon-mix feeds the outputs; without it the chain feeds the outputs."""
+        outs, extra, also = list(self.playback), [], []
+        if self.mix_ok():
+            n = max(1, min(2, len(self.playback)))
+            outs = Mixer.inputs(self.mix_side, n)
+            extra = list(zip(Mixer.outputs(len(self.playback[:2])), self.playback[:2]))
+            extra += list(zip(self.capture[:2], Mixer.meters(len(self.capture[:2]))))
+            if self.fading:
+                also = [([b.inst for b in self.fading["chain"]], Mixer.inputs(self.fading["side"], n))]
+        self.engine.route([b.inst for b in self.chain], self.capture, outs,
                           split=self.split_block.inst if self.split_block else None,
-                          tap=TUNER_INST if self.tuner_block else None, mute=self.tuner_block is not None)
+                          tap=TUNER_INST if self.tuner_block else None, mute=self.tuner_block is not None,
+                          ring={i for i in self.ring if any(b.inst == i for b in self.chain)}, extra=extra, also=also)
+        self.apply_levels()
+
+    def apply_levels(self, chain=None):
+        """Melon NAM gain staging (levels.py): interface level, input calibration, calibrated hand-off."""
+        chain = self.chain if chain is None else chain
+        for i, want in levels.targets(chain, self.input_dbu).items():
+            b = chain[i]
+            for sid, v in want.items():
+                c = b.plugin.control(sid)
+                if c is not None and abs(b.values.get(c.key, c.default) - v) > 1e-9:
+                    b.values[c.key] = v
+                    self.send(c, v, b)
 
     # --- split output: Left = chain, Right = chain + Melon Cab (split.py) ---
     def split_cab(self):
@@ -398,11 +492,18 @@ class Pedal:
             self.display.split(self)
 
     def apply_bypass(self, b):
-        """A block is bypassed in mod-host when it is off or the whole pedal is bypassed."""
+        """A block is bypassed in mod-host when it is off or the whole pedal is bypassed
+        (a block letting its tail ring stays running: route() no longer feeds it)."""
+        if b.inst in self.ring and not self.bypassed:
+            return
         self.engine.bypass(b.inst, self.bypassed or not b.on)
 
     def set_bypass(self, on):
         self.bypassed = bool(on)
+        self._apply_gain(20)            # bypass = the dry guitar: no preset level / scene trim
+        if self.ring:                   # true bypass: no tails
+            self.ring.clear()
+            self.route()
         for b in self.chain:
             self.apply_bypass(b)
         print(f"*** {'BYPASS' if self.bypassed else 'EFFECT ON'} ***")
@@ -431,6 +532,13 @@ class Pedal:
         if self.meter:
             d.update(load=round(self.meter.load(), 1), peak=round(self.meter.peak(2.0), 1),
                      xruns=self.meter.xruns)
+            if hasattr(self.meter, "stats"):
+                d["timing"] = self.meter.stats()       # worst load, close calls, late callbacks (chain.DspMeter)
+        d["clips"] = dict(self.clips)
+        d["mix"] = self.mix_ok()
+        t = cpu_temp()
+        if t is not None:
+            d["temp"] = t                    # CPU degrees C
         return d
 
     def _check_budget(self, new_chain, delta, extra=None):
@@ -489,12 +597,19 @@ class Pedal:
 
     def blank_preset(self, slot):
         """An empty slot: clear the chain (dry signal) so a new sound can be built and saved there."""
+        self._finish_fade()
+        self._stop_ramp()
         for b in self.chain:
             self.engine.remove(b.inst)
         self.chain = []
+        self.ring.clear()
         self.route()
         self.slot = slot
         self.cur = self.page = 0
+        self.scenes, self.scene, self.scene_ramp = scenes.empty(), None, 0.0
+        self.level = 0.0
+        self._set_trim(0.0, 0)
+        self.missing = []
         self.readout_seen = False
         self.release_knobs()
         print(f"\n>>> preset {label(slot)} (empty): blank chain, dry signal")
@@ -502,9 +617,10 @@ class Pedal:
         return True
 
     def snapshot(self):
-        """The live sound (chain, values, selected block, bypass, preset it came from): see state.py."""
+        """The live sound (chain, values, selected block, bypass, preset it came from, scenes): see state.py."""
         return {"slot": self.slot, "cur": self.cur, "bypassed": self.bypassed,
-                "chain": chain_entries(self.chain)}
+                "chain": chain_entries(self.chain), "scenes": self.scenes, "scene": self.scene,
+                "scene_ramp": self.scene_ramp, "level": self.level}
 
     def restore(self, state):
         """Bring back a snapshot() (after a restart: new audio interface, crash, reboot)."""
@@ -526,7 +642,10 @@ class Pedal:
         if missing or not entries:
             print(f"! {title} needs {', '.join(missing) or 'a plugin'}, which is not installed")
             return False
+        self._stop_ramp()
+        self._finish_fade()
         self.slot = slot
+        self.missing = []
         print(f"\n>>> {title}  ({len(entries)} block{'s' if len(entries) > 1 else ''})")
         if [b.plugin.uri for b in self.chain] == [e["plugin"] for e in entries]:
             for b, e in zip(self.chain, entries):     # same chain: just set the values (no gap)
@@ -539,19 +658,24 @@ class Pedal:
                         b.values[c.key] = v
                         self.send(c, v, b)
                 self._apply_files(saved, e.get("files"), b)
+                self._note_missing(b, e)
                 self._pp_from_entry(b, e)
                 if b.on != e.get("on", True):
-                    b.on = e.get("on", True)
-                    self.apply_bypass(b)
-        else:                                         # other plugins: rebuild the chain
+                    self.set_block_on(b, e.get("on", True))
+            self.apply_levels()
+        elif self._can_crossfade(entries, by_uri):
+            self._crossfade(entries, by_uri)
+        else:                                         # other plugins: rebuild the chain (a short gap)
             for b in self.chain:
                 self.engine.remove(b.inst)
             self.chain = []
+            self.ring.clear()
             for e in entries:
                 b = Block(by_uri[e["plugin"]], inst=self._free_inst(), on=e.get("on", True))
                 self.chain.append(b)
                 try:
                     self._load_block(b, b.plugin, e.get("values"), e.get("files"))
+                    self._note_missing(b, e)
                     self._pp_from_entry(b, e)
                 except ModHostError as err:
                     print(f"! {err}")
@@ -559,6 +683,12 @@ class Pedal:
             if not self.chain:
                 raise SystemExit("no plugin of the preset could be loaded")
             self.route()
+        self.scenes = scenes.normalize(p.get("scenes"))
+        self.scene_ramp = scenes.clamp_ramp(p.get("scene_ramp") or 0.0)
+        sc = p.get("scene")
+        self.scene = sc if isinstance(sc, int) and 0 <= sc < scenes.SCENES and self.scenes[sc] else None
+        self.level = clamp_level(p.get("level") or 0.0)
+        self._set_trim(self.scenes[self.scene].get("trim", 0.0) if self.scene is not None else 0.0, FADE_MS)
         pred = self.costs.predicted(self.chain)
         if pred > LIMIT:
             print(f"! this preset is predicted at {pred:.0f}% DSP (limit {LIMIT:.0f}%)")
@@ -568,6 +698,215 @@ class Pedal:
         self.release_knobs()
         self.show_page()
         return True
+
+    def _note_missing(self, b, e):
+        """A preset's file that is not on the pedal: remember it (with its TONE3000 ids, if any) for the app."""
+        for c in b.plugin.controls:
+            lib = self.lib_of(c)
+            want = (e.get("files") or {}).get(c.key)
+            if lib is None or not want or b.files.get(c.key) == want:
+                continue
+            ids = (e.get("t3k") or {}).get(c.key) or {}
+            self.missing.append({"kind": library.LIB_PARAMS.get(c.short_id), "path": want, "block": b.inst,
+                                 "key": c.key, "tone_id": ids.get("tone_id"), "model_id": ids.get("model_id")})
+            print(f"! {b.short_name}: {want} is not on the pedal" + (" (TONE3000: the app can fetch it)" if ids else ""))
+
+    # --- seamless preset changes: build the new chain beside the old one, then crossfade (melon-mix) ---
+    def _can_crossfade(self, entries, by_uri):
+        if not (self.chain and self.mix_ok() and self.tuner_block is None):
+            return False
+        trial = [Block(by_uri[e["plugin"]], inst=-1, values=dict(e.get("values") or {}), files=dict(e.get("files") or {}))
+                 for e in entries]
+        both = self.costs.predicted(self.chain + trial + self._extra_blocks())
+        if self.meter:
+            both = max(both, self.meter.peak(2.0) + CHAIN_FACTOR * sum(self.costs.cost(b) for b in trial))
+        if both > LIMIT:
+            print(f"  (no crossfade: both chains together would need about {both:.0f}% DSP)")
+            return False
+        return True
+
+    def _crossfade(self, entries, by_uri):
+        old, old_side = self.chain, self.mix_side
+        new, taken = [], set()
+        for e in entries:
+            b = Block(by_uri[e["plugin"]], inst=self._free_inst(also=taken), on=e.get("on", True))
+            taken.add(b.inst)
+            try:
+                self._load_block(b, b.plugin, e.get("values"), e.get("files"))
+            except ModHostError as err:
+                print(f"! {err}")
+                continue
+            new.append(b)
+            self._note_missing(b, e)
+            self._pp_from_entry(b, e)
+        if not new:
+            raise SystemExit("no plugin of the preset could be loaded")
+        self.fading = {"chain": old, "side": old_side}
+        self.chain, self.mix_side = new, 1 - old_side
+        self.ring.clear()
+        self.route()                       # old chain -> its side (still heard), new chain -> the other side
+        self.fade_gen += 1
+        gen = self.fade_gen
+        settle = SETTLE_FILES if any(b.files for b in new) else SETTLE
+        t = threading.Timer(settle, self._fade_start, (gen,))
+        t.daemon = True
+        t.start()
+        print(f"  crossfade: new chain on side {'AB'[self.mix_side]}, fading in {settle * 1000:.0f} ms")
+
+    def _fade_start(self, gen):
+        with self.lock:
+            if gen != self.fade_gen or not self.fading:
+                return
+            if not self.mixer.fade_to(self.mix_side, FADE_MS):
+                return self._finish_fade()
+        t = threading.Timer((FADE_MS + 30) / 1000.0, self._fade_end, (gen,))
+        t.daemon = True
+        t.start()
+
+    def _fade_end(self, gen):
+        with self.lock:
+            if gen == self.fade_gen:
+                self._finish_fade()
+
+    def _finish_fade(self):
+        """Remove the old chain of a crossfade (at once if the fade hasn't happened yet)."""
+        f = self.fading
+        if not f:
+            return
+        self.fade_gen += 1
+        if self.mixer is not None and self.mixer.side != self.mix_side:
+            self.mixer.fade_to(self.mix_side, 0)
+        self.fading = None
+        for b in f["chain"]:
+            self.engine.remove(b.inst)
+        self.route()
+
+    # --- scenes (scenes.py) ------------------------------------------------------------------------
+    def _set_trim(self, db, ms):
+        self.trim = float(db)
+        self._apply_gain(ms)
+
+    def master_gain(self):
+        """melon-mix's master gain: preset level + scene trim; unity in bypass (= the dry guitar)."""
+        return 0.0 if self.bypassed else self.level + self.trim
+
+    def _apply_gain(self, ms):
+        if self.mix_ok():
+            self.mixer.gain(self.master_gain(), ms)
+
+    def set_level(self, db):
+        """The preset's level (dB): level match from the app. Save the preset to keep it."""
+        self.level = clamp_level(db)
+        self._apply_gain(50)
+        print(f"  preset level {self.level:+.1f} dB")
+        if not self.mix_ok():
+            self.notice("the preset level needs melon-mix (software/melon-mix)")
+        self.show_page()
+
+    def _stop_ramp(self):
+        if self.ramp is not None:
+            self.ramp.cancelled = True
+            self.ramp = None
+
+    def save_scene(self, n, name=""):
+        n = int(n)
+        if not 0 <= n < scenes.SCENES:
+            raise ChainError("scenes are A to D")
+        if not self.chain:
+            raise ChainError("the chain is empty: add a block first")
+        old = self.scenes[n]
+        self.scenes[n] = scenes.capture(self.chain, self.scene_skip, name or (old or {}).get("name", ""), self.trim)
+        self.scene = n
+        print(f"  scene {scenes.label(n, self.scenes[n])} saved (save the preset to keep it)")
+        self.show_page()
+
+    def clear_scene(self, n):
+        n = int(n)
+        if not 0 <= n < scenes.SCENES:
+            raise ChainError("scenes are A to D")
+        self.scenes[n] = None
+        if self.scene == n:
+            self.scene = None
+        self.show_page()
+
+    def set_scene_trim(self, db):
+        """Level trim of the scene in use (dB). Saved into that scene."""
+        if self.scene is None or not self.scenes[self.scene]:
+            raise ChainError("recall or save a scene first")
+        db = min(max(float(db), scenes.TRIM_RANGE[0]), scenes.TRIM_RANGE[1])
+        self.scenes[self.scene]["trim"] = round(db, 2)
+        self._set_trim(db, 50)
+        if not self.mix_ok():
+            self.notice("scene level needs melon-mix (software/melon-mix)")
+        self.show_page()
+
+    def set_scene_ramp(self, seconds):
+        self.scene_ramp = scenes.clamp_ramp(seconds)
+        self.show_page()
+
+    def recall_scene(self, n):
+        n = int(n)
+        if not 0 <= n < scenes.SCENES or not self.scenes[n]:
+            raise ChainError(f"scene {scenes.LETTERS[n] if 0 <= n < 4 else n} is empty (save it in the app)")
+        self._stop_ramp()
+        sc = self.scenes[n]
+        plan = scenes.plan(sc, self.chain, self.scene_skip)
+        ramp = self.scene_ramp
+        moving = []
+        for b, moves, on in plan:
+            if on is True:
+                self.set_block_on(b, True)            # switched on at the start
+            jumps = {k: m for k, m in moves.items() if not (ramp and scenes.continuous(m[0]))}
+            for c, frm, to in jumps.values():
+                b.values[c.key] = to
+                self.send(c, to, b)
+            rest = {k: m for k, m in moves.items() if k not in jumps}
+            if rest:
+                moving.append((b, rest))
+        self.scene = n
+        self._set_trim(sc.get("trim", 0.0), int(ramp * 1000) if ramp else FADE_MS)
+        offs = [b for b, _, on in plan if on is False]
+        print(f"  scene {scenes.label(n, sc)}" + (f" (ramp {ramp:.1f} s)" if ramp else ""))
+        if moving:
+            self.ramp = scenes.Ramp(moving, ramp)
+            threading.Thread(target=self._run_ramp, args=(self.ramp, offs), daemon=True, name="scene-ramp").start()
+        else:
+            for b in offs:
+                self.set_block_on(b, False)
+        self.release_knobs()
+        self.show_page()
+
+    def _run_ramp(self, ramp, offs):
+        while True:
+            time.sleep(scenes.STEP)
+            with self.lock:
+                if ramp.cancelled:
+                    return
+                t, vals = ramp.values_at()
+                for b, c, v in vals:
+                    if b in self.chain and abs(b.values.get(c.key, c.default) - v) > 1e-9:
+                        b.values[c.key] = v
+                        self.send(c, v, b)
+                if t >= 1.0:
+                    for b in offs:                    # switched off at the end (trails let them ring)
+                        if b in self.chain:
+                            self.set_block_on(b, False)
+                    if self.ramp is ramp:
+                        self.ramp = None
+                    if self.mode == "play":
+                        self.show_page()
+                    return
+
+    def step_scene(self, delta):
+        """Footswitch 2: the next / previous scene that holds something."""
+        used = [i for i, sc in enumerate(self.scenes) if sc]
+        if not used:
+            return self.notice("no scenes in this preset (save them in the app: Sound > Scenes)")
+        if self.scene in used:
+            nxt = used[(used.index(self.scene) + delta) % len(used)]
+        else:
+            nxt = used[0] if delta > 0 else used[-1]
+        self.recall_scene(nxt)
 
     # --- chain editing ---
     def _block_index(self, i):
@@ -637,10 +976,44 @@ class Pedal:
 
     def block_on(self, i, on=None):
         b = self.chain[self._block_index(i)]
-        b.on = (not b.on) if on is None else bool(on)
-        self.apply_bypass(b)
-        print(f"  block {self.chain.index(b) + 1} {b.plugin.name}: {'ON' if b.on else 'off'}")
+        self.set_block_on(b, (not b.on) if on is None else bool(on))
+        print(f"  block {self.chain.index(b) + 1} {b.plugin.name}: {'ON' if b.on else 'off'}"
+              + (" (letting it ring)" if b.inst in self.ring else ""))
         self.show_page()
+
+    # --- trails: a delay / reverb switched off lets its tail ring --------------------------------
+    def trails(self, b):
+        return self.hw.trails and b.category in TRAIL_CATEGORIES and not self.bypassed
+
+    def set_block_on(self, b, on):
+        """Switch a block on/off. A delay or reverb switched off (trails on, the default) stops getting the
+        input but keeps sounding for TRAIL_SECONDS while the dry signal goes around it; then it is bypassed."""
+        was = b.on
+        b.on = bool(on)
+        if b.on:
+            if b.inst in self.ring:
+                self.ring.discard(b.inst)
+                self.route()
+            self.apply_bypass(b)
+        elif was and self.trails(b):
+            self.ring.add(b.inst)
+            gen = self.ring_gen.get(b.inst, 0) + 1
+            self.ring_gen[b.inst] = gen
+            self.route()
+            t = threading.Timer(TRAIL_SECONDS, self._ring_end, (b, gen))
+            t.daemon = True
+            t.start()
+        else:
+            self.apply_bypass(b)
+
+    def _ring_end(self, b, gen):
+        with self.lock:
+            if self.ring_gen.get(b.inst) != gen or b.inst not in self.ring:
+                return
+            self.ring.discard(b.inst)
+            if b in self.chain:
+                self.apply_bypass(b)        # bypassed first, then fed again: no burst of effect
+                self.route()
 
     def select_block(self, i):
         self.cur = self._block_index(i)
@@ -652,7 +1025,9 @@ class Pedal:
     def save_preset(self, slot, name):
         if not self.chain:
             raise ChainError("the chain is empty: add a block before saving")
-        self.presets.put(slot, name, self.chain, self.cur)
+        self.presets.put(slot, name, self.chain, self.cur,
+                         extra={"scenes": self.scenes, "scene": self.scene, "scene_ramp": self.scene_ramp,
+                                "level": round(self.level, 2)})
         self.slot = slot
 
     # --- plugin presets: the selected block's plugin, like its preset row on the computer ---
@@ -664,7 +1039,7 @@ class Pedal:
         """The block's current sound, as a plugin preset would store it."""
         libs = self._pp_libs(b)
         return {"values": {c.key: b.values[c.key] for c in b.plugin.controls
-                           if c.short_id not in libs and c.short_id != "bypass"},
+                           if c.short_id not in libs and c.short_id != "bypass" and not levels.managed(b.plugin, c)},
                 "files": {c.key: b.files.get(c.key) for c in b.plugin.controls if c.short_id in libs}}
 
     def _pp_from_entry(self, b, e):
@@ -715,6 +1090,7 @@ class Pedal:
         for c in b.plugin.controls:
             if c.key in files and files[c.key] != b.files.get(c.key):
                 self.set_file(c, files[c.key], b)
+        self.apply_levels()                          # a plugin preset doesn't decide the gain staging
         b.preset = e["name"]
         b.preset_ref = self._pp_ref(b)
         missing = [k for k, v in files.items() if v is None and e.get("file")]
@@ -903,6 +1279,52 @@ class Pedal:
             self.set_bypass(self._foot_prev)     # the press that became a hold doesn't switch bypass
         self.enter_tuner()
 
+    # --- footswitch 2 (V2 with two footswitches): press = next scene, hold = previous scene ---
+    def foot2_press(self):
+        if self.tuner_block is not None:
+            return self.exit_tuner()
+        self.step_scene(+1)
+
+    def foot2_hold(self):
+        if self.tuner_block is None:
+            self.step_scene(-1)
+
+    # --- melon-mix came or went: connect through it / around it ---
+    def mixer_changed(self, ok):
+        with self.lock:
+            if ok:
+                self.mixer.fade_to(self.mix_side, 0)       # a restarted melon-mix starts on side A, at 0 dB
+                self.mixer.gain(self.master_gain(), 0)
+            else:
+                self.fading and self._finish_fade()
+            self.route()
+
+    # --- TONE3000: a download asked for by the app is in the library ---
+    def t3k_done(self, kind, rel, model_id=None):
+        """Put the file into the blocks of the current sound that were waiting for it (a preset's missing file:
+        the same path, or the same TONE3000 model under a new name)."""
+        for m in list(self.missing):
+            same_model = model_id not in (None, "") and str(m.get("model_id")) == str(model_id)
+            if m["kind"] != kind or not (m["path"] == rel or same_model):
+                continue
+            b = next((x for x in self.chain if x.inst == m["block"]), None)
+            c = next((c for c in b.plugin.controls if c.key == m["key"]), None) if b else None
+            if c is not None:
+                self.lib_of(c).refresh()
+                self.set_file(c, rel, b)
+                print(f"  {b.short_name}: {rel} (fetched from TONE3000)")
+        if self.mode == "play":
+            self.show_page()
+
+    # --- clip indicator (melon-mix peaks >= 0.98 of full scale) ---
+    def on_clip(self, where):
+        """Input or output clipped: LED flash, LCD header, apps."""
+        with self.lock:
+            self.clips[where] = self.clips.get(where, 0) + 1
+            self.clip_until = time.monotonic() + CLIP_FLASH
+            print(f"! clip at the {'input' if where == 'in' else 'output'}")
+            self.display.clip(where, self.clips)
+
     def enter_tuner(self):
         pl = self.tuner_plugin()
         if pl is None:
@@ -976,6 +1398,12 @@ class Pedal:
         self.hw.save()
         self.display.set_flip(self.hw.flip)
         print(f"  screen {'flipped 180°' if self.hw.flip else 'not flipped'}")
+
+    def set_theme(self, key):
+        self.hw.set_theme(key)
+        self.hw.save()
+        self.display.set_theme(self.hw.theme)
+        print(f"  theme: {dict(hardware.THEMES)[self.hw.theme]}")
 
     def set_knob_map(self, k, turn=None, press=None, reverse=None):
         self.hw.set_knob(k, turn, press, reverse)
@@ -1354,27 +1782,122 @@ class Pedal:
         self.release_knobs()
         self.show_page()
 
-    def midi(self, line):
-        m = CC_LINE.search(line)
-        if not m:
+    def program_change(self, program):
+        """MIDI Program Change (any channel), as set in the hardware settings ("pc", hardware.py)."""
+        mode = self.hw.pc
+        if mode == "off":
             return
-        _, cc, value = map(int, m.groups())
+        if mode == "chain":
+            if program >= SLOTS:
+                return self.notice(f"Program Change {program}: there are {SLOTS} presets (0-{SLOTS - 1})")
+            if not self.presets.get(program):          # no blank chain from MIDI in the middle of a song
+                return self.notice(f"Program Change {program}: preset {label(program)} is empty")
+            if self.tuner_block is not None:
+                self.exit_tuner()
+            self.mode = "play"
+            print(f"  MIDI Program Change {program} -> preset {label(program)}")
+            if not self.load_preset(program):
+                self.notice("a plugin of this preset is not installed")
+        elif mode == "plugin":
+            entries = self.pp_entries()
+            if not 0 <= program < len(entries):
+                return self.notice(f"Program Change {program}: {self.plugin.name} has {len(entries)} presets")
+            self.mode = "play"
+            print(f"  MIDI Program Change {program} -> {self.plugin.name} preset {entries[program]['name']}")
+            self.load_plugin_preset(program)
+        elif mode == "scene":
+            self.recall_scene(program % scenes.SCENES)
+
+    def midi(self, line, src=""):
+        """One aseqdump line from MIDI port `src` (its name; "" = stdin / unknown).
+
+        The NexFoot's knob CCs turn / press knobs A-D; every other Control / Program Change goes
+        through the MIDI map (midi_map.py): presets, scenes, bypass. A Program Change no rule takes
+        does what the Program Change setting says (hw.pc: chain preset / plugin preset / scene / off)."""
+        m = CC_LINE.search(line)
+        pc = None if m else PC_LINE.search(line)
+        if not m and not pc:
+            return
         with self.lock:
             try:
-                if cc in TURN_CC:
-                    self.turn(TURN_CC.index(cc), value)
-                elif cc in PRESS_CC:
-                    k = PRESS_CC.index(cc)
-                    pressed = value < 64 if PRESS_LOW else value >= 64
-                    if pressed and not self.down[k]:
-                        self.press_down(k)
-                    elif not pressed and self.down[k]:
-                        self.press_up(k)
+                if m:
+                    ch, cc, value = map(int, m.groups())
+                    if self.midi_listener:
+                        self.midi_listener({"src": src, "type": "cc", "ch": ch + 1, "num": cc, "value": value})
+                    if self._knob_source(src) and (cc in TURN_CC or cc in PRESS_CC):
+                        if cc in TURN_CC:
+                            self.turn(TURN_CC.index(cc), value)
+                        else:
+                            k = PRESS_CC.index(cc)
+                            pressed = value < 64 if PRESS_LOW else value >= 64
+                            if pressed and not self.down[k]:
+                                self.press_down(k)
+                            elif not pressed and self.down[k]:
+                                self.press_up(k)
+                        return
+                    rule = self.midi_map.match("cc", ch + 1, cc, value, src)
+                    program = None
+                else:
+                    ch, program = map(int, pc.groups())
+                    if self.midi_listener:
+                        self.midi_listener({"src": src, "type": "pc", "ch": ch + 1, "num": program, "value": 0})
+                    rule = self.midi_map.match("pc", ch + 1, program, 0, src)
+                    if rule is None:                  # no rule for it: the Program Change setting (Setup)
+                        return self.program_change(program)
+                if rule:
+                    self.midi_action(rule, program, src)
             except ChainError as e:
                 self.mode = "play"
                 self.notice(str(e))
                 self.show_page()
 
+    @staticmethod
+    def _knob_source(src):
+        """The controller whose knob CCs are the pedal's knobs A-D (the NexFoot), or stdin."""
+        s = (src or "").lower()
+        return not s or any(k in s for k in KNOB_CONTROLLERS)
+
+    def midi_action(self, rule, program=None, src=""):
+        """Do what a MIDI map rule says (under the pedal lock)."""
+        act = rule["action"]
+        who = f" ({src})" if src else ""
+        if act in ("bypass", "bypass_on", "bypass_off"):
+            if self.tuner_block is not None:
+                self.exit_tuner()
+            on = {"bypass": not self.bypassed, "bypass_on": True, "bypass_off": False}[act]
+            print(f"MIDI{who}: {midi_map.describe(rule)}")
+            self.set_bypass(on)
+            return
+        if act == "scene":
+            print(f"MIDI{who}: {midi_map.describe(rule)}")
+            if self.tuner_block is not None:
+                self.exit_tuner()
+            self.mode = "play"
+            self.recall_scene(rule["slot"])
+            return
+        if act == "preset_next" or act == "preset_prev":
+            slot = self._next_preset(1 if act == "preset_next" else -1)
+            if slot is None:
+                return self.notice("No presets saved yet")
+        else:                                       # "preset": a fixed slot
+            slot = rule["slot"]
+        if not self.presets.get(slot):
+            return self.notice(f"Preset {label(slot)} is empty")
+        print(f"MIDI{who}: {midi_map.describe(rule, label)} -> {label(slot)}")
+        if self.tuner_block is not None:
+            self.exit_tuner()
+        self.mode = "play"
+        if not self.load_preset(slot):
+            self.notice("A plugin of this preset is not installed")
+
+    def _next_preset(self, step):
+        """The next / previous saved preset from the current one (wraps; empty slots are skipped)."""
+        start = self.slot if self.slot is not None else (-1 if step > 0 else 0)
+        for n in range(1, SLOTS + 1):
+            slot = (start + step * n) % SLOTS
+            if self.presets.get(slot):
+                return slot
+        return None
 
 def main():
     ap = argparse.ArgumentParser(prog="melon_pedald", description="Melon pedal test controller (NexFoot + mod-host)")
@@ -1382,7 +1905,9 @@ def main():
     ap.add_argument("--preset", type=int, help="start with this preset (1-24)")
     ap.add_argument("--match", default="melon", help="only cycle through plugins containing this text ('' = all)")
     ap.add_argument("--lv2-dir", action="append", help="LV2 folder to scan (default: ~/.lv2 and system folders)")
-    ap.add_argument("--midi-port", default="Nexfoot MIDI:1", help="ALSA MIDI port of the controller")
+    ap.add_argument("--midi-port", default="Nexfoot MIDI:1",
+                    help="the controller whose knob CCs are knobs A-D (its ALSA client name counts; every "
+                         "MIDI input is read, the others go through the MIDI map)")
     ap.add_argument("--capture", default=None,
                     help="JACK input(s), comma separated (default: the last choice for this interface, "
                          "else melon-audio's)")
@@ -1421,6 +1946,11 @@ def main():
                          "swap A and B of an encoder that counts the wrong way")
     ap.add_argument("--gpio-footswitch", type=int, default=gpio_input.FOOTSWITCH, help="BCM pin (0 = none)")
     ap.add_argument("--gpio-led", type=int, default=gpio_input.LED_PIN, help="BCM pin (0 = none)")
+    ap.add_argument("--gpio-footswitch2", type=int, default=gpio_input.FOOTSWITCH2,
+                    help="BCM pin of a second footswitch (scenes: press = next, hold = previous; V2: 7; 0 = none)")
+    ap.add_argument("--gpio-led2", type=int, default=gpio_input.LED2_PIN, help="BCM pin of LED 2 (0 = none)")
+    ap.add_argument("--mix-port", type=int, default=5603,
+                    help="UDP port of melon-mix (crossfades, scene level, clip meter; 0 = don't use it)")
     ap.add_argument("-v", "--verbose", action="store_true", help="show every mod-host command")
     args = ap.parse_args()
     for name, target in (("--turn-cc", TURN_CC), ("--press-cc", PRESS_CC)):
@@ -1430,6 +1960,9 @@ def main():
         target[:] = nums
     global PRESS_LOW
     PRESS_LOW = not args.press_high
+    knob_client = args.midi_port.rsplit(":", 1)[0].strip().lower()
+    if knob_client and not knob_client.isdigit() and knob_client not in KNOB_CONTROLLERS:
+        KNOB_CONTROLLERS.append(knob_client)
 
     plugins = catalog.scan(args.lv2_dir, args.match)
     if not plugins:
@@ -1467,7 +2000,9 @@ def main():
     meter = None if (args.fake or args.no_dsp_meter) else open_meter()
 
     display = Display(enabled=not args.no_lcd)
-    hub = RemoteHub(port=args.remote_port) if args.remote_port else None
+    lcd = display                        # the LCD alone (short notices the apps don't need as errors)
+    hub = (RemoteHub(port=args.remote_port, bt_midi_path=None if args.fake else bt_midi.BT_PATH)
+           if args.remote_port else None)
     if hub:
         display = hub.wrap(display)      # LCD updates also go to the apps
     store = PresetStore(args.presets)
@@ -1481,7 +2016,9 @@ def main():
     pedal = Pedal(engine, plugins, capture, playback, display, store, costs, meter,
                   split=SplitStore(SPLIT_PATH if not args.fake else None))
     pedal.hw = hardware.HardwareSettings(hardware.HARDWARE_PATH if not args.fake else None)
+    pedal.midi_map = midi_map.MidiMap(midi_map.MIDI_PATH if not args.fake else None)
     display.set_flip(pedal.hw.flip)      # through the app wrapper too (an attribute set would stay on the wrapper)
+    display.set_theme(pedal.hw.theme)
     pedal.recorder = recorder.Recorder(folder=args.rec_dir or None,
                                        on_end=lambda msg: pedal.safely(pedal.rec_ended, msg))
     if args.rec_http_port and not args.fake:
@@ -1495,6 +2032,33 @@ def main():
         print("! no audio interface: running silent (JACK dummy driver) until one is plugged in")
         display.notice("No audio interface - plug one in")
     pedal.ports = ports
+    if args.mix_port and not args.fake:
+        pedal.mixer = Mixer(port=args.mix_port)
+        pedal.mixer.ping()
+        pedal.mixer.on_change = pedal.mixer_changed
+        watch = ClipWatch(pedal.mixer, pedal.on_clip, inputs_used=lambda: len(pedal.capture))
+
+        def level_live(live):
+            """Live levels: LCD header meter (during a check or when switched on) and the apps' Levels screen."""
+            m = pedal.level_meter
+            lcd.meter(live if live is not None and (m.check is not None or m.lcd) else None)
+            if live is not None and hub and time.monotonic() < m.watch_until:
+                hub.broadcast({"ev": "levels", **live})
+
+        def level_result(r):
+            lcd.meter(None)
+            lcd.meter_result({"good": "IN OK", "hot": "IN HOT", "clip": "IN CLIP", "low": "IN LOW",
+                              "very_low": "IN LOW", "none": "NO INPUT"}.get(r["verdict"], ""), r["verdict"] == "good")
+            if hub:
+                hub.broadcast({"ev": "level_check", **r})
+
+        pedal.level_meter = level_meter.LevelMeter(pedal, on_live=level_live, on_result=level_result)
+        watch.meter = pedal.level_meter
+        watch.start()
+    if hub:
+        pedal.t3k = tone3000.Tone3000(pedal.libs, on_event=hub.broadcast)
+    if pedal.input_dbu is not None:
+        print(f"Melon NAM input calibration: interface level {pedal.input_dbu:+.1f} dBu (INPUT_DBU)")
     pedal_ref.append(pedal)
     if hub:
         try:
@@ -1524,9 +2088,10 @@ def main():
     if not (args.no_gpio or args.fake):
         try:
             gpio = gpio_input.GpioControls(pedal, gpio_input.parse_pins(args.gpio_encoders),
-                                           args.gpio_footswitch, args.gpio_led)
+                                           args.gpio_footswitch, args.gpio_led, args.gpio_footswitch2, args.gpio_led2)
             pedal.gpio_ok = True
-            print(f"GPIO: encoders {args.gpio_encoders}, footswitch {args.gpio_footswitch}, LED {args.gpio_led}")
+            print(f"GPIO: encoders {args.gpio_encoders}, footswitch {args.gpio_footswitch}, LED {args.gpio_led}"
+                  + (f", footswitch 2 {args.gpio_footswitch2} (scenes)" if args.gpio_footswitch2 else ""))
             for k, m in enumerate(pedal.hw.knobs):
                 if m != {"turn": k, "press": k, "reverse": False}:
                     print(f"  knob {k + 1}: turn = encoder {m['turn'] + 1}{' (reversed)' if m['reverse'] else ''}, "
@@ -1534,52 +2099,40 @@ def main():
         except Exception as e:
             print(f"! GPIO controls off: {e!r} (--no-gpio hides this)")
 
-    if meter:
-        def dsp_header():
-            """Keep the LCD header's "DSP nn%" live (only sends when it changes by 1 % or more)."""
-            last = None
-            while True:
-                time.sleep(1.0)
-                v = round(meter.load())
-                if last is None or abs(v - last) >= 1:
-                    last = v
-                    display.dsp_load(v)
-        threading.Thread(target=dsp_header, daemon=True, name="dsp-header").start()
-
-    proc = [None]
-
-    def midi_lines():
-        """aseqdump lines; waits (keeping the plugin loaded) while the controller is missing."""
-        waiting = False
+    def dsp_header():
+        """Keep the LCD header's "DSP nn%" and CPU temperature live (sends only on a change of 1 or more)."""
+        last_load = last_temp = None
         while True:
-            cmd = ["aseqdump", "-p", args.midi_port]
-            if shutil.which("stdbuf"):
-                cmd = ["stdbuf", "-oL"] + cmd  # line-buffered, so knob moves arrive at once
-            proc[0] = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                                       stderr=subprocess.STDOUT, text=True, bufsize=1)
-            connected = False
-            for line in proc[0].stdout:
-                if "Invalid port" in line or "Cannot connect" in line:
-                    break
-                if not connected:
-                    connected = True
-                    if waiting:
-                        print(f"MIDI: {args.midi_port} connected")
-                    waiting = False
-                    display.midi(True)
-                yield line
-            proc[0].wait()
-            if not waiting:
-                print(f"MIDI: waiting for {args.midi_port} (plug in / switch on the controller; "
-                      f"`aconnect -l` lists the ports)")
-                waiting = True
-                display.midi(False)
-            time.sleep(2)
+            time.sleep(1.0)
+            if meter:
+                v = round(meter.load())
+                if last_load is None or abs(v - last_load) >= 1:
+                    last_load = v
+                    display.dsp_load(v)
+            t = cpu_temp()
+            if t is not None and (last_temp is None or abs(t - last_temp) >= 1):
+                last_temp = t
+                display.temp(t)
+    threading.Thread(target=dsp_header, daemon=True, name="dsp-header").start()
 
+    def ports_changed(ports, new, gone):
+        """A MIDI controller came or went (USB plug, Bluetooth connect): LCD icon, notice, apps."""
+        with pedal.lock:
+            pedal.midi_ports = ports
+            display.midi(bool(ports))
+            for n in new:
+                lcd.notice(f"MIDI: {n} connected")
+            for n in gone:
+                lcd.notice(f"MIDI: {n} disconnected")
+        if hub:
+            hub.midi_ports_changed()
+
+    midi_in = midi_input.MidiInput(on_ports=ports_changed)
+    pedal.midi_input = midi_in
     try:
-        source = sys.stdin if args.stdin else midi_lines()
-        for line in source:
-            pedal.midi(line)
+        source = ((None, line) for line in sys.stdin) if args.stdin else midi_in.lines()
+        for src, line in source:
+            pedal.midi(line, src or "")
     except KeyboardInterrupt:
         print()
     except ModHostError as e:
@@ -1592,8 +2145,7 @@ def main():
         if gpio:
             gpio.close()
         display.stopped()
-        if proc[0]:
-            proc[0].terminate()
+        midi_in.stop()
         try:
             engine.unload()
         except Exception:

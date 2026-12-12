@@ -13,7 +13,8 @@ import socket
 import threading
 import time
 
-MAX_INSTANCES = 12              # 10 chain blocks + the split-output cab + the footswitch tuner (chain.SPLIT_INST, TUNER_INST)
+MAX_INSTANCES = 22              # 2 x 10 chain blocks (a preset crossfade builds the new chain beside the old one)
+                                # + the split-output cab + the footswitch tuner (chain.SPLIT_INST, TUNER_INST)
 
 
 class ModHostError(RuntimeError):
@@ -96,16 +97,9 @@ class ModHost:
         for inst in list(self.instances):
             self.remove(inst)
 
-    def route(self, insts, capture, playback, split=None, tap=None, mute=False):
-        """Connect capture -> instance 1 -> instance 2 -> ... -> playback (no instances: dry).
-
-        split: instance of a cab for the split output, or None. With it (and two or more outputs) the
-        chain's left output goes to playback[0] only, and also through the split instance to playback[1]:
-        Left = the chain as it is, Right = the chain + cab.
-
-        tap: instance fed straight from the (first) input, its outputs left unconnected (the footswitch tuner).
-        mute: nothing goes to the outputs (tuner: the chain keeps running, silent)."""
-        want, prev = [], list(capture)
+    def _path(self, insts, capture, playback, split=None, ring=()):
+        """Links of one chain: capture -> instances in series -> playback (see route())."""
+        want, prev, ringing = [], list(capture), []
         for inst in insts:
             plugin = self.instances.get(inst)
             if plugin is None:
@@ -113,7 +107,15 @@ class ModHost:
             fx = f"effect_{inst}"
             ins = [f"{fx}:{p}" for p in plugin.audio_in]
             outs = [f"{fx}:{p}" for p in plugin.audio_out]
+            if inst in ring:
+                # "let ring" (trails): not fed any more, its tail joins the dry signal into the next stage
+                if outs:
+                    ringing.append(outs)
+                continue
             want += link_ports(prev, ins)
+            for r in ringing:
+                want += link_ports(r, ins)
+            ringing = []
             prev = outs or prev
         cab = self.instances.get(split) if split is not None else None
         if cab is not None and len(playback) >= 2 and cab.audio_in and cab.audio_out:
@@ -121,14 +123,38 @@ class ModHost:
             want.append((prev[0], playback[0]))                                     # L: the chain
             want += link_ports(prev[:1], [f"{fx}:{p}" for p in cab.audio_in])      # chain (left) -> cab
             want.append((f"{fx}:{cab.audio_out[0]}", playback[1]))                  # R: chain + cab
+            for r in ringing:
+                want.append((r[0], playback[0]))
+                want += link_ports(r[:1], [f"{fx}:{p}" for p in cab.audio_in])
         else:
             want += link_ports(prev, list(playback))
+            for r in ringing:
+                want += link_ports(r, list(playback))
+        return want
+
+    def route(self, insts, capture, playback, split=None, tap=None, mute=False, ring=(), extra=(), also=()):
+        """Connect capture -> instance 1 -> instance 2 -> ... -> playback (no instances: dry).
+
+        split: instance of a cab for the split output, or None. With it (and two or more outputs) the
+        chain's left output goes to playback[0] only, and also through the split instance to playback[1]:
+        Left = the chain as it is, Right = the chain + cab.
+
+        tap: instance fed straight from the (first) input, its outputs left unconnected (the footswitch tuner).
+        mute: nothing goes to the outputs (tuner: the chain keeps running, silent).
+        ring: instances that "let ring" (delay / reverb switched off with trails): their input is not fed,
+        their output still goes on, beside the dry signal that now goes around them.
+        extra: links that are always made (melon-mix's outputs -> the real outputs, input -> its meter).
+        also: more chains [(instances, outputs)], fed from the same capture (a preset crossfade: the old and
+        the new chain play at the same time into the two sides of melon-mix)."""
+        want = self._path(insts, capture, playback, split, ring)
+        for more, outs in also:
+            want += self._path(more, capture, outs)
         if mute:
-            want = [l for l in want if l[1] not in playback]
+            want = [l for l in want if l[1] not in playback and not any(l[1] in o for _, o in also)]
         tp = self.instances.get(tap) if tap is not None else None
         if tp is not None and capture and tp.audio_in:
             want += link_ports(list(capture)[:1], [f"effect_{tap}:{p}" for p in tp.audio_in])
-        want = set(want)
+        want = set(want) | set(extra)
         for a, b in sorted(self.links - want):
             self.cmd(f"disconnect {a} {b}")
         for a, b in sorted(want - self.links):

@@ -4,6 +4,7 @@ Variant: HIFIBERRY WEDGE (v0.2). Audio through the HiFiBerry DAC2 ADC Pro HAT on
 
     python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py            # STLs next to this script
     python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --preview  # + preview PNGs + clearance report
+    python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --footswitches 2   # two-footswitch test lid
 
 Needs numpy, scipy and matplotlib (no CAD program).
 
@@ -71,15 +72,21 @@ def z_under(y):
 
 
 # --- lid: controls. Positions are (x, y) seen from straight above ------
-# Knob order matches the LCD tiles: 1 front-left, 2 front-right, 3 back-left, 4 back-right
+# Knob order matches the LCD tiles (2026-12-08): 1 back-left, 2 back-right, 3 front-left, 4 front-right,
+# i.e. 1 2 on the row farthest from the player ("top") and 3 4 next to the screen, like K1 K2 / K3 K4 on screen
 # v0.3 layout (2026-11-24): 2.8" screen in the middle, the four knobs in a 2 x 2 grid at the back (like the PoC)
-KNOBS = [(-24.0, 33.0), (24.0, 33.0), (-24.0, 55.0), (24.0, 55.0)]
+KNOBS = [(-24.0, 55.0), (24.0, 55.0), (-24.0, 33.0), (24.0, 33.0)]
 ENC_HOLE = 7.6            # EC11 M7 bushing
 ENC_POCKET = 13.6         # square pocket under the lid for the EC11 body -> lid is 2 mm there
 ENC_LID_T = 2.0
-FOOT_XY = (0.0, -50.0)
+# Footswitches (2026-12-08): 1 = centred (v0.5 layout), 2 = side by side (--footswitches 2).
+# Two switches 50 mm apart fit the 100 mm box (25 mm from each side); 60 mm would need a ~120 mm box.
+# Each switch gets its own LED straight behind it. Only the lid changes; the tray is the same.
+FOOTSWITCHES = 1
+FOOT_SPACING = 50.0       # centre-to-centre with 2 footswitches
+FOOT_Y = -50.0
 FOOT_HOLE = 12.4          # soft-touch footswitch, 12 mm thread
-LED_XY = (0.0, -35.0)
+LED_Y = -35.0
 LED_HOLE = 6.2            # 3 mm LED chrome bezel (check yours: 5.0-6.5)
 LCD_C = (0.0, -3.0)       # LCD window centre
 LCD_VIEW = (58.0, 44.0)   # visible window (2.8" ILI9341 active area 57.6 x 43.2, landscape)
@@ -164,9 +171,30 @@ LID_PARTS = {
     "encoder 3": (*KNOBS[2], 13.6, 13.6, 13.0),
     "encoder 4": (*KNOBS[3], 13.6, 13.6, 13.0),
     "LCD module": (*LCD_C, 86.0, 50.0, 8.7),     # 2.8" ILI9341 board 86 x 50 x 8.7
-    "footswitch": (*FOOT_XY, 14.0, 14.0, 25.0),
-    "LED": (*LED_XY, 6.0, 6.0, 8.0),
 }
+
+
+def set_footswitches(n=FOOTSWITCHES, spacing=FOOT_SPACING):
+    """Footswitch and LED positions (FOOT_XYS, LED_XYS) and their LID_PARTS entries."""
+    global FOOTSWITCHES, FOOT_SPACING, FOOT_XYS, LED_XYS
+    if n not in (1, 2):
+        raise ValueError("1 or 2 footswitches")
+    xs = [0.0] if n == 1 else [-spacing / 2, spacing / 2]
+    half = spacing / 2 + 7.0                          # outer edge of the switch body (14 mm)
+    if n == 2 and half > HW - WALL - 1.0:
+        raise ValueError(f"footswitch spacing {spacing} mm does not fit the {W:.0f} mm box")
+    FOOTSWITCHES, FOOT_SPACING = n, spacing
+    FOOT_XYS = [(x, FOOT_Y) for x in xs]
+    LED_XYS = [(x, LED_Y) for x in xs]
+    for k in [k for k in LID_PARTS if k.startswith(("footswitch", "LED"))]:
+        del LID_PARTS[k]
+    for i, (f, l) in enumerate(zip(FOOT_XYS, LED_XYS)):
+        tag = "" if n == 1 else " " + "AB"[i]
+        LID_PARTS["footswitch" + tag] = (*f, 14.0, 14.0, 25.0)
+        LID_PARTS["LED" + tag] = (*l, 6.0, 6.0, 8.0)
+
+
+set_footswitches()
 
 
 # ======================================================= 2D geometry
@@ -418,7 +446,7 @@ def lid():
     part = Part("lid")
     P = lambda x, y: lid2d(x, y)
     through = [circle(*P(x, y), ENC_HOLE) for x, y in KNOBS]
-    through += [circle(*P(*FOOT_XY), FOOT_HOLE), circle(*P(*LED_XY), LED_HOLE)]
+    through += [circle(*P(*xy), FOOT_HOLE) for xy in FOOT_XYS] + [circle(*P(*xy), LED_HOLE) for xy in LED_XYS]
     bezel = rrect(*P(*LCD_C), *LCD_BEZEL, 2.5)
     view = rrect(*P(*LCD_C), *LCD_VIEW, 1.0)
     heads = [circle(*P(x, y), LID_SCREW_HEAD[0]) for x, y in LID_SCREWS]
@@ -427,7 +455,8 @@ def lid():
     for i, (x, y) in enumerate(KNOBS):
         numbers += text_rings(str(i + 1), *P(x + math.copysign(KNOB_NUMBER_DX, x), y + KNOB_NUMBER_DY), 4.0)
     pockets = [rrect(*P(x, y), ENC_POCKET, ENC_POCKET, 1.5) for x, y in KNOBS]
-    pockets += [circle(*P(*FOOT_XY), FOOT_HOLE), circle(*P(*LED_XY), LED_HOLE), rrect(*P(*LCD_C), *LCD_POCKET, 1.0)]
+    pockets += [circle(*P(*xy), FOOT_HOLE) for xy in FOOT_XYS] + [circle(*P(*xy), LED_HOLE) for xy in LED_XYS]
+    pockets += [rrect(*P(*LCD_C), *LCD_POCKET, 1.0)]
     mx, my = LCD_C[0] + LCD_MOUNT_OFFSET[0], LCD_C[1] + LCD_MOUNT_OFFSET[1]
     standoffs = [circle(*P(mx + sx * LCD_MOUNT_HOLES[0] / 2, my + sy * LCD_MOUNT_HOLES[1] / 2), LCD_MOUNT_HOLE)
                  for sx in (-1, 1) for sy in (-1, 1)]     # through holes for the LCD standoffs
@@ -559,11 +588,19 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--preview", action="store_true", help="also write preview PNGs")
     ap.add_argument("--out", default=OUT_DIR)
+    ap.add_argument("--footswitches", type=int, choices=(1, 2), default=FOOTSWITCHES,
+                    help="1 = centred (default), 2 = side by side; the 2-switch lid is written as melon-pedal-lid-2fs.stl")
+    ap.add_argument("--foot-spacing", type=float, default=FOOT_SPACING,
+                    help=f"centre-to-centre distance with 2 footswitches (default {FOOT_SPACING:.0f} mm)")
     args = ap.parse_args()
+    set_footswitches(args.footswitches, args.foot_spacing)
+    suffix = "" if FOOTSWITCHES == 1 else "-2fs"
     os.makedirs(args.out, exist_ok=True)
     print(f"label font: {FONT.get_file()}")
     print(f"slope: {math.degrees(ALPHA):.1f} deg, {H_FRONT:.0f} -> {H_BACK:.0f} mm")
-    parts = [(tray(), "melon-pedal-tray.stl"), (lid(), "melon-pedal-lid.stl")]
+    if FOOTSWITCHES == 2:
+        print(f"footswitches: 2, {FOOT_SPACING:.0f} mm apart at x = {FOOT_XYS[0][0]:+.0f} / {FOOT_XYS[1][0]:+.0f}")
+    parts = [(tray(), "melon-pedal-tray.stl"), (lid(), f"melon-pedal-lid{suffix}.stl")]
     for part, fname in parts:
         check_closed(part)
         n = part.write_stl(os.path.join(args.out, fname))
@@ -574,7 +611,7 @@ def main():
         print(f"  {name:12s} {gap:5.1f} mm above {below}{flag}")
     if args.preview:
         from enclosure_preview import write_previews
-        write_previews([p for p, _ in parts], args.out)
+        write_previews([p for p, _ in parts], args.out, suffix)
 
 
 if __name__ == "__main__":

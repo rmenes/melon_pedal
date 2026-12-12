@@ -4,6 +4,12 @@
 - knobs: for each knob 1-4 (= NexFoot knobs A-D): which physical encoder turns it ("turn", 0-3 = the
   encoders in the order of --gpio-encoders), whether its direction is reversed, and which encoder's push
   switch presses it ("press", 0-3). Fixes wiring mix-ups in software: no soldering.
+- pc: what a MIDI Program Change does: "chain" (PC n = chain preset slot n + 1, the default), "plugin"
+  (PC n = plugin preset n of the selected block: 0 = Default, 1-10 = factory, 11 on = user presets in list
+  order), "scene" (PC 0-3 = scene A-D) or "off".
+- trails: a delay or reverb switched off (block off, or by a scene) lets its tail ring (default on).
+- theme: the screen's colours and boot animation, one per melon of the Melon branding (melon-display
+  themes.py). Not touched by "reset" (that is about wiring).
 
 File: ~/.config/melon-pedald/hardware.json
 """
@@ -12,6 +18,14 @@ import os
 
 HARDWARE_PATH = os.path.expanduser("~/.config/melon-pedald/hardware.json")
 KNOBS = 4
+PC_MODES = ("chain", "plugin", "scene", "off")
+# melon-display/melon_display/themes.py, same order (the app shows them in this order)
+THEMES = (("watermelon", "Watermelon"), ("canary-melon", "Canary Melon"), ("honeydew", "Honeydew"),
+          ("cantaloupe", "Cantaloupe"), ("santa-claus-melon", "Santa Claus Melon"),
+          ("charentais-melon", "Charentais Melon"), ("blood-melon", "Blood Melon"), ("gothic-melon", "Gothic Melon"),
+          ("synthwave-melon", "Synthwave Melon"))
+THEME_KEYS = tuple(k for k, _ in THEMES)
+DEFAULT_THEME = "watermelon"
 
 
 def default_knobs():
@@ -23,6 +37,9 @@ class HardwareSettings:
         self.path = path
         self.flip = False
         self.knobs = default_knobs()
+        self.pc = "chain"
+        self.trails = True
+        self.theme = DEFAULT_THEME
         self.load()
 
     def load(self):
@@ -39,6 +56,11 @@ class HardwareSettings:
         if not isinstance(data, dict):
             return
         self.flip = bool(data.get("flip", False))
+        if data.get("pc") in PC_MODES:
+            self.pc = data["pc"]
+        self.trails = bool(data.get("trails", True))
+        if data.get("theme") in THEME_KEYS:
+            self.theme = data["theme"]
         knobs = data.get("knobs")
         if isinstance(knobs, list):
             for k, m in enumerate(knobs[:KNOBS]):
@@ -71,9 +93,22 @@ class HardwareSettings:
         if reverse is not None:
             m["reverse"] = bool(reverse)
 
+    def set_pc(self, mode):
+        if mode not in PC_MODES:
+            raise ValueError(f"pc must be one of {', '.join(PC_MODES)}")
+        self.pc = mode
+
+    def set_theme(self, key):
+        if key not in THEME_KEYS:
+            raise ValueError(f"theme must be one of {', '.join(THEME_KEYS)}")
+        self.theme = key
+
     def reset(self):
         self.flip = False
         self.knobs = default_knobs()
+        self.pc = "chain"
+        self.trails = True
 
     def to_dict(self):
-        return {"flip": self.flip, "knobs": [dict(m) for m in self.knobs]}
+        return {"flip": self.flip, "knobs": [dict(m) for m in self.knobs], "pc": self.pc, "trails": self.trails,
+                "theme": self.theme}

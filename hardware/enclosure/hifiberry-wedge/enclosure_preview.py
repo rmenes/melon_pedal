@@ -149,7 +149,7 @@ def shade(parts, colors, view_dir, up, size=(900, 700), light=(0.4, -0.5, 0.8), 
     return img
 
 
-def write_previews(parts, out_dir):
+def write_previews(parts, out_dir, suffix=""):
     tray, lid = parts
     tcol, lcol = TRAY_COL * 1.9, np.clip(TRAY_COL * 2.6, 0, 1)
     lift = me.LID.n * 30                      # exploded view: lid lifted along its normal
@@ -168,7 +168,7 @@ def write_previews(parts, out_dir):
         ax.set_title(title, fontsize=10)
         ax.axis("off")
     fig.tight_layout()
-    p1 = os.path.join(out_dir, "preview-3d.png")
+    p1 = os.path.join(out_dir, f"preview-3d{suffix}.png")
     fig.savefig(p1, dpi=110)
     plt.close(fig)
 
@@ -177,7 +177,7 @@ def write_previews(parts, out_dir):
     # side sections with the parts inside
     for ax, x, title in ((axs[0], -30.0, "x = -30: knobs 1 + 3, Pi + HiFiBerry"),
                          (axs[1], 30.0, "x = +30: knobs 2 + 4, Pi USB ports, HAT jacks"),
-                         (axs[2], 0.0, "x = 0: footswitch, LED, LCD")):
+                         (axs[2], me.FOOT_XYS[0][0], f"x = {me.FOOT_XYS[0][0]:g}: footswitch, LED, LCD")):
         draw_cut(ax, tray, 0, x, TRAY_COL)
         draw_cut(ax, lid, 0, x, LID_COL)
         draw_parts_x(ax, x)
@@ -196,7 +196,7 @@ def write_previews(parts, out_dir):
     draw_cut(axs[8], tray, 0, me.HW - 1.5, TRAY_COL)
     finish(axs[8], "right wall: USB cut-out, sloped top edge")
     fig.tight_layout()
-    p2 = os.path.join(out_dir, "preview-sections.png")
+    p2 = os.path.join(out_dir, f"preview-sections{suffix}.png")
     fig.savefig(p2, dpi=100)
     plt.close(fig)
     print("previews:", p1, p2)
