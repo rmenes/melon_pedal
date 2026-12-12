@@ -276,6 +276,46 @@ data class MissingFile(val kind: String, val path: String, val toneId: Long?, va
 
 /** A TONE3000 download the pedal is doing (ev "t3k"). state: downloading / done / error. */
 data class T3kDownload(val modelId: String, val state: String, val path: String, val kind: String, val msg: String?)
+/** One MIDI input the pedal reads now (USB or Bluetooth), from ev "midi". */
+data class MidiPort(val addr: String, val name: String, val bt: Boolean)
+
+/** A Bluetooth MIDI controller the pedal remembers; [port] = its MIDI input when connected. */
+data class MidiDevice(val mac: String, val name: String, val connected: Boolean, val port: String?)
+
+/** A Bluetooth device found by a scan; [midi] = it offers the Bluetooth MIDI service. */
+data class MidiFound(val mac: String, val name: String, val midi: Boolean, val rssi: Int?)
+
+/**
+ * One line of the pedal's MIDI map (melon_pedald/midi_map.py): a Program Change or Control Change
+ * from a controller -> an action. [ch] 0 = any channel; [num] -1 = any program (PC only);
+ * [whenCc] "press" | "release" | "any" (CC only); [slot] for "preset"; [src] "" = any controller.
+ */
+data class MidiRule(
+    val type: String = "cc",
+    val ch: Int = 0,
+    val num: Int = 0,
+    val whenCc: String = "press",
+    val action: String = "preset_next",
+    val slot: Int = 0,
+    val src: String = "",
+)
+
+/** The last MIDI message the pedal received (ev "midi_in", only while the MIDI screen is open). */
+data class MidiIn(val src: String, val type: String, val ch: Int, val num: Int, val value: Int, val seq: Long)
+
+/** MIDI controllers and what they do (ev "midi"; Bluetooth fields like the Wi-Fi ones: only when changed). */
+data class MidiState(
+    val ports: List<MidiPort> = emptyList(),
+    val rules: List<MidiRule> = emptyList(),
+    val actions: List<Pair<String, String>> = emptyList(),   // id -> label
+    val slots: Int = 24,
+    val saved: List<MidiDevice> = emptyList(),
+    val found: List<MidiFound>? = null,       // null until a scan
+    val btAvailable: Boolean = true,
+    val btWhy: String = "",
+    val busy: String? = null,
+    val result: WifiResult? = null,
+)
 
 data class PedalState(
     val pedalName: String = "Melon Pedal",
@@ -327,6 +367,9 @@ data class PedalState(
     val t3kSupported: Boolean = false,
     val t3k: Map<String, T3kDownload> = emptyMap(),   // model id -> download
     val missing: List<MissingFile> = emptyList(),
+    val midiSupported: Boolean = false,       // pedal has the MIDI map / Bluetooth MIDI (hello "features" or ev "midi")
+    val midi: MidiState = MidiState(),
+    val midiIn: MidiIn? = null,
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -415,6 +458,61 @@ object Protocol {
     fun t3kDownload(url: String, token: String, format: String, tone: String, name: String, toneId: Long, modelId: Long) =
         op("t3k_download").put("url", url).put("token", token).put("format", format).put("tone", tone)
             .put("name", name).put("tone_id", toneId).put("model_id", modelId).toString()
+    fun midiStatus() = op("midi_status").toString()
+    fun midiScan() = op("midi_scan").toString()
+    fun midiAdd(mac: String, name: String) = op("midi_add").put("mac", mac).put("name", name).toString()
+    fun midiForget(mac: String) = op("midi_forget").put("mac", mac).toString()
+    fun midiWatch(on: Boolean) = op("midi_watch").put("on", on).toString()
+    fun midiMapReset() = op("midi_map_reset").toString()
+    fun midiMapSet(rules: List<MidiRule>) = op("midi_map_set").put("rules", JSONArray().apply {
+        rules.forEach { r ->
+            put(JSONObject().put("type", r.type).put("ch", r.ch).put("num", r.num).put("when", r.whenCc)
+                .put("action", r.action).put("slot", r.slot).put("src", r.src))
+        }
+    }).toString()
+
+    private fun applyMidi(m: MidiState, o: JSONObject): MidiState {
+        var n = m
+        o.optJSONArray("ports")?.let { arr ->
+            n = n.copy(ports = (0 until arr.length()).map {
+                arr.getJSONObject(it).let { p -> MidiPort(p.optString("addr"), p.optString("name"), p.optBoolean("bt")) }
+            })
+        }
+        o.optJSONArray("rules")?.let { arr ->
+            n = n.copy(rules = (0 until arr.length()).map {
+                arr.getJSONObject(it).let { r ->
+                    MidiRule(
+                        type = r.optString("type", "cc"), ch = r.optInt("ch"), num = r.optInt("num"),
+                        whenCc = r.optString("when", "press"), action = r.optString("action"),
+                        slot = r.optInt("slot"), src = r.optString("src", ""),
+                    )
+                }
+            })
+        }
+        o.optJSONArray("actions")?.let { arr ->
+            n = n.copy(actions = (0 until arr.length()).map { arr.getJSONArray(it).let { a -> a.optString(0) to a.optString(1) } })
+        }
+        if (o.has("slots")) n = n.copy(slots = o.optInt("slots", 24))
+        o.optJSONArray("saved")?.let { arr ->
+            n = n.copy(saved = (0 until arr.length()).map {
+                arr.getJSONObject(it).let { d ->
+                    MidiDevice(d.optString("mac"), d.optString("name"), d.optBoolean("connected"), optStr(d, "port"))
+                }
+            })
+        }
+        o.optJSONArray("found")?.let { arr ->
+            n = n.copy(found = (0 until arr.length()).map {
+                arr.getJSONObject(it).let { d ->
+                    MidiFound(d.optString("mac"), d.optString("name"), d.optBoolean("midi"),
+                              if (d.isNull("rssi")) null else d.optInt("rssi"))
+                }
+            })
+        }
+        o.optJSONObject("bt")?.let { b -> n = n.copy(btAvailable = b.optBoolean("available", true), btWhy = b.optString("why", "")) }
+        if (o.has("busy")) n = n.copy(busy = optStr(o, "busy"))
+        if (o.has("result")) n = n.copy(result = o.optJSONObject("result")?.let { WifiResult(it.optBoolean("ok"), it.optString("msg")) })
+        return n
+    }
 
     fun wifiStatus() = op("wifi_status").toString()
     fun wifiScan() = op("wifi_scan").toString()
@@ -556,7 +654,8 @@ object Protocol {
                        recDeleteSupported = s.recDeleteSupported || has("rec_delete"),
                        scenesSupported = s.scenesSupported || has("scenes"),
                        bufferSupported = s.bufferSupported || has("buffer"),
-                       t3kSupported = s.t3kSupported || has("t3k"))
+                       t3kSupported = s.t3kSupported || has("t3k"),
+                       midiSupported = s.midiSupported || has("midi"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -797,6 +896,11 @@ object Protocol {
             }
             "bypass" -> s.copy(bypass = o.optBoolean("on"))
             "wifi" -> s.copy(wifi = applyWifi(s.wifi, o))
+            "midi" -> s.copy(midiSupported = true, midi = applyMidi(s.midi, o))
+            "midi_in" -> s.copy(
+                midiIn = MidiIn(o.optString("src"), o.optString("type"), o.optInt("ch"), o.optInt("num"),
+                                o.optInt("value"), (s.midiIn?.seq ?: 0L) + 1),
+            )
             "error" -> s.copy(error = o.optString("msg"))
             else -> s
         }

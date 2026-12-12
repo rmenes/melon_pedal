@@ -40,6 +40,23 @@ Bluetooth. **Works only when the phone and the pedal are on the same Wi-Fi netwo
   encoder's push switch presses it. **Learn** in the app: turn the knob one click clockwise, then press it.
   While learning, the encoders only report (the sound doesn't change). Fixes wiring mix-ups without soldering.
 
+**MIDI controllers (app → Setup → MIDI controllers; `midi_input.py`, `midi_map.py`, `bt_midi.py`):**
+- **Every MIDI input at once:** USB controllers and Bluetooth LE MIDI controllers (M-Vave Chocolate / Chocolate Pro,
+  Livtra NexFoot…), plugged in or switched on at any time. The LCD shows "MIDI: X connected / disconnected".
+- **The NexFoot's knob CCs stay knobs A–D** (only from a port whose name contains "nexfoot", or the client of
+  `--midi-port`). Every other Program / Control Change goes through the **MIDI map**
+  (`~/.config/melon-pedald/midi.json`): next / previous preset (empty slots skipped, wraps), load preset N, scene A–D,
+  bypass toggle / on / off. A rule can be for one channel and/or one controller; CC rules fire on **press** (value
+  goes to ≥ 64), **release** or **every message** (latching switches that send 127 / 0 on alternate presses).
+  A Program Change that no rule takes follows the **Program Change setting** (Setup: chain preset / plugin preset /
+  scene / off), so the map starts empty. Empty presets are never loaded from MIDI (no blank chain mid-song).
+- **Bluetooth:** the app scans (`bluetoothctl`), **Add** connects and remembers a controller
+  (`~/.config/melon-pedald/bt_midi.json`); the pedal reconnects saved ones by itself when they're switched on (tries
+  again after 10 / 20 / 40 / 60 s while they're off). The phone app stays connected at the same time: the Pi is the
+  app's peripheral and the controllers' central. BlueZ turns a controller into an ALSA MIDI port named after it
+  (`aconnect -i`). Needs the `bluetooth` group for melon-pedald (the service file has it).
+- **Last message** on the app's MIDI screen shows what a button sends (type, number, value, channel, controller).
+
 **Browser:** turn A = move · press A = back · press B = presets → plugins → audio I/O · press D = load.
 In the **plugins** tab: press D = replace the selected block · press **C = add as a new block**
 (it goes to its category's place: Gate → Pitch/Synth → Comp → Drive → Amp → Cab → Mod → Delay → Reverb → EQ).
@@ -123,7 +140,8 @@ Session 3 - the controller:
     python3 -m melon_pedald                 # start (first Melon plugin)
     python3 -m melon_pedald --plugin chorus
 
-Options: `--capture system:capture_2` (other input), `--midi-port "Nexfoot MIDI:1"`,
+Options: `--capture system:capture_2` (other input), `--midi-port "Nexfoot MIDI:1"` (the controller whose knob
+CCs are knobs A-D; every MIDI input is read),
 `--match ""` (all LV2 plugins, not just Melon), `-v` (show mod-host commands),
 `--fake --stdin` (test without mod-host or controller).
 
