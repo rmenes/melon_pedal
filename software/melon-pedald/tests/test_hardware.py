@@ -34,7 +34,8 @@ class HardwareTest(unittest.TestCase):
         self.pl = synth()
         self.sent = []
         disp = Display(enabled=False)
-        disp._send = lambda m: self.sent.append(dict(m, flip=m.get("flip", disp.flip)) if m.get("op") == "update" else m)
+        disp._send = lambda m: self.sent.append(dict(m, flip=m.get("flip", disp.flip), theme=m.get("theme", disp.theme))
+                                                if m.get("op") == "update" else m)
         self.pedal = Pedal(Recorder(), [self.pl], ["system:capture_1"], ["system:playback_1", "system:playback_2"],
                            disp, PresetStore(os.path.join(self.tmp, "p.json")), costs(COSTS))
         self.pedal.hw = hardware.HardwareSettings(self.path)
@@ -101,6 +102,38 @@ class HardwareTest(unittest.TestCase):
         p.reset_hardware()
         self.assertFalse(p.hw.flip)
         self.assertEqual(p.hw.knobs, hardware.default_knobs())
+
+    def test_theme_sent_saved_and_kept_on_reset(self):
+        p = self.pedal
+        p.set_theme("gothic-melon")
+        self.assertEqual(json.load(open(self.path))["theme"], "gothic-melon")
+        self.assertEqual(self.sent[-1]["theme"], "gothic-melon")
+        p.show_page()                                               # every full update carries it
+        self.assertEqual(self.sent[-1]["theme"], "gothic-melon")
+        self.assertEqual(hardware.HardwareSettings(self.path).theme, "gothic-melon")
+        with self.assertRaises(ValueError):
+            p.set_theme("banana")
+        p.reset_hardware()                                          # reset is about wiring: the theme stays
+        self.assertEqual(p.hw.theme, "gothic-melon")
+
+    def test_theme_remote_api(self):
+        p = self.pedal
+        hub = RemoteHub(port=0)
+        hub.pedal = p
+        seen = []
+        hub.broadcast = seen.append
+        c = FakeClient()
+        hub._handle(c, b'{"op":"get","what":"hw"}')
+        hw = c.got[-1]
+        self.assertEqual(hw["theme"], "watermelon")
+        self.assertEqual([t["key"] for t in hw["themes"]], list(hardware.THEME_KEYS))
+        hub._handle(c, b'{"op":"hw_set","theme":"blood-melon"}')
+        self.assertEqual(seen[-1]["theme"], "blood-melon")
+        hub._handle(c, b'{"op":"hw_set","boot_anim":true}')
+        self.assertEqual(self.sent[-1], {"op": "boot_anim"})
+        hub._handle(c, b'{"op":"hw_set","theme":"banana"}')
+        self.assertEqual(c.got[-1]["ev"], "error")
+        self.assertEqual(p.hw.theme, "blood-melon")
 
     def test_remote_api(self):
         p = self.pedal

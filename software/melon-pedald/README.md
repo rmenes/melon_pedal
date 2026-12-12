@@ -40,6 +40,16 @@ Bluetooth. **Works only when the phone and the pedal are on the same Wi-Fi netwo
   encoder's push switch presses it. **Learn** in the app: turn the knob one click clockwise, then press it.
   While learning, the encoders only report (the sound doesn't change). Fixes wiring mix-ups without soldering.
 
+**Levels (app → Setup → Input & output levels; `level_meter.py`, melon-mix `levels`):**
+- **Live IN / OUT meters** (peaks in dBFS, RMS mark) in the app, and optionally in the LCD header (switch in the app).
+- **Level check:** press Check, play your hardest for 10 s. The input is judged against **−12 to −6 dBFS peaks**
+  ("turn the input gain down about 4 dB"…), the output is checked for clipping, and the sound's loudness is compared
+  with the dry guitar (only the moments with playing count). One tap sets the **preset level** to match. The LCD shows
+  the meter during the check and the verdict (IN OK / IN HOT / IN LOW…) for a few seconds.
+- **Preset level** (dB, −24…+12, saved with the preset) + scene trim = melon-mix's master gain. **Bypass is always
+  unity** (the dry guitar), so the interface's output knob and the amp are set once in bypass, by ear.
+- With `INPUT_DBU` set (NAM calibration), moving the interface's gain knob changes the calibration: the check says so.
+
 **MIDI controllers (app → Setup → MIDI controllers; `midi_input.py`, `midi_map.py`, `bt_midi.py`):**
 - **Every MIDI input at once:** USB controllers and Bluetooth LE MIDI controllers (M-Vave Chocolate / Chocolate Pro,
   Livtra NexFoot…), plugged in or switched on at any time. The LCD shows "MIDI: X connected / disconnected".

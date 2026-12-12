@@ -5,6 +5,7 @@
     python3 -m melon_display --demo          # fake knob moves, no controller needed
     python3 -m melon_display --png out/      # render sample screens to PNG files (no hardware)
     python3 -m melon_display --fb /dev/fb0   # monitor instead of the LCD (Melon StudioFX on a PC)
+    python3 -m melon_display --png out/ --theme gothic-melon     # sample screens in another melon theme
 """
 import argparse
 import copy
@@ -17,13 +18,125 @@ import time
 
 from PIL import Image
 
-from . import ui
+from . import themes, ui
 
 ROTATE_180 = getattr(Image, "Transpose", Image).ROTATE_180
 
 POPUP_SECONDS = 1.0
 CLIP_SECONDS = 1.5
+METER_RESULT_SECONDS = 4.0
 MIN_FRAME = 1 / 30
+# "screen mounted the other way up" (app: Setup): remembered here so the boot screen is already the right way up,
+# before the controller runs; the controller's own setting is read when this file doesn't exist yet
+FLIP_PATH = os.path.expanduser("~/.config/melon-display/flip")
+PEDALD_HARDWARE = os.path.expanduser("~/.config/melon-pedald/hardware.json")
+# colour theme (app: Setup > Theme), remembered here too so the boot animation is already in the right melon
+THEME_PATH = os.path.expanduser("~/.config/melon-display/theme")
+BOOT_DIR = os.path.join(os.path.dirname(__file__), "boot")
+
+
+def saved_flip():
+    try:
+        with open(FLIP_PATH) as f:
+            return f.read().strip() == "1"
+    except OSError:
+        pass
+    try:
+        with open(PEDALD_HARDWARE) as f:
+            return bool(json.load(f).get("flip", False))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def save_flip(on):
+    try:
+        os.makedirs(os.path.dirname(FLIP_PATH), exist_ok=True)
+        with open(FLIP_PATH, "w") as f:
+            f.write("1" if on else "0")
+    except OSError as e:
+        print(f"! could not remember the screen orientation ({e})")
+
+def saved_theme():
+    try:
+        with open(THEME_PATH) as f:
+            key = f.read().strip()
+            if key in themes.PALETTES:
+                return key
+    except OSError:
+        pass
+    try:
+        with open(PEDALD_HARDWARE) as f:
+            key = json.load(f).get("theme")
+            if key in themes.PALETTES:
+                return key
+    except (OSError, ValueError, AttributeError):
+        pass
+    return themes.DEFAULT
+
+
+def save_theme(key):
+    try:
+        os.makedirs(os.path.dirname(THEME_PATH), exist_ok=True)
+        with open(THEME_PATH, "w") as f:
+            f.write(key)
+    except OSError as e:
+        print(f"! could not remember the theme ({e})")
+
+
+class BootAnimation:
+    """The melon boot animation (boot/<theme>.png: a sheet of 320x240 frames, timing in boot/boot.json).
+
+    Plays the intro once, then loops until the controller's first state arrives."""
+
+    def __init__(self, folder=BOOT_DIR):
+        self.folder = folder
+        self.key, self.frames = None, []
+        try:
+            with open(os.path.join(folder, "boot.json")) as f:
+                self.spec = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"! no boot animation ({e})", flush=True)
+            self.spec = None
+        self.fps = float((self.spec or {}).get("fps", 20))
+        self.intro = (self.spec or {}).get("intro", [0, 0])
+        self.loop = (self.spec or {}).get("loop", [0, 0])
+
+    def load(self, key):
+        """Frames for melon `key` (falls back to Watermelon); False if there are none."""
+        if self.spec is None:
+            return False
+        if key == self.key:
+            return bool(self.frames)
+        for k in (key, themes.DEFAULT):
+            path = os.path.join(self.folder, f"{k}.png")
+            try:
+                sheet = Image.open(path).convert("RGB")
+            except OSError:
+                continue
+            w, h, cols = self.spec["width"], self.spec["height"], self.spec["cols"]
+            self.frames = [sheet.crop(((i % cols) * w, (i // cols) * h, (i % cols + 1) * w, (i // cols + 1) * h))
+                           for i in range(self.spec["count"])]
+            self.key = key
+            return True
+        print(f"! no boot animation for {key}", flush=True)
+        self.key, self.frames = key, []
+        return False
+
+    def index(self, t):
+        """Frame number at t seconds from the start: the intro once, then the loop over and over."""
+        n = int(t * self.fps)
+        a, b = self.intro
+        if n <= b - a:
+            return a + n
+        la, lb = self.loop
+        return la + (n - (b - a + 1)) % (lb - la + 1)
+
+    def intro_seconds(self):
+        return (self.intro[1] - self.intro[0] + 1) / self.fps
+
+    def loop_seconds(self):
+        return (self.loop[1] - self.loop[0] + 1) / self.fps
+
 
 SAMPLE_DRIVE = {
     "screen": "play", "bank": "BANK 1", "page": 1, "pages": 2, "cpu": 18, "temp": 74, "midi": True,
@@ -65,14 +178,25 @@ BOOT = {"screen": "boot", "boot": {"steps": [["Display", "ok"], ["Waiting for co
 
 
 class Screen:
-    def __init__(self, lcd):
+    def __init__(self, lcd, boot_animation=True):
         self.lcd = lcd
         self.st = copy.deepcopy(BOOT)
+        self.flip_saved = saved_flip()
+        self.st["flip"] = self.flip_saved
+        self.theme_saved = ui.apply_theme(saved_theme())
+        self.st["theme"] = self.theme_saved
+        self.anim = BootAnimation() if boot_animation else None
+        if self.anim is not None:
+            self.anim.load(self.theme_saved)  # decode the frames before the clock starts
+        self.anim_t0 = time.monotonic()     # the boot animation runs from here
+        self.anim_until = None              # preview over any screen (op "boot_anim") until then
+        self.anim_frame = -1                # frame last drawn
         self.popup, self.popup_until, self.fine = None, 0.0, False
         self.dirty, self.last = True, 0.0
         self.tuner_idle_since = None        # time the last tuner note ended
         self.rec_sec = None                 # REC timer second last drawn
         self.clip_until = 0.0               # "CLIP" in the header until then
+        self.result_until = 0.0             # level check verdict ("IN OK") in the header until then
 
     def tuner_idle(self):
         return None if self.tuner_idle_since is None else time.monotonic() - self.tuner_idle_since
@@ -85,6 +209,15 @@ class Screen:
             if "params" in m and "screen" not in m and self.st.get("screen") == "boot":
                 m["screen"] = "play"
             self.st.update(m)
+            if "flip" in m and bool(m["flip"]) != self.flip_saved:   # changed in the app: right way up at the next boot
+                self.flip_saved = bool(m["flip"])
+                save_flip(self.flip_saved)
+            if "theme" in m:                                        # app: Setup > Theme (unknown = Watermelon)
+                key = ui.apply_theme(str(m["theme"] or ""))
+                self.st["theme"] = key
+                if key != self.theme_saved:
+                    self.theme_saved = key
+                    save_theme(key)
         elif op == "param":
             i, params = int(m.get("index", 0)), self.st.get("params") or []
             if 0 <= i < len(params) and params[i] is not None:
@@ -98,9 +231,22 @@ class Screen:
                     self.popup, self.popup_until = i, time.monotonic() + POPUP_SECONDS
         elif op == "fine":
             self.fine = bool(m.get("on"))
+        elif op == "boot_anim":             # play the boot animation once over the current screen (theme preview)
+            if self.anim is not None and self.anim.load(self.st.get("theme", themes.DEFAULT)):
+                self.anim_t0 = time.monotonic()
+                self.anim_until = self.anim_t0 + self.anim.intro_seconds() + self.anim.loop_seconds()
+                self.anim_frame = -1
         elif op == "clip":                  # input / output clipped (melon-pedald, from melon-mix's peaks)
             self.st["clip"] = "in" if m.get("where") == "in" else "out"
             self.clip_until = time.monotonic() + CLIP_SECONDS
+        elif op == "meter":                 # level meter (melon-pedald level_meter.py): input / output peaks
+            if m.get("on"):
+                self.st["meter"] = {"in": m.get("in"), "out": m.get("out"), "secs": m.get("secs")}
+            else:
+                self.st.pop("meter", None)
+        elif op == "meter_result":          # level check verdict, for a few seconds
+            self.st["meter_result"] = {"text": str(m.get("text", "")), "ok": bool(m.get("ok"))}
+            self.result_until = time.monotonic() + METER_RESULT_SECONDS
         elif op == "tuner":                 # frequent: reading (or None) / mute
             t = self.st.setdefault("tuner", {})
             if "mute" in m:
@@ -120,8 +266,28 @@ class Screen:
         self.dirty = True
 
     # ---- drawing
+    def animating(self):
+        """True while the boot animation is on screen: the boot screen (unless a start-up step failed:
+        then the checklist says which), or a preview from the app."""
+        if self.anim is None:
+            return False
+        if self.anim_until is not None:
+            if time.monotonic() < self.anim_until:
+                return self.anim.load(self.st.get("theme", themes.DEFAULT))
+            self.anim_until = None
+            self.dirty = True
+        if self.st.get("screen", "play") != "boot":
+            return False
+        steps = (self.st.get("boot") or {}).get("steps", [])
+        if any(len(s) > 1 and s[1] == "fail" for s in steps):
+            return False
+        return self.anim.load(self.st.get("theme", themes.DEFAULT))
+
     def frame(self):
         scr = self.st.get("screen", "play")
+        if self.animating():
+            self.anim_frame = self.anim.index(time.monotonic() - self.anim_t0)
+            return self.anim.frames[self.anim_frame]
         if scr == "boot":
             return ui.boot(self.st)
         if scr == "test":
@@ -147,11 +313,16 @@ class Screen:
         if self.st.get("clip") and now >= self.clip_until:
             self.st.pop("clip", None)
             self.dirty = True
+        if self.st.get("meter_result") and now >= self.result_until:
+            self.st.pop("meter_result", None)
+            self.dirty = True
         since = self.st.get("rec_since")
         if since and self.st.get("screen") in ("play", "tuner"):     # REC m:ss in the header: once a second
             sec = int(time.time() - since)
             if sec != self.rec_sec:
                 self.rec_sec, self.dirty = sec, True
+        if self.animating() and self.anim.index(now - self.anim_t0) != self.anim_frame:
+            self.dirty = True                         # boot animation: next frame (20 fps)
         idle = self.tuner_idle() if self.st.get("screen") == "tuner" else None
         if idle is not None and idle >= 1.5:          # the dimmed last note goes away
             self.tuner_idle_since = None
@@ -171,11 +342,16 @@ class Screen:
             t = min(t, max(0.0, self.popup_until - now))
         if self.dirty:
             t = min(t, max(0.0, MIN_FRAME - (now - self.last)))
+        if self.animating():
+            el = now - self.anim_t0
+            t = min(t, (int(el * self.anim.fps) + 1) / self.anim.fps - el + 0.001)
         idle = self.tuner_idle()
         if idle is not None:
             t = min(t, max(0.0, 1.5 - idle))
         if self.st.get("clip"):
             t = min(t, max(0.0, self.clip_until - now))
+        if self.st.get("meter_result"):
+            t = min(t, max(0.0, self.result_until - now))
         since = self.st.get("rec_since")
         if since:
             t = min(t, 1.0 - ((time.time() - since) % 1.0) + 0.01)
@@ -246,8 +422,12 @@ class PngSink:
         self.img = img
 
 
-def render_pngs(outdir):
+def render_pngs(outdir, theme=None):
     os.makedirs(outdir, exist_ok=True)
+    ui.apply_theme(theme or themes.DEFAULT)
+    anim = BootAnimation()
+    if anim.load(ui.THEME):                       # the boot animation's last intro frame (logo at rest)
+        anim.frames[anim.intro[1]].save(os.path.join(outdir, "boot-animation.png"))
     cases = {
         "play": (SAMPLE_DRIVE, None, False),
         "bypass": (dict(SAMPLE_DRIVE, bypass=True), None, False),
@@ -304,6 +484,9 @@ def main():
     ap.add_argument("--offset-y", type=int, default=0)
     ap.add_argument("--fb", metavar="DEV", help="draw on a Linux framebuffer (e.g. /dev/fb0) instead of the SPI LCD")
     ap.add_argument("--fb-scale", type=float, default=0, help="zoom on the framebuffer (0 = fit the screen)")
+    ap.add_argument("--theme", choices=[k for k, _ in themes.names()],
+                    help="colour theme for --png / --demo / --test (normally set from the app and remembered)")
+    ap.add_argument("--no-boot-animation", action="store_true", help="show the start-up checklist instead")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--test", action="store_true")
     g.add_argument("--demo", action="store_true")
@@ -311,7 +494,7 @@ def main():
     a = ap.parse_args()
 
     if a.png:
-        render_pngs(a.png)
+        render_pngs(a.png, a.theme)
         return
 
     if a.fb:
@@ -323,7 +506,9 @@ def main():
         lcd = ST7789(dc=a.dc, rst=a.rst, speed_hz=a.spi_hz, rotation=a.rotation,
                      invert=not a.no_invert, bgr=a.bgr, offset_x=a.offset_x, offset_y=a.offset_y)
         lcd.settings = (a.rotation, not a.no_invert, a.bgr)
-    screen = Screen(lcd)
+    screen = Screen(lcd, boot_animation=not a.no_boot_animation)
+    if a.theme:
+        screen.apply({"op": "update", "theme": a.theme})
     try:
         if a.test:
             screen.apply({"op": "update", "screen": "test"})

@@ -4,7 +4,7 @@
  * are crossfaded into one stereo output, then a master gain (scene level trim) is applied.
  * Every gain moves in a straight line over a given number of samples: no clicks.
  * Peaks (largest absolute sample) of the meter inputs (the guitar input) and of the output are kept
- * for the clip indicator.
+ * for the clip indicator; sums of squares (loudness, RMS) for the level meter and the level match.
  */
 #ifndef MELON_MIX_CORE_H
 #define MELON_MIX_CORE_H
@@ -86,6 +86,17 @@ static inline float mix_peak (const float* x, int n, float peak)
             peak = v;
     }
     return peak;
+}
+
+/* Sum of x[i]^2 over n samples (0 for a NULL buffer): RMS = sqrt(sum / n). */
+static inline double mix_sumsq (const float* x, int n)
+{
+    if (x == 0)
+        return 0.0;
+    double s = 0.0;
+    for (int i = 0; i < n; ++i)
+        s += (double) x[i] * (double) x[i];
+    return s;
 }
 
 /* a, b, out: MIX_CHANNELS buffers each (b may be NULL pointers); n samples.

@@ -176,6 +176,28 @@ One footswitch on purpose (two with the V2 two-footswitch lid, for scenes): bloc
 the app or MIDI.
 Screen design: [LCD design](docs/lcd-gui-design.md).
 
+### 🎨 Nine melon themes
+
+The screen comes in **nine colour themes, one per melon** of the Melon branding: Watermelon (the original look),
+Canary Melon, Honeydew, Cantaloupe, Santa Claus Melon, Charentais Melon, Blood Melon, Gothic Melon and Synthwave Melon.
+Pick one in the app (**Setup › Screen theme**); the pedal keeps it, and even the **boot animation** plays in your melon.
+Status colours stay the same in every theme (green = OK / in tune, amber = edited, red = bypass and clip), so the
+screen reads the same at a glance whatever the melon.
+
+<table>
+<tr>
+<td width="55%"><img src="docs/images/readme/lcd-themes.webp" alt="The Play screen in the nine melon themes: Watermelon, Canary Melon, Honeydew, Cantaloupe, Santa Claus Melon, Charentais Melon, Blood Melon, Gothic Melon, Synthwave Melon"></td>
+<td width="45%"><img src="docs/images/readme/boot-themes.webp" alt="The melon boot animation in each of the nine themes, Synthwave with an outrun sky and neon grid"></td>
+</tr>
+<tr>
+<td align="center"><sub>The Play screen in every melon</sub></td>
+<td align="center"><sub>Boot animation: a 2.4 s intro, then a loop until the pedal is up</sub></td>
+</tr>
+</table>
+
+New melons in the branding become new themes. How: [LCD design §3.1](docs/lcd-gui-design.md#31-themes-2026-12-12) ·
+[melon-display](software/melon-display/README.md#themes-and-boot-animation).
+
 ## 📱 The phone app
 
 The **Melon Pedal** Android app (Kotlin, Jetpack Compose) talks to the pedal over Bluetooth LE, so it works on stage
@@ -193,7 +215,8 @@ without any network:
   pedal. A preset whose TONE3000 file is missing can fetch it again.
 - **DSP card:** live load, temperature, and timing stats (worst load, close calls, late callbacks) to find the smallest
   buffer your chain holds; **Audio › Buffer** changes it. A red CLIP badge shows when the input or output clips.
-- **Setup:** knob wiring, screen flip, what MIDI Program Change does, trails on/off.
+- **Setup:** knob wiring, screen flip, **screen theme** (with a boot-animation preview on the LCD), what MIDI Program
+  Change does, trails on/off.
 
 Source: [`software/android-app/`](software/android-app/).
 
@@ -277,6 +300,7 @@ Settings: `/etc/default/melon-pedal` (interface, buffer, controller options such
 - [x] Recording (WAV takes, Wi-Fi download in the app)
 - [x] 0.6: scenes, seamless preset changes, trails, NAM gain staging, timing stats, clip indicator, MIDI Program Change,
   buffer per interface, TONE3000 in the app, presets on the USB stick, read-only system option (tested on the PoC)
+- [x] Screen themes: nine melons from the Melon branding, chosen in the app, with a melon boot animation
 - [ ] **V1 cooling: taller case + heatsink** ← now
 - [ ] V2 breadboard prototypes (audio buffers, relays, MIDI, controls), KiCad schematics and PCBs
 - [ ] ILI9341 driver for the 2.8" screen; V2 enclosure final
@@ -291,7 +315,7 @@ Settings: `/etc/default/melon-pedal` (interface, buffer, controller options such
 - [Software architecture](docs/software-architecture.md): OS, JACK + mod-host, `melon-pedald`, LCD, app
 - [Multi-FX design](docs/multifx-design.md) and [DSP budget](docs/dsp-budget.md): how many effects fit, measured on the Pi
 - [Plugin presets](docs/plugin-presets.md): per-block presets, factory presets, file format
-- [LCD design](docs/lcd-gui-design.md): screens, tokens, controls
+- [LCD design](docs/lcd-gui-design.md): screens, tokens, controls, the melon themes and boot animation
 - [USB audio interfaces](docs/usb-interfaces.md): requirements and the Zoom AMS-22 / AMS-24 comparison
 - [Datasheets](docs/datasheets/README.md): the 2.0" LCD panel and its module drawing
 - [System services](software/system/README.md): install, automatic audio interface, everyday commands, read-only system
@@ -313,7 +337,7 @@ Settings: `/etc/default/melon-pedal` (interface, buffer, controller options such
 | `hardware/kicad/` | Circuit boards: I/O board and control board (coming next) |
 | `software/melon-pedald/` | The controller: chain, presets, scenes, knobs, MIDI, remote API, TONE3000 downloads |
 | `software/melon-mix/` | Output stage (C): preset crossfades, scene level, clip meter |
-| `software/melon-display/` | LCD service |
+| `software/melon-display/` | LCD service: screens, melon themes, boot animation |
 | `software/melon-ble/` | Bluetooth bridge for the app |
 | `software/android-app/` | Android app (Kotlin, Jetpack Compose) |
 | `software/system/` | Boot services, `melon-audio` (interface auto-detection), install script |

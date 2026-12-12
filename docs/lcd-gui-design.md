@@ -31,7 +31,7 @@ Display: 2.0" ST7789, used **landscape 320×240** (≈ 7.9 px/mm). **From hardwa
 | 10 | **Save preset** | Name editor (cursor box, character wheel) + 2×2 corner tiles: K1 cursor, K2 character, K3 slot, K4 push = save |
 | 11 | **Tuner** | Note at 110 px, cents meter ±50 with ±3 ¢ in-tune zone, flat/sharp arrows, Hz; output muted; lime = in tune, amber = out |
 | 12 | **MIDI learn** | Turn a knob to pick the parameter, move a MIDI control to bind; tiles show current CC mappings |
-| 13 | **Boot** | Brand green background, melon logo, start-up checklist |
+| 13 | **Boot** | Melon boot animation in the theme's melon (§3.1); the start-up checklist shows instead when a step fails |
 
 ## 3. Tokens
 
@@ -54,6 +54,25 @@ Fonts: **Fredoka** 500/600 (names, titles) and **Barlow Semi Condensed** 500–7
 Type scale (px): 110 tuner · 68 pop-up value · 26 preset name · 24 tile value · 17–18 list item · 15–16 list body · 13 secondary · 12 labels (minimum).
 
 Layout grid: header 20–24 px · preset band 56 px · tiles 2×2 with 6 px gaps and 6 px margin · footer 22 px · corner radius 8 (tiles), 6 (rows), 12 (pop-up).
+
+### 3.1 Themes (2026-12-12)
+
+The screen has **9 colour themes, one per melon** of the Melon branding (`E:\melon-branding`): Watermelon (default, the tokens above, unchanged), Canary Melon, Honeydew, Cantaloupe, Santa Claus Melon, Charentais Melon, Blood Melon, Gothic Melon, Synthwave Melon (added later the same day: purple night cards, cyan accent, pink text; its boot animation has the outrun sky and scrolling neon grid). Chosen in the app (**Setup › Screen theme**), saved on the pedal (`hardware.json` → `theme`) and remembered by melon-display, so the next boot is already in that melon.
+
+How a melon's palette becomes the tokens (`melon-display/melon_display/themes.py`):
+
+| Token role | From the melon palette |
+|---|---|
+| ground / surface / line / rule / idle | darker steps of `ink`, tinted toward the accent |
+| rind (boot background) | `ink` |
+| lime (accent: arcs, values, selection, preset number, chain chips) | `accent_on_dark` |
+| cream (main text) | `text_on_dark` |
+| sage / dim (labels) | between ground and text, a little accent |
+| flesh | `flesh` |
+
+**Status colours never change with the theme**, so they mean the same in every melon: **OK green** `#A6E07A` (in tune, level OK, MIDI activity, LIVE), **amber** `#FFB547` (edited, fine, out of tune), **red** `#C8262B` (BYPASS bar, clip, REC, overload). Exception: **Blood Melon**'s accent is red, so its BYPASS bar is white with black text.
+
+**Boot animation:** `melon-display/melon_display/boot/<melon>.png` (a sheet of 88 frames, 320×240, 20 fps; `boot.json` = 2.4 s intro + 2.0 s loop). melon-display plays the intro once and loops until the controller's first state arrives. The app can replay it on the LCD (theme preview).
 
 ## 4. Implementation notes (Pillow)
 

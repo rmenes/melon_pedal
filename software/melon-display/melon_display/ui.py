@@ -9,12 +9,28 @@ import time
 
 from PIL import Image, ImageDraw, ImageFont
 
+from . import themes
+
 W, H, S = 320, 240, 2
 
-# Tokens (docs/lcd-gui-design.md §3)
-GROUND, SURFACE, LINE, RIND = "#0D1610", "#172A1F", "#2E4A39", "#1E3A2B"
-CREAM, SAGE, DIM, LIME, AMBER = "#F3ECD6", "#93AC9A", "#7A9582", "#A6E07A", "#FFB547"
-BYPASS_RED, FLESH, IDLE, RULE = "#C8262B", "#FF7B8A", "#3E5C49", "#21392B"
+# Tokens (docs/lcd-gui-design.md §3). The colour theme (themes.py) sets them: apply_theme().
+# BYPASS_RED stays red in every theme (clip, REC, overload); BYPASS is the bypass bar (themeable).
+GROUND = SURFACE = LINE = RIND = CREAM = SAGE = DIM = LIME = AMBER = OK = FLESH = IDLE = RULE = None
+HILITE = TICK = ON_RIND = ON_LIME = BYPASS = ON_BYPASS = None
+BYPASS_RED = themes.BYPASS_RED
+THEME = None
+
+
+def apply_theme(key):
+    """Switch every screen to the colours of melon `key` (themes.PALETTES; unknown = Watermelon)."""
+    global THEME
+    key = key if key in themes.PALETTES else themes.DEFAULT
+    globals().update(themes.tokens(key))
+    THEME = key
+    return key
+
+
+apply_theme(themes.DEFAULT)
 
 FONT_DIR = os.environ.get("MELON_FONTS", os.path.join(os.path.dirname(__file__), "fonts"))
 FALLBACK = {
@@ -57,8 +73,8 @@ def font(family, weight, px):
 class Canvas:
     """Pillow drawing in 1x LCD coordinates on a 2x image."""
 
-    def __init__(self, bg=GROUND, size=(W, H)):
-        self.im = Image.new("RGB", (size[0] * S, size[1] * S), bg)
+    def __init__(self, bg=None, size=(W, H)):
+        self.im = Image.new("RGB", (size[0] * S, size[1] * S), bg or GROUND)
         self.d = ImageDraw.Draw(self.im)
 
     def rect(self, x, y, w, h, fill=None, r=0, outline=None, width=1):
@@ -188,6 +204,13 @@ def header(c, st):
         s = "CLIP IN" if st["clip"] == "in" else "CLIP OUT"
         c.rect(W / 2 - c.textw(s, f) / 2 - 5, 3, c.textw(s, f) + 10, 15, fill=BYPASS_RED, r=3)
         c.center(W / 2, 10.5, s, f, CREAM)
+    elif st.get("meter_result"):                  # level check verdict: for 4 s
+        r = st["meter_result"]
+        s = r.get("text", "")
+        c.rect(W / 2 - c.textw(s, f) / 2 - 5, 3, c.textw(s, f) + 10, 15, fill=OK if r.get("ok") else AMBER, r=3)
+        c.center(W / 2, 10.5, s, f, GROUND)
+    elif st.get("meter"):                         # level meter: IN / OUT peak bars (level check, LCD meter on)
+        meter_bars(c, st["meter"], f)
     elif since:                                     # recording: red dot + REC m:ss in place of the page dots
         secs = max(0, int(time.time() - since))
         s = f"REC {secs // 60}:{secs % 60:02d}"
@@ -212,7 +235,33 @@ def header(c, st):
     if st.get("midi") is not None:
         c.text(x, 14.5, "MIDI", f, SAGE, anchor="rs")
         x -= c.textw("MIDI", f) + 3
-        c.circle(x - 2.5, 10.5, 2.5, fill=LIME if st["midi"] else IDLE)
+        c.circle(x - 2.5, 10.5, 2.5, fill=OK if st["midi"] else IDLE)
+
+
+def meter_colour(dbfs):
+    """Peak colour: grey too low, lime in the target (-12..-6 dBFS and the range below it), amber hot, red clip."""
+    if dbfs is None or dbfs < -24:
+        return IDLE
+    if dbfs >= -1:
+        return BYPASS_RED
+    if dbfs > -6:
+        return AMBER
+    return OK
+
+
+def meter_bars(c, m, f, bw=34):
+    """Two small bars in the header's middle: IN and OUT peaks, -48..0 dBFS."""
+    labels = (("IN", m.get("in")), ("OUT", m.get("out")))
+    total = sum(c.textw(l, f) + 3 + bw for l, _ in labels) + 10
+    x = W / 2 - total / 2
+    for name, v in labels:
+        c.text(x, 14.5, name, f, SAGE)
+        x += c.textw(name, f) + 3
+        c.rect(x, 6, bw, 9, fill=RULE, r=2)
+        frac = 0.0 if v is None else min(max((float(v) + 48.0) / 48.0, 0.0), 1.0)
+        c.rect(x, 6, bw * frac, 9, fill=meter_colour(v), r=2)
+        c.rect(x + bw * 36 / 48, 5, 1, 11, fill=SAGE)         # -12 dBFS tick: the target starts here
+        x += bw + 10
 
 
 def preset_band(c, st, y, h, bypassed):
@@ -255,7 +304,8 @@ def knob_ring(c, cx, cy, p, n, color):
     c.center(cx, cy, str(n), font("barlow", 700, 13), SAGE)
 
 
-def tile(c, x, y, w, h, p, n, color=LIME):
+def tile(c, x, y, w, h, p, n, color=None):
+    color = color or LIME
     c.rect(x, y, w, h, fill=SURFACE, r=8)
     knob_ring(c, x + 28, y + h / 2, p, n, color)
     if p is None:
@@ -301,7 +351,8 @@ def tiles_grid(c, params, top, bottom, tile_fn=tile):
         tile_fn(c, 6 + (i % 2) * (gw + 6), top + (i // 2) * (gh + 6), gw, gh, p, i + 1)
 
 
-def compact_tile(c, x, y, w, h, p, n, color=LIME):
+def compact_tile(c, x, y, w, h, p, n, color=None):
+    color = color or LIME
     c.rect(x, y, w, h, fill=SURFACE, r=6)
     c.circle(x + 17, y + h / 2, 8, outline=LINE, width=2)
     c.center(x + 17, y + h / 2, str(n), font("barlow", 700, 11), SAGE)
@@ -349,7 +400,7 @@ def eq_graph(c, g, y, h=78):
     hl = g.get("highlight") or []
     if len(hl) == 2:
         x0 = 6 + hl[0] * (bw + gap) - 2
-        c.rect(x0, y, (hl[1] - hl[0] + 1) * (bw + gap) - gap + 4, h, fill="#1F3A2A", r=4)
+        c.rect(x0, y, (hl[1] - hl[0] + 1) * (bw + gap) - gap + 4, h, fill=HILITE, r=4)
     c.rect(6, base, W - 12, 1, fill=LINE)
     for i, v in enumerate(vals):
         f = max(0.0, min(1.0, (float(v) - lo) / (hi - lo)))
@@ -403,8 +454,8 @@ def play(st, popup=None, fine=False):
     chain = st.get("chain") or []
     strip = len(chain) > 1                         # one block: nothing to show
     if bypassed:
-        c.rect(0, 0, W, 26, fill=BYPASS_RED)
-        c.text(W / 2, 19.5, "BYPASS", font("barlow", 700, 18), "#FFFFFF", anchor="ms", spacing=3)
+        c.rect(0, 0, W, 26, fill=BYPASS)
+        c.text(W / 2, 19.5, "BYPASS", font("barlow", 700, 18), ON_BYPASS, anchor="ms", spacing=3)
         preset_band(c, st, 26, 52, True)
         top = 78
         if strip:
@@ -513,7 +564,7 @@ def value_popup(c, p, n, fine):
         a = max(lo, min(hi - win, v - win / 2))
         for t in range(21):
             th = 14 if t % 5 == 0 else 7
-            c.rect(bx + bw * t / 20 - 0.5, by + 18 - th, 1, th, fill="#5E7D69")
+            c.rect(bx + bw * t / 20 - 0.5, by + 18 - th, 1, th, fill=TICK)
         mx = bx + bw * (v - a) / win
         c.rect(mx - 1.5, by, 3, 18, fill=AMBER, r=1.5)
         c.text(bx, by + 32, fmt_bound(p, a), fl, SAGE)
@@ -530,17 +581,17 @@ def boot(st):
     for sx, sy in ((lx + 17, ly + 8), (lx + 26, ly + 13), (lx + 35, ly + 8)):
         c.d.ellipse([(sx - 1.4) * S, (sy - 2.1) * S, (sx + 1.4) * S, (sy + 2.1) * S], fill=RIND)
     c.text(lx + 60, 58, "melon", fw, CREAM)
-    c.text(W / 2, 80, "EFFECTS PEDAL", font("barlow", 600, 13), "#B9CDBE", anchor="ms", spacing=4)
+    c.text(W / 2, 80, "EFFECTS PEDAL", font("barlow", 600, 13), ON_RIND, anchor="ms", spacing=4)
     f = font("barlow", 600, 14)
     y = 112
     for label, status in (st.get("boot") or {}).get("steps", []):
-        col = "#B9CDBE" if status == "pending" else CREAM
+        col = ON_RIND if status == "pending" else CREAM
         c.text(50, y, label, f, col)
-        mark, mc = {"ok": ("✓", LIME), "wait": ("…", CREAM), "fail": ("✗", AMBER)}.get(status, ("·", "#B9CDBE"))
+        mark, mc = {"ok": ("✓", OK), "wait": ("…", CREAM), "fail": ("✗", AMBER)}.get(status, ("·", ON_RIND))
         c.text(270, y, mark, f, mc, anchor="rs")
         y += 20
     note = (st.get("boot") or {}).get("note", "Dry signal passes while the pedal starts")
-    c.text(W / 2, 228, note, font("barlow", 600, 12), "#B9CDBE", anchor="ms")
+    c.text(W / 2, 228, note, font("barlow", 600, 12), ON_RIND, anchor="ms")
     return c.image()
 
 
@@ -599,7 +650,7 @@ def list_screen(st):
         if on:
             c.rect(x, y, rw, 29, fill=LIME, r=6)
         fg = GROUND if on else CREAM
-        sub = "#24412F" if on else SAGE
+        sub = ON_LIME if on else SAGE
         c.text(x + 8, y + 20, str(r.get("n", "")), fn, sub)
         meta = str(r.get("meta", ""))
         mark = str(r.get("mark", ""))
@@ -614,7 +665,7 @@ def list_screen(st):
     if len(rows) > vis:
         c.rect(W - 9, 28, 3, 184, fill=RULE, r=1.5)
         th = 184 * vis / len(rows)
-        c.rect(W - 9, 28 + (184 - th) * start / (len(rows) - vis), 3, th, fill="#5E7D69", r=1.5)
+        c.rect(W - 9, 28 + (184 - th) * start / (len(rows) - vis), 3, th, fill=TICK, r=1.5)
     footer(c, L.get("hints", []))
     return c.image()
 
@@ -625,7 +676,7 @@ def hint_tile(c, x, y, w, h, num, label, value, accent=False):
     c.circle(x + 17, y + h / 2, 8, outline=GROUND if accent else LINE, width=2)
     c.center(x + 17, y + h / 2, str(num), font("barlow", 700, 11), fg)
     fl, fv = font("barlow", 600, 12), font("barlow", 700, 17)
-    c.text(x + 32, y + h / 2 - 4, c.fit(label, fl, w - 38), fl, "#24412F" if accent else SAGE)
+    c.text(x + 32, y + h / 2 - 4, c.fit(label, fl, w - 38), fl, ON_LIME if accent else SAGE)
     c.text(x + 32, y + h / 2 + 14, c.fit(value, fv, w - 38), fv, fg)
 
 
@@ -687,17 +738,17 @@ def tuner(st, idle=None):
 
     # top: BYPASS bar, or the normal header
     if bypassed:
-        c.rect(0, 0, W, 22, fill=BYPASS_RED)
-        c.text(W / 2, 16.5, "BYPASS · SIGNAL PASSES", font("barlow", 700, 14), "#FFFFFF", anchor="ms", spacing=1.5)
+        c.rect(0, 0, W, 22, fill=BYPASS)
+        c.text(W / 2, 16.5, "BYPASS · SIGNAL PASSES", font("barlow", 700, 14), ON_BYPASS, anchor="ms", spacing=1.5)
     else:
         header(c, st)
 
     # output state chip + tuning / reference
     fchip = font("barlow", 700, 12)
     if not bypassed:
-        label, bg, fg = ("MUTED", AMBER, GROUND) if muted else ("LIVE", None, LIME)
+        label, bg, fg = ("MUTED", AMBER, GROUND) if muted else ("LIVE", None, OK)
         w = c.textw(label, fchip, 1) + 14
-        c.rect(8, 27, w, 18, fill=bg, r=5, outline=None if bg else LIME, width=1.5)
+        c.rect(8, 27, w, 18, fill=bg, r=5, outline=None if bg else OK, width=1.5)
         c.text(8 + w / 2, 40.5, label, fchip, fg, anchor="ms", spacing=1)
     fr = font("barlow", 600, 13)
     ref = float(t.get("reference", 440) or 440)
@@ -714,7 +765,7 @@ def tuner(st, idle=None):
         for i, name in enumerate(strings):
             x = x0 + i * (bw + gap)
             on = cur == i and not fading
-            col = (LIME if r.get("in_tune") else AMBER) if on else None
+            col = (OK if r.get("in_tune") else AMBER) if on else None
             c.rect(x, 51, bw, 17, fill=col or SURFACE, r=4)
             c.text(x + bw / 2, 64, name, fs, GROUND if on else SAGE, anchor="ms")
 
@@ -726,13 +777,13 @@ def tuner(st, idle=None):
         major = cents in (-50, 0, 50)
         x1, y1 = _tuner_point(cents, R - (12 if major else 7))
         x2, y2 = _tuner_point(cents, R)
-        col = LIME if cents == 0 else (SAGE if major else IDLE)
+        col = OK if cents == 0 else (SAGE if major else IDLE)
         c.d.line([(x1 * S, y1 * S), (x2 * S, y2 * S)], fill=col, width=int((3 if major else 2) * S))
     for cents, txt in ((-50, "−50"), (50, "+50")):
         x, y = _tuner_point(cents, R + 12)
         c.text(x, y + 4, txt, fl, DIM, anchor="ms")
     # in-tune window (+-2 cents)
-    c.arc(cx, cy, R, -90 - 2 * DEG_PER_CENT, -90 + 2 * DEG_PER_CENT, LIME if r and r.get("in_tune") and not fading else IDLE, 5)
+    c.arc(cx, cy, R, -90 - 2 * DEG_PER_CENT, -90 + 2 * DEG_PER_CENT, OK if r and r.get("in_tune") and not fading else IDLE, 5)
 
     # flat / sharp lights either side of the note (both lime when in tune)
     def light(x, d, on, col):
@@ -742,12 +793,12 @@ def tuner(st, idle=None):
     live = r is not None and not fading
     cents = float(r.get("cents", 0)) if r else 0.0
     in_tune = live and r.get("in_tune")
-    light(82, -1, live and (in_tune or cents < 0), LIME if in_tune else AMBER)
-    light(238, 1, live and (in_tune or cents > 0), LIME if in_tune else AMBER)
+    light(82, -1, live and (in_tune or cents < 0), OK if in_tune else AMBER)
+    light(238, 1, live and (in_tune or cents > 0), OK if in_tune else AMBER)
 
     # needle
     if r is not None:
-        col = (LIME if in_tune else AMBER) if live else IDLE
+        col = (OK if in_tune else AMBER) if live else IDLE
         x1, y1 = _tuner_point(cents, 96)
         x2, y2 = _tuner_point(cents, R + 6)
         c.d.line([(x1 * S, y1 * S), (x2 * S, y2 * S)], fill=col, width=int(4 * S))
@@ -767,7 +818,7 @@ def tuner(st, idle=None):
         c.text(x + nw + 3, 190, octave, fo, SAGE if live else IDLE)
         fv = font("barlow", 600, 15)
         cents_txt = ("+" if cents > 0.05 else "−" if cents < -0.05 else "") + f"{abs(cents):.1f} ¢"
-        c.text(10, 211, cents_txt, fv, (LIME if in_tune else AMBER) if live else IDLE)
+        c.text(10, 211, cents_txt, fv, (OK if in_tune else AMBER) if live else IDLE)
         c.text(W - 10, 211, f"{float(r.get('hz', 0)):.1f} Hz", fv, SAGE if live else IDLE, anchor="rs")
         if r.get("hint") and live:
             c.text(W / 2, 211, r["hint"], font("barlow", 700, 14), AMBER, anchor="ms")
