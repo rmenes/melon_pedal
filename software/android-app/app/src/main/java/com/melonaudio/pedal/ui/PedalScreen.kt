@@ -70,6 +70,7 @@ fun PedalScreen(vm: PedalViewModel) {
     var takesOpen by rememberSaveable { mutableStateOf(false) }
     var t3kOpen by rememberSaveable { mutableStateOf(false) }
     var midiOpen by rememberSaveable { mutableStateOf(false) }
+    var levelsOpen by rememberSaveable { mutableStateOf(false) }
 
     // Wi-Fi works through the pedal's own service even before (or without) a full sync, e.g. to set
     // up the network on a pedal with no audio interface plugged in.
@@ -116,8 +117,17 @@ fun PedalScreen(vm: PedalViewModel) {
         return
     }
 
+    if (levelsOpen) {
+        LevelsScreen(s, vm) { levelsOpen = false }
+        return
+    }
+
     if (setupOpen) {
-        HardwareScreen(s, vm, onMidi = if (s.midiSupported) ({ midiOpen = true }) else null) { setupOpen = false }
+        HardwareScreen(
+            s, vm,
+            onMidi = if (s.midiSupported) ({ midiOpen = true }) else null,
+            onLevels = if (s.levelsSupported) ({ levelsOpen = true }) else null,
+        ) { setupOpen = false }
         return
     }
 

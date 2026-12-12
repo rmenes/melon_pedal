@@ -50,7 +50,10 @@ import kotlinx.coroutines.delay
  * Everything is saved on the pedal.
  */
 @Composable
-fun HardwareScreen(s: PedalState, vm: PedalViewModel, onMidi: (() -> Unit)? = null, onClose: () -> Unit) {
+fun HardwareScreen(
+    s: PedalState, vm: PedalViewModel, onMidi: (() -> Unit)? = null, onLevels: (() -> Unit)? = null,
+    onClose: () -> Unit,
+) {
     val h = s.hardware
     var learning by remember { mutableStateOf<Int?>(null) }        // knob being learned (0-3)
     var learnStep by remember { mutableStateOf("turn") }            // "turn", then "press"
@@ -106,6 +109,7 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onMidi: (() -> Unit)? = nu
             return@Column
         }
         LazyColumn(Modifier.weight(1f)) {
+            onLevels?.let { open -> item { LevelsCard(s, open) } }
             onMidi?.let { open -> item { MidiControllersCard(s, open) } }
             item { ScreenCard(h) { vm.setFlip(it) } }
             if (h.pc != null) item { MidiCard(h, onPc = { vm.setPc(it) }, onTrails = { vm.setTrails(it) }) }
@@ -148,6 +152,27 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onMidi: (() -> Unit)? = nu
                 }
             }
         }
+    }
+}
+
+/** Way into the Levels screen: input / output meters, level check, preset level. */
+@Composable
+private fun LevelsCard(s: PedalState, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .background(Melon.surface, RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Input & output levels", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Meters · level check · preset level " + "%+.1f dB".format(s.levelState.level),
+                color = Melon.dim, fontSize = 12.sp,
+            )
+        }
+        Text("›", color = Melon.lime, fontSize = 24.sp)
     }
 }
 

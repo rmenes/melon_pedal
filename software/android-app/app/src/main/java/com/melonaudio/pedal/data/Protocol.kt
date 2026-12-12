@@ -276,6 +276,28 @@ data class MissingFile(val kind: String, val path: String, val toneId: Long?, va
 
 /** A TONE3000 download the pedal is doing (ev "t3k"). state: downloading / done / error. */
 data class T3kDownload(val modelId: String, val state: String, val path: String, val kind: String, val msg: String?)
+/** Preset level and level meter state (ev "level", melon_pedald/level_meter.py). */
+data class LevelState(
+    val level: Float = 0f,                 // the preset's level (dB); save the preset to keep it
+    val available: Boolean = false,        // melon-mix runs: meter / check / level work
+    val why: String = "",
+    val lcd: Boolean = false,              // IN / OUT meter in the LCD header
+    val checking: Boolean = false,
+    val namCalibrated: Boolean = false,    // INPUT_DBU set: moving the interface gain changes NAM calibration
+)
+
+/** Live levels (ev "levels", about 5 a second while the Levels screen is open), dBFS. */
+data class LiveLevels(
+    val inPeak: Float, val outPeak: Float, val inRms: Float?, val outRms: Float?, val checking: Float?,
+)
+
+/** Result of a level check (ev "level_check"). */
+data class LevelCheck(
+    val inPeak: Float, val outPeak: Float, val verdict: String, val msg: String, val adjustDb: Float,
+    val outMsg: String, val playing: Float, val level: Float, val diffDb: Float?, val matchDb: Float?,
+    val matchMsg: String,
+)
+
 /** One MIDI input the pedal reads now (USB or Bluetooth), from ev "midi". */
 data class MidiPort(val addr: String, val name: String, val bt: Boolean)
 
@@ -370,6 +392,10 @@ data class PedalState(
     val midiSupported: Boolean = false,       // pedal has the MIDI map / Bluetooth MIDI (hello "features" or ev "midi")
     val midi: MidiState = MidiState(),
     val midiIn: MidiIn? = null,
+    val levelsSupported: Boolean = false,     // pedal has the level meter (hello "features": "levels")
+    val levelState: LevelState = LevelState(),
+    val live: LiveLevels? = null,
+    val levelCheck: LevelCheck? = null,
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -458,6 +484,13 @@ object Protocol {
     fun t3kDownload(url: String, token: String, format: String, tone: String, name: String, toneId: Long, modelId: Long) =
         op("t3k_download").put("url", url).put("token", token).put("format", format).put("tone", tone)
             .put("name", name).put("tone_id", toneId).put("model_id", modelId).toString()
+    fun levelWatch(on: Boolean) = op("level_watch").put("on", on).toString()
+    fun levelCheck(seconds: Int = 10) = op("level_check").put("seconds", seconds).toString()
+    fun levelCancel() = op("level_cancel").toString()
+    fun levelSet(db: Float) = op("level_set").put("db", db.toDouble()).toString()
+    fun levelLcd(on: Boolean) = op("level_lcd").put("on", on).toString()
+    private fun optF(o: JSONObject, k: String): Float? = if (!o.has(k) || o.isNull(k)) null else o.optDouble(k).toFloat()
+
     fun midiStatus() = op("midi_status").toString()
     fun midiScan() = op("midi_scan").toString()
     fun midiAdd(mac: String, name: String) = op("midi_add").put("mac", mac).put("name", name).toString()
@@ -655,7 +688,8 @@ object Protocol {
                        scenesSupported = s.scenesSupported || has("scenes"),
                        bufferSupported = s.bufferSupported || has("buffer"),
                        t3kSupported = s.t3kSupported || has("t3k"),
-                       midiSupported = s.midiSupported || has("midi"))
+                       midiSupported = s.midiSupported || has("midi"),
+                       levelsSupported = s.levelsSupported || has("levels"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -710,6 +744,8 @@ object Protocol {
                     cur = o.optInt("cur", s.cur),
                     dsp = if (o.has("dsp")) parseDsp(o.optJSONObject("dsp")) else s.dsp,
                     scene = if (o.has("scene")) (if (o.isNull("scene")) null else o.optInt("scene")) else s.scene,
+                    levelState = if (o.has("level")) s.levelState.copy(level = o.optDouble("level", 0.0).toFloat())
+                                 else s.levelState,
                     missing = if (o.has("missing")) parseMissing(o.optJSONArray("missing")) else s.missing,
                     synced = true,
                     // a pedal that sends a chain speaks the chain API, even if its hello got lost on the way
@@ -897,6 +933,30 @@ object Protocol {
             "bypass" -> s.copy(bypass = o.optBoolean("on"))
             "wifi" -> s.copy(wifi = applyWifi(s.wifi, o))
             "midi" -> s.copy(midiSupported = true, midi = applyMidi(s.midi, o))
+            "level" -> s.copy(
+                levelsSupported = true,
+                levelState = LevelState(
+                    level = o.optDouble("level", 0.0).toFloat(), available = o.optBoolean("available"),
+                    why = o.optString("why", ""), lcd = o.optBoolean("lcd"), checking = o.optBoolean("checking"),
+                    namCalibrated = o.optBoolean("nam_calibrated"),
+                ),
+            )
+            "levels" -> s.copy(
+                live = LiveLevels(
+                    inPeak = o.optDouble("in_peak", -120.0).toFloat(), outPeak = o.optDouble("out_peak", -120.0).toFloat(),
+                    inRms = optF(o, "in_rms"), outRms = optF(o, "out_rms"), checking = optF(o, "checking"),
+                ),
+            )
+            "level_check" -> s.copy(
+                levelState = s.levelState.copy(checking = false),
+                levelCheck = LevelCheck(
+                    inPeak = o.optDouble("in_peak", -120.0).toFloat(), outPeak = o.optDouble("out_peak", -120.0).toFloat(),
+                    verdict = o.optString("verdict"), msg = o.optString("msg"),
+                    adjustDb = o.optDouble("adjust_db", 0.0).toFloat(), outMsg = o.optString("out_msg", ""),
+                    playing = o.optDouble("playing", 0.0).toFloat(), level = o.optDouble("level", 0.0).toFloat(),
+                    diffDb = optF(o, "diff_db"), matchDb = optF(o, "match_db"), matchMsg = o.optString("match_msg", ""),
+                ),
+            )
             "midi_in" -> s.copy(
                 midiIn = MidiIn(o.optString("src"), o.optString("type"), o.optInt("ch"), o.optInt("num"),
                                 o.optInt("value"), (s.midiIn?.seq ?: 0L) + 1),

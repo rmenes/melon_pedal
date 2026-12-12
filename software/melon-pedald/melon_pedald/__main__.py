@@ -48,8 +48,8 @@ import sys
 import threading
 import time
 
-from . import (audio_io, bt_midi, catalog, gpio_input, hardware, levels, library, midi_input, midi_map,
-               plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views)
+from . import (audio_io, bt_midi, catalog, gpio_input, hardware, level_meter, levels, library, midi_input,
+               midi_map, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views)
 from .mixer import FADE_MS, ClipWatch, Mixer
 from .temp import cpu_temp
 from .chain import (CHAIN_FACTOR, CHAIN_INSTS, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block,
@@ -78,6 +78,15 @@ TRAIL_CATEGORIES = ("delay", "reverb")
 SETTLE_FILES = 0.6             # preset crossfade: time for NAM models / IRs of the new chain to load first
 SETTLE = 0.05
 CLIP_FLASH = 0.15              # LED flash on a clip (s)
+
+
+def clamp_level(db):
+    """A preset level (dB) inside the allowed range."""
+    try:
+        v = float(db)
+    except (TypeError, ValueError):
+        v = 0.0
+    return round(min(max(v, level_meter.LEVEL_RANGE[0]), level_meter.LEVEL_RANGE[1]), 2)
 
 
 # The "plugin" of an empty chain (a blank preset: dry signal, no blocks yet). No controls, no ports.
@@ -148,6 +157,8 @@ class Pedal:
         self.scene = None                # scene in use (0-3) or None
         self.scene_ramp = 0.0            # seconds (0 = at once)
         self.trim = 0.0                  # level trim of the scene in use (dB, melon-mix)
+        self.level = 0.0                 # the preset's level (dB, saved in the preset; level match, level_meter.py)
+        self.level_meter = None          # level_meter.LevelMeter (main() makes it)
         self.ramp = None                 # scenes.Ramp running, or None
         self.clip_until = 0.0            # LED flash after a clip (time.monotonic())
         self.clips = {"in": 0, "out": 0} # clips since the start (LCD / app)
@@ -273,6 +284,8 @@ class Pedal:
             return True
         saved_scenes = scenes.normalize(p.get("scenes"))
         if self.scenes != saved_scenes or abs(self.scene_ramp - float(p.get("scene_ramp") or 0.0)) > 1e-6:
+            return True
+        if abs(self.level - float(p.get("level") or 0.0)) > 0.05:
             return True
         sc = saved_scenes[self.scene] if self.scene is not None else None
         sc_blocks = (sc or {}).get("blocks") or []
@@ -487,6 +500,7 @@ class Pedal:
 
     def set_bypass(self, on):
         self.bypassed = bool(on)
+        self._apply_gain(20)            # bypass = the dry guitar: no preset level / scene trim
         if self.ring:                   # true bypass: no tails
             self.ring.clear()
             self.route()
@@ -593,6 +607,7 @@ class Pedal:
         self.slot = slot
         self.cur = self.page = 0
         self.scenes, self.scene, self.scene_ramp = scenes.empty(), None, 0.0
+        self.level = 0.0
         self._set_trim(0.0, 0)
         self.missing = []
         self.readout_seen = False
@@ -605,7 +620,7 @@ class Pedal:
         """The live sound (chain, values, selected block, bypass, preset it came from, scenes): see state.py."""
         return {"slot": self.slot, "cur": self.cur, "bypassed": self.bypassed,
                 "chain": chain_entries(self.chain), "scenes": self.scenes, "scene": self.scene,
-                "scene_ramp": self.scene_ramp}
+                "scene_ramp": self.scene_ramp, "level": self.level}
 
     def restore(self, state):
         """Bring back a snapshot() (after a restart: new audio interface, crash, reboot)."""
@@ -672,6 +687,7 @@ class Pedal:
         self.scene_ramp = scenes.clamp_ramp(p.get("scene_ramp") or 0.0)
         sc = p.get("scene")
         self.scene = sc if isinstance(sc, int) and 0 <= sc < scenes.SCENES and self.scenes[sc] else None
+        self.level = clamp_level(p.get("level") or 0.0)
         self._set_trim(self.scenes[self.scene].get("trim", 0.0) if self.scene is not None else 0.0, FADE_MS)
         pred = self.costs.predicted(self.chain)
         if pred > LIMIT:
@@ -768,8 +784,24 @@ class Pedal:
     # --- scenes (scenes.py) ------------------------------------------------------------------------
     def _set_trim(self, db, ms):
         self.trim = float(db)
+        self._apply_gain(ms)
+
+    def master_gain(self):
+        """melon-mix's master gain: preset level + scene trim; unity in bypass (= the dry guitar)."""
+        return 0.0 if self.bypassed else self.level + self.trim
+
+    def _apply_gain(self, ms):
         if self.mix_ok():
-            self.mixer.gain(self.trim, ms)
+            self.mixer.gain(self.master_gain(), ms)
+
+    def set_level(self, db):
+        """The preset's level (dB): level match from the app. Save the preset to keep it."""
+        self.level = clamp_level(db)
+        self._apply_gain(50)
+        print(f"  preset level {self.level:+.1f} dB")
+        if not self.mix_ok():
+            self.notice("the preset level needs melon-mix (software/melon-mix)")
+        self.show_page()
 
     def _stop_ramp(self):
         if self.ramp is not None:
@@ -994,7 +1026,8 @@ class Pedal:
         if not self.chain:
             raise ChainError("the chain is empty: add a block before saving")
         self.presets.put(slot, name, self.chain, self.cur,
-                         extra={"scenes": self.scenes, "scene": self.scene, "scene_ramp": self.scene_ramp})
+                         extra={"scenes": self.scenes, "scene": self.scene, "scene_ramp": self.scene_ramp,
+                                "level": round(self.level, 2)})
         self.slot = slot
 
     # --- plugin presets: the selected block's plugin, like its preset row on the computer ---
@@ -1261,7 +1294,7 @@ class Pedal:
         with self.lock:
             if ok:
                 self.mixer.fade_to(self.mix_side, 0)       # a restarted melon-mix starts on side A, at 0 dB
-                self.mixer.gain(self.trim, 0)
+                self.mixer.gain(self.master_gain(), 0)
             else:
                 self.fading and self._finish_fade()
             self.route()
@@ -1996,7 +2029,25 @@ def main():
         pedal.mixer = Mixer(port=args.mix_port)
         pedal.mixer.ping()
         pedal.mixer.on_change = pedal.mixer_changed
-        ClipWatch(pedal.mixer, pedal.on_clip, inputs_used=lambda: len(pedal.capture)).start()
+        watch = ClipWatch(pedal.mixer, pedal.on_clip, inputs_used=lambda: len(pedal.capture))
+
+        def level_live(live):
+            """Live levels: LCD header meter (during a check or when switched on) and the apps' Levels screen."""
+            m = pedal.level_meter
+            lcd.meter(live if live is not None and (m.check is not None or m.lcd) else None)
+            if live is not None and hub and time.monotonic() < m.watch_until:
+                hub.broadcast({"ev": "levels", **live})
+
+        def level_result(r):
+            lcd.meter(None)
+            lcd.meter_result({"good": "IN OK", "hot": "IN HOT", "clip": "IN CLIP", "low": "IN LOW",
+                              "very_low": "IN LOW", "none": "NO INPUT"}.get(r["verdict"], ""), r["verdict"] == "good")
+            if hub:
+                hub.broadcast({"ev": "level_check", **r})
+
+        pedal.level_meter = level_meter.LevelMeter(pedal, on_live=level_live, on_result=level_result)
+        watch.meter = pedal.level_meter
+        watch.start()
     if hub:
         pedal.t3k = tone3000.Tone3000(pedal.libs, on_event=hub.broadcast)
     if pedal.input_dbu is not None:

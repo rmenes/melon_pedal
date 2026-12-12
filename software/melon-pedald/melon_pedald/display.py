@@ -223,6 +223,22 @@ class Display:
         """The input ("in") or output ("out") clipped: "CLIP" in the header for a moment."""
         self._send({"op": "clip", "where": where})
 
+    def meter(self, live):
+        """Live input / output peaks (dBFS) for the LCD header during a level check or with the LCD meter on;
+        None takes it away (level_meter.py)."""
+        if live is None:
+            if getattr(self, "_meter_on", False):
+                self._meter_on = False
+                self._send({"op": "meter", "on": False})
+            return
+        self._meter_on = True
+        self._send({"op": "meter", "on": True, "in": live.get("in_peak"), "out": live.get("out_peak"),
+                    "secs": live.get("checking")})
+
+    def meter_result(self, text, ok):
+        """The level check's verdict in the LCD header for a few seconds ("IN OK", "IN HOT"...)."""
+        self._send({"op": "meter_result", "text": str(text), "ok": bool(ok)})
+
     def temp(self, celsius):
         """CPU temperature for the header ("61°"); sent when it changes by 1 °C or more."""
         self._send({"op": "update", "temp": round(float(celsius))})

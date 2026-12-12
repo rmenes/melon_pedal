@@ -53,6 +53,12 @@ int main (void)
     mix_process (&m, a, none, o, N, peak);
     check (fabsf (o0[0] - 0.25f) < 1e-4f, "A missing B input is silence, not a crash");
 
+    static float sq[N];
+    for (int i = 0; i < N; ++i)
+        sq[i] = (i & 1) ? -0.5f : 0.5f; /* a square wave at 0.5: mean square 0.25 (-6 dBFS RMS) */
+    check (fabs (mix_sumsq (sq, N) / N - 0.25) < 1e-9, "Sum of squares: RMS of a square wave");
+    check (mix_sumsq (0, N) == 0.0, "Sum of squares of a missing buffer is 0");
+
     printf (failures ? "%d test(s) failed\n" : "All tests passed\n", failures);
     return failures ? 1 : 0;
 }
