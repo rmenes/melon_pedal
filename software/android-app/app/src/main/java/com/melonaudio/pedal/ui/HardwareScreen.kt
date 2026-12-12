@@ -50,7 +50,7 @@ import kotlinx.coroutines.delay
  * Everything is saved on the pedal.
  */
 @Composable
-fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
+fun HardwareScreen(s: PedalState, vm: PedalViewModel, onMidi: (() -> Unit)? = null, onClose: () -> Unit) {
     val h = s.hardware
     var learning by remember { mutableStateOf<Int?>(null) }        // knob being learned (0-3)
     var learnStep by remember { mutableStateOf("turn") }            // "turn", then "press"
@@ -106,6 +106,7 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
             return@Column
         }
         LazyColumn(Modifier.weight(1f)) {
+            onMidi?.let { open -> item { MidiControllersCard(s, open) } }
             item { ScreenCard(h) { vm.setFlip(it) } }
             if (h.pc != null) item { MidiCard(h, onPc = { vm.setPc(it) }, onTrails = { vm.setTrails(it) }) }
             item {
@@ -147,6 +148,29 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Way into the MIDI screen: controllers (USB / Bluetooth) and what their buttons do. */
+@Composable
+private fun MidiControllersCard(s: PedalState, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .background(Melon.surface, RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("MIDI controllers", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            val n = s.midi.ports.size
+            Text(
+                (if (n == 0) "None connected" else "$n connected") +
+                    " · Bluetooth pairing · what PC / CC messages do",
+                color = Melon.dim, fontSize = 12.sp,
+            )
+        }
+        Text("›", color = Melon.lime, fontSize = 24.sp)
     }
 }
 
@@ -260,7 +284,7 @@ private fun MidiCard(h: HardwareState, onPc: (String) -> Unit, onTrails: (Boolea
                 "plugin" -> "PC n loads plugin preset n of the selected block (0 = Default, 1-10 = factory, then yours)."
                 "scene" -> "PC 0-3 recalls scene A-D (4-7 again A-D, and so on)."
                 "off" -> "Program Change is ignored."
-                else -> "PC n loads chain preset n + 1 (0-23)."
+                else -> "PC n loads chain preset n + 1 (0-23); empty ones are skipped. A rule on the MIDI controllers screen takes priority."
             },
             color = Melon.dim, fontSize = 12.sp,
         )
