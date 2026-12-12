@@ -45,12 +45,16 @@ import kotlinx.coroutines.delay
 /**
  * The pedal's own hardware (melon_pedald/hardware.py):
  * - flip the LCD picture 180° (a screen mounted the other way up);
+ * - the screen's colour theme and boot animation, one per melon (ThemeCard.kt);
  * - which physical encoder turns / presses each knob 1-4, and its direction. "Learn": turn the knob
  *   one click clockwise, then press it; the pedal reports which encoder that was.
  * Everything is saved on the pedal.
  */
 @Composable
-fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
+fun HardwareScreen(
+    s: PedalState, vm: PedalViewModel, onMidi: (() -> Unit)? = null, onLevels: (() -> Unit)? = null,
+    onClose: () -> Unit,
+) {
     val h = s.hardware
     var learning by remember { mutableStateOf<Int?>(null) }        // knob being learned (0-3)
     var learnStep by remember { mutableStateOf("turn") }            // "turn", then "press"
@@ -106,7 +110,12 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
             return@Column
         }
         LazyColumn(Modifier.weight(1f)) {
+            onLevels?.let { open -> item { LevelsCard(s, open) } }
+            onMidi?.let { open -> item { MidiControllersCard(s, open) } }
             item { ScreenCard(h) { vm.setFlip(it) } }
+            if (h.theme != null && h.themes.isNotEmpty()) {
+                item { ThemeCard(h, onPick = { vm.setTheme(it) }, onPreview = { vm.previewBoot() }) }
+            }
             if (h.pc != null) item { MidiCard(h, onPc = { vm.setPc(it) }, onTrails = { vm.setTrails(it) }) }
             item {
                 Column {                      // several views in one list item: stack them, don't overlap
@@ -147,6 +156,50 @@ fun HardwareScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Way into the Levels screen: input / output meters, level check, preset level. */
+@Composable
+private fun LevelsCard(s: PedalState, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .background(Melon.surface, RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Input & output levels", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Meters · level check · preset level " + "%+.1f dB".format(s.levelState.level),
+                color = Melon.dim, fontSize = 12.sp,
+            )
+        }
+        Text("›", color = Melon.lime, fontSize = 24.sp)
+    }
+}
+
+/** Way into the MIDI screen: controllers (USB / Bluetooth) and what their buttons do. */
+@Composable
+private fun MidiControllersCard(s: PedalState, onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .background(Melon.surface, RoundedCornerShape(8.dp))
+            .clickable(onClick = onOpen)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("MIDI controllers", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            val n = s.midi.ports.size
+            Text(
+                (if (n == 0) "None connected" else "$n connected") +
+                    " · Bluetooth pairing · what PC / CC messages do",
+                color = Melon.dim, fontSize = 12.sp,
+            )
+        }
+        Text("›", color = Melon.lime, fontSize = 24.sp)
     }
 }
 
@@ -260,7 +313,7 @@ private fun MidiCard(h: HardwareState, onPc: (String) -> Unit, onTrails: (Boolea
                 "plugin" -> "PC n loads plugin preset n of the selected block (0 = Default, 1-10 = factory, then yours)."
                 "scene" -> "PC 0-3 recalls scene A-D (4-7 again A-D, and so on)."
                 "off" -> "Program Change is ignored."
-                else -> "PC n loads chain preset n + 1 (0-23)."
+                else -> "PC n loads chain preset n + 1 (0-23); empty ones are skipped. A rule on the MIDI controllers screen takes priority."
             },
             color = Melon.dim, fontSize = 12.sp,
         )

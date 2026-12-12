@@ -34,6 +34,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     hw_set       {"op":"hw_set","flip":true}                 pedal hardware (hardware.py): LCD turned 180°
                  {"op":"hw_set","pc":"chain"|"plugin"|"scene"|"off","trails":true}   MIDI Program Change, trails
                  {"op":"hw_set","knob":0,"turn":2,"reverse":true,"press":2}   knob 0-3 <- encoder 0-3
+                 {"op":"hw_set","theme":"gothic-melon"}      screen colours + boot animation (ev "hw" lists them)
+                 {"op":"hw_set","boot_anim":true}            play the boot animation once on the LCD (preview)
                  {"op":"hw_set","reset":true}                (any field may be missing); saved on the pedal
     hw_watch     {"op":"hw_watch","on":true,"learn":false}   send ev "hw_input" for every encoder turn / press
                                                              for 2 minutes (on false = stop). learn true: the
@@ -57,6 +59,20 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     wifi_scan    {"op":"wifi_scan"}                          -> ev "wifi" (busy, then networks)
     wifi_connect {"op":"wifi_connect","ssid":"Studio","password":"...","hidden":false}
     wifi_forget  {"op":"wifi_forget","ssid":"Studio"}
+    midi_status  {"op":"midi_status"}                        -> ev "midi" (ports, rules, saved controllers, bt)
+    midi_scan    {"op":"midi_scan"}                          -> ev "midi" (busy, then found): Bluetooth MIDI
+                                                             controllers nearby (bt_midi.py, own thread)
+    midi_add     {"op":"midi_add","mac":"AA:BB:..","name":"CHOCOLATE"}   connect + remember a controller
+    midi_forget  {"op":"midi_forget","mac":"AA:BB:.."}
+    midi_map_set {"op":"midi_map_set","rules":[{"type":"cc","ch":0,"num":20,"when":"press",
+                  "action":"preset_next","slot":0,"src":""},...]}   replace the MIDI map (midi_map.py)
+    midi_map_reset {"op":"midi_map_reset"}                   remove all rules (PCs follow the hw "pc" setting)
+    midi_watch   {"op":"midi_watch","on":true}               send ev "midi_in" for every PC / CC for 2 minutes
+    level_watch  {"op":"level_watch","on":true}              send ev "levels" (live meter) for 2 minutes
+    level_check  {"op":"level_check","seconds":10}           measure while the guitarist plays hard -> ev "level_check"
+    level_cancel {"op":"level_cancel"}
+    level_set    {"op":"level_set","db":-3.5}                the preset's level (save the preset to keep it)
+    level_lcd    {"op":"level_lcd","on":true}                IN / OUT meter in the LCD header (until the pedal restarts)
 
   pedal -> app   {"ev": ...}
     hello        {"ev":"hello","proto":1,"name":"Melon Pedal","version":"0.5","features":["chain","audio","split"]}
@@ -93,7 +109,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  on = the setting, active = the cab is loaded now (needs Melon Cab and a stereo output pair)
     split_lib    like lib_list, for the split cab's IR control (no gen)
     hw           {"ev":"hw","flip":false,"knobs":[{"turn":0,"press":0,"reverse":false},...],"encoders":4,
-                  "gpio":true}                               gpio = the pedal's own controls are running
+                  "gpio":true,"theme":"watermelon",          gpio = the pedal's own controls are running
+                  "themes":[{"key":"watermelon","name":"Watermelon"},...]}   theme = screen colours (hw_set)
     hw_input     {"ev":"hw_input","enc":2,"kind":"turn"|"press","dir":1|-1}   physical encoder 0-3 (only while
                                                              an app watches, see hw_watch); dir: 1 = clockwise
                                                              as wired (before the knob's "reverse")
@@ -106,6 +123,19 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                                                              Wi-Fi (rec_server.py; phone on the same network)
     lib_list     {"ev":"lib_list","gen":3,"i":8,"folder":"Marshall","dirs":[["Plexi",12],...],
                   "files":["JCM800.nam",...],"current":"Marshall/JCM800.nam"|null,"total":24}
+    midi         {"ev":"midi","ports":[{"addr":"20:0","name":"Nexfoot MIDI","bt":false}],
+                  "rules":[...as in midi_map_set],"actions":[["preset_next","Next preset"],...],"slots":24,
+                  "saved":[...],"found":[...],"bt":{...},"busy":...,"result":...}
+                 ports / rules / actions come with every full message (hello, get, changes); the Bluetooth
+                 fields only when they change (see bt_midi.py)
+    level        {"ev":"level","level":-3.5,"available":true,"why":"","lcd":false,"checking":false,
+                  "target":[-12,-6],"nam_calibrated":true}   preset level, level meter state (level_meter.py)
+    levels       {"ev":"levels","in_peak":-9.1,"out_peak":-4.0,"in_rms":-24.3,"out_rms":-20.0,"checking":6.5|null}
+                 live, about 5 a second while watched (dBFS; null rms = melon-mix without loudness)
+    level_check  {"ev":"level_check","in_peak":-8.2,"out_peak":-3.1,"verdict":"good"|"hot"|"clip"|"low"|"very_low"|
+                  "none","msg":"...","adjust_db":0,"out_msg":"","playing":8.4,"level":0.0,"diff_db":4.2,
+                  "match_db":-4.2,"match_msg":"..."}         result of a level check (diff = sound vs dry guitar)
+    midi_in      {"ev":"midi_in","src":"CHOCOLATE","type":"cc","ch":1,"num":20,"value":127}  (while watched)
     wifi         {"ev":"wifi","status":{...},"saved":[...],"networks":[...],"busy":"...","result":{"ok","msg"}}
                  only the fields that changed; see wifi.py. Wi-Fi jobs run on their own thread.
     scenes       {"ev":"scenes","list":[{"name":"Lead","trim":-1.5}|null,...x4],"cur":1|null,"ramp":0.5,
@@ -130,15 +160,19 @@ import socket
 import threading
 import time
 
+from . import hardware, midi_map
+from .bt_midi import BtMidi
 from .presets import BANK_SIZE, CHARSET, NAME_LEN, SLOTS
 from .wifi import Wifi
 
 WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
+BT_MIDI_OPS = ("midi_status", "midi_scan", "midi_add", "midi_forget")
+MIDI_WATCH_SECONDS = 120
 
 PROTO = 1
 VERSION = "0.6"
 FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec", "rec_download", "rec_delete",
-            "scenes", "timing", "clip", "pc", "trails", "buffer", "t3k", "seamless"]
+            "scenes", "timing", "clip", "pc", "trails", "buffer", "t3k", "seamless", "midi", "levels"]
 HW_WATCH_SECONDS = 120
 
 
@@ -215,8 +249,11 @@ class _Client:
 
 
 class RemoteHub:
-    def __init__(self, host="127.0.0.1", port=5601, name="Melon Pedal"):
+    def __init__(self, host="127.0.0.1", port=5601, name="Melon Pedal", bt_midi_path=None):
         self.addr = (host, port)
+        self.bt_midi_path = bt_midi_path  # saved Bluetooth MIDI controllers (None = none, no file)
+        self.bt = None                    # bt_midi.BtMidi worker
+        self.midi_watch_until = 0.0       # apps get ev "midi_in" until then (MIDI screen open)
         self.name = name
         self.pedal = None
         self.display = None          # the real LCD Display
@@ -240,6 +277,9 @@ class RemoteHub:
         self.pedal = pedal
         pedal.hw_listener = self._hw_input
         self.wifi = Wifi(lambda m: self.broadcast({"ev": "wifi", **m}))
+        pedal.midi_listener = self._midi_in
+        self.bt = BtMidi(lambda m: self.broadcast({"ev": "midi", **m}), lambda: dict(self.pedal.midi_ports),
+                         path=self.bt_midi_path, reconnect=self.bt_midi_path is not None)
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         srv.bind(self.addr)
@@ -377,7 +417,43 @@ class RemoteHub:
 
     def msg_hw(self):
         p = self.pedal
-        return {"ev": "hw", **p.hw.to_dict(), "encoders": len(p.hw.knobs), "gpio": bool(p.gpio_ok)}
+        return {"ev": "hw", **p.hw.to_dict(), "encoders": len(p.hw.knobs), "gpio": bool(p.gpio_ok),
+                "themes": [{"key": k, "name": n} for k, n in hardware.THEMES]}
+
+    def msg_midi(self):
+        p = self.pedal
+        bt = self.bt
+        saved_ports = {d["port"] for d in (bt.saved if bt else []) if d.get("port")}
+        d = {"ev": "midi",
+             "ports": [{"addr": a, "name": n, "bt": n in saved_ports} for a, n in sorted(p.midi_ports.items())],
+             "rules": p.midi_map.to_list(), "actions": [[k, v] for k, v in midi_map.ACTIONS.items()],
+             "slots": SLOTS}
+        if bt:
+            d.update(saved=bt.saved, bt=bt.bt)
+        return d
+
+    def msg_level(self):
+        p = self.pedal
+        m = p.level_meter
+        mx = p.mixer
+        ok = bool(mx is not None and mx.ok)
+        why = ("" if ok and mx.has_levels else
+               "needs melon-mix (software/melon-mix, re-run install.sh)" if not ok else
+               "update melon-mix (re-run install.sh) for the loudness match")
+        return {"ev": "level", "level": p.level, "available": bool(ok and m is not None), "why": why,
+                "lcd": bool(m and m.lcd), "checking": bool(m and m.check is not None),
+                "target": [-12, -6], "nam_calibrated": p.input_dbu is not None}
+
+    def midi_ports_changed(self):
+        """A MIDI input came or went (midi_input.py): apps update their list; Bluetooth status follows."""
+        self.broadcast(self.msg_midi())
+        if self.bt:
+            self.bt.ports_changed()
+
+    def _midi_in(self, event):
+        """Every PC / CC that arrives (under the pedal lock): to the apps whose MIDI screen is open."""
+        if time.monotonic() < self.midi_watch_until:
+            self.broadcast({"ev": "midi_in", **event})
 
     def msg_rec(self):
         import os
@@ -412,6 +488,10 @@ class RemoteHub:
             p.reset_hardware()
         if "flip" in msg:
             p.set_flip(bool(msg["flip"]))
+        if "theme" in msg:
+            p.set_theme(str(msg["theme"]))
+        if msg.get("boot_anim"):
+            p.display.boot_anim()
         if "knob" in msg:
             p.set_knob_map(int(msg["knob"]), msg.get("turn"), msg.get("press"), msg.get("reverse"))
         if "pc" in msg or "trails" in msg:
@@ -421,7 +501,7 @@ class RemoteHub:
                 p.hw.trails = bool(msg["trails"])
             p.hw.save()
             print(f"  MIDI Program Change: {p.hw.pc} · trails {'on' if p.hw.trails else 'off'}")
-        if msg.get("reset") or "flip" in msg:
+        if msg.get("reset") or "flip" in msg or "theme" in msg:
             if p.mode == "play":
                 p.show_page()                     # redraw the LCD the new way up
             else:
@@ -458,7 +538,7 @@ class RemoteHub:
                 "values": [p.values.get(c.key, c.default) for c in p.plugin.controls],
                 "files": [p.files.get(c.key) for c in p.plugin.controls],
                 **self._layout(),
-                "cur": p.cur, "chain": self._chain(), "dsp": p.dsp(), "scene": p.scene,
+                "cur": p.cur, "chain": self._chain(), "dsp": p.dsp(), "scene": p.scene, "level": p.level,
                 "missing": [{k: m[k] for k in ("kind", "path", "tone_id", "model_id")} for m in p.missing]}
 
     def _layout(self):
@@ -530,6 +610,11 @@ class RemoteHub:
         p = self.pedal
         if op in WIFI_OPS:                # slow NetworkManager work: own thread, not under the pedal lock
             return self.wifi.request(op, msg)
+        if op in BT_MIDI_OPS and self.bt:   # slow bluetoothctl work: same
+            if op == "midi_status":
+                with p.lock:
+                    client.send(self.msg_midi())
+            return self.bt.request(op, msg)
         try:
             with p.lock:
                 if op == "hello":
@@ -538,7 +623,8 @@ class RemoteHub:
                     # each part on its own: one that fails (e.g. jack_lsp hanging) must not hold back the rest
                     for make in (self.msg_plugins, self.msg_presets, self.msg_plugin, self.msg_state,
                                  self.msg_audio, self.msg_split, self.msg_pp, self.msg_hw, self.msg_rec,
-                                 self.msg_scenes, self.msg_buffer):
+                                 self.msg_scenes, self.msg_buffer, self.msg_midi,
+                                 self.msg_level):
                         try:
                             client.send(make())
                         except Exception as e:
@@ -548,7 +634,8 @@ class RemoteHub:
                     makers = {"plugins": self.msg_plugins, "presets": self.msg_presets,
                               "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio,
                               "split": self.msg_split, "pp": self.msg_pp, "hw": self.msg_hw,
-                              "rec": self.msg_rec, "scenes": self.msg_scenes, "buffer": self.msg_buffer}
+                              "rec": self.msg_rec, "scenes": self.msg_scenes, "buffer": self.msg_buffer,
+                              "midi": self.msg_midi, "level": self.msg_level}
                     for k, make in makers.items():
                         if what in ("all", k):
                             client.send(make())
@@ -643,6 +730,35 @@ class RemoteHub:
                         raise ValueError("TONE3000 downloads are not available")
                     rel = p.t3k.download(msg, on_done=lambda kind, rel, mid: p.safely(p.t3k_done, kind, rel, mid))
                     print(f"  TONE3000: downloading {rel} (app)")
+                elif op == "midi_map_set":
+                    p.midi_map.set_rules(msg.get("rules"))
+                    print(f"  MIDI map: {len(p.midi_map.rules)} rule(s) (app)")
+                    self.broadcast(self.msg_midi())
+                elif op == "midi_map_reset":
+                    p.midi_map.reset()
+                    print("  MIDI map: all rules removed (app)")
+                    self.broadcast(self.msg_midi())
+                elif op in ("level_watch", "level_check", "level_cancel", "level_lcd"):
+                    m = p.level_meter
+                    if m is None:
+                        raise ValueError("the level meter needs melon-mix (software/melon-mix, re-run install.sh)")
+                    if op == "level_watch":
+                        m.watch(bool(msg.get("on", True)))
+                    elif op == "level_check":
+                        if p.mixer is not None and not p.mixer.has_levels:
+                            raise ValueError("update melon-mix (re-run install.sh) for the level check")
+                        m.start_check(float(msg.get("seconds", 10)))
+                    elif op == "level_cancel":
+                        m.cancel_check()
+                    else:
+                        m.set_lcd(bool(msg.get("on", True)))
+                    self.broadcast(self.msg_level())
+                elif op == "level_set":
+                    p.set_level(float(msg.get("db", 0.0)))
+                    self.broadcast(self.msg_level())
+                elif op == "midi_watch":
+                    on = bool(msg.get("on", True))
+                    self.midi_watch_until = time.monotonic() + MIDI_WATCH_SECONDS if on else 0.0
                 elif op == "audio_set":
                     p.set_io(msg.get("in"), msg.get("out"))
                     if p.mode == "browse" and p.tab == "audio":

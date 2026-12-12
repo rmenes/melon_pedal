@@ -13,6 +13,7 @@ chain B (the next preset, building) -> b_1, b_2  -> crossfade -> master gain -> 
   other side, crossfades (20 ms) and then removes the old chain. No gap, no click.
 - **Scenes:** the master gain is the scene's level trim, moved smoothly over the scene's ramp time.
 - **Clip indicator:** peaks of the input and of the output (≥ 0.98 of full scale = clip).
+- **Level meter / level match:** mean square (loudness) of the input and of the output (protocol 2, `levels`).
 
 No added latency (same JACK cycle). melon-pedald works without it (outputs connected directly, preset
 changes with a short gap, no level trim, no clip indicator) and picks it up when it starts.
@@ -38,3 +39,4 @@ UDP text datagrams on `127.0.0.1:5603` (`MELON_MIX_PORT`); the answer goes back 
 | `fade a 20` / `fade b 20` | `ok` | crossfade to that side over 20 ms (0 = at once) |
 | `gain -3 200` | `ok` | master gain in dB over 200 ms (−120 = silent, at most +12) |
 | `peaks` | `peaks 0.4210 0.0000 0.8800 0.8800 a` | largest absolute samples of in_1, in_2, out_1, out_2 since the last `peaks`, then reset |
+| `levels` | `levels 0.003100000 0.000000000 0.010200000 0.010200000 4800` | mean square of in_1, in_2, out_1, out_2 since the last `levels` (RMS = √), and the frames it covers, then reset. `ping` answers `pong melon-mix 2 …` when this exists |

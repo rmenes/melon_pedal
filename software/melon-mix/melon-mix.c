@@ -1,6 +1,6 @@
 /* melon-mix - the Melon Pedal's output stage: a small JACK client between the chain and the outputs.
  *
- *   capture ----------------------------> in_1, in_2   (meter only: input clip indicator)
+ *   capture ----------------------------> in_1, in_2   (meter only: input clip indicator, input level)
  *   chain A (the sound that plays) -----> a_1, a_2  \
  *   chain B (the next preset, building) -> b_1, b_2  -> crossfade -> master gain -> out_1, out_2 -> playback
  *
@@ -8,14 +8,17 @@
  *   other side and asks for a short crossfade (~20 ms), then removes the old chain.
  * - Scenes: the master gain is the scene's level trim, moved smoothly.
  * - Clip indicator: peaks of the input and of the output.
+ * - Level meter / level match: mean square (loudness) of the input and of the output.
  * No latency (same JACK cycle), no allocation in the audio thread, a few multiply-adds per sample.
  *
  * Control: UDP text datagrams on 127.0.0.1:5603 (MELON_MIX_PORT), the answer goes back to the sender:
- *   ping                -> "pong melon-mix 1 <a|b>"     (b = side B plays)
+ *   ping                -> "pong melon-mix 2 <a|b>"     (b = side B plays; 2 = has "levels")
  *   fade <a|b> <ms>     -> "ok"     crossfade to that side over ms (0 = at once)
  *   gain <dB> <ms>      -> "ok"     master gain (scene level trim), -120 = silent
  *   peaks               -> "peaks <in1> <in2> <out1> <out2> <a|b>"  largest absolute samples since the
  *                                     last "peaks" (1.0 = full scale), then reset
+ *   levels              -> "levels <in1> <in2> <out1> <out2> <frames>"  mean square of each channel since the
+ *                                     last "levels" (RMS = sqrt; 1.0 = full-scale square wave), then reset
  *
  * Build:  gcc -O2 -Wall -o melon-mix melon-mix.c -ljack -lm -lpthread
  * Run:    melon-mix     (JACK must be running; exits when JACK stops, systemd starts it again)
@@ -54,6 +57,17 @@ static unsigned    applied_seq;
 /* --- audio thread -> control thread: peaks as float bits (positive floats order like integers) ---- */
 static atomic_uint peak_bits[2 * MIX_CHANNELS]; /* in_1, in_2, out_1, out_2 */
 static atomic_int  side_now;
+
+/* --- audio thread -> control thread: sums of squares in fixed point (1e-9 steps, so a 64-bit sum holds
+ * hours of full-scale audio and still resolves -90 dBFS) and the number of frames they cover ---------- */
+#define SUMSQ_SCALE 1e9
+static atomic_ullong sumsq_fx[2 * MIX_CHANNELS]; /* in_1, in_2, out_1, out_2 */
+static atomic_ullong sumsq_frames;
+
+static void sumsq_add (int i, double s)
+{
+    atomic_fetch_add_explicit (&sumsq_fx[i], (unsigned long long) (s * SUMSQ_SCALE + 0.5), memory_order_relaxed);
+}
 
 static void peak_max (int i, float v)
 {
@@ -110,11 +124,17 @@ static int process (jack_nframes_t nframes, void* arg)
         a[ch]   = (const float*) jack_port_get_buffer (a_port[ch], nframes);
         b[ch]   = (const float*) jack_port_get_buffer (b_port[ch], nframes);
         out[ch] = (float*) jack_port_get_buffer (out_port[ch], nframes);
-        peak_max (ch, mix_peak ((const float*) jack_port_get_buffer (in_port[ch], nframes), (int) nframes, 0.0f));
+        const float* in = (const float*) jack_port_get_buffer (in_port[ch], nframes);
+        peak_max (ch, mix_peak (in, (int) nframes, 0.0f));
+        sumsq_add (ch, mix_sumsq (in, (int) nframes));
     }
     mix_process (&mix, a, b, out, (int) nframes, out_peak);
     for (int ch = 0; ch < MIX_CHANNELS; ++ch)
+    {
         peak_max (MIX_CHANNELS + ch, out_peak[ch]);
+        sumsq_add (MIX_CHANNELS + ch, mix_sumsq (out[ch], (int) nframes));
+    }
+    atomic_fetch_add_explicit (&sumsq_frames, nframes, memory_order_relaxed);
     return 0;
 }
 
@@ -163,7 +183,7 @@ static void handle (const char* msg, char* reply, size_t size)
     double v = 0.0, ms = 0.0;
     const int n = sscanf (msg, "%15s %15s %lf", word, arg, &ms);
     if (n >= 1 && strcmp (word, "ping") == 0)
-        snprintf (reply, size, "pong melon-mix 1 %s", atomic_load (&side_now) ? "b" : "a");
+        snprintf (reply, size, "pong melon-mix 2 %s", atomic_load (&side_now) ? "b" : "a");
     else if (n >= 2 && strcmp (word, "fade") == 0 && (arg[0] == 'a' || arg[0] == 'b'))
     {
         send_command (1, arg[0] == 'b' ? 1.0f : 0.0f, ms_to_samples (n >= 3 ? ms : 0.0), 0, 0.0f, 0);
@@ -179,6 +199,18 @@ static void handle (const char* msg, char* reply, size_t size)
     else if (n >= 1 && strcmp (word, "peaks") == 0)
         snprintf (reply, size, "peaks %.4f %.4f %.4f %.4f %s", peak_take (0), peak_take (1), peak_take (2), peak_take (3),
                   atomic_load (&side_now) ? "b" : "a");
+    else if (n >= 1 && strcmp (word, "levels") == 0)
+    {
+        /* frames first: a cycle that lands in between is counted next time (tiny error, never a negative) */
+        const unsigned long long frames = atomic_exchange (&sumsq_frames, 0ull);
+        double ms[2 * MIX_CHANNELS];
+        for (int i = 0; i < 2 * MIX_CHANNELS; ++i)
+        {
+            const unsigned long long fx = atomic_exchange (&sumsq_fx[i], 0ull);
+            ms[i] = frames ? (double) fx / SUMSQ_SCALE / (double) frames : 0.0;
+        }
+        snprintf (reply, size, "levels %.9f %.9f %.9f %.9f %llu", ms[0], ms[1], ms[2], ms[3], frames);
+    }
     else
         snprintf (reply, size, "error unknown command");
 }

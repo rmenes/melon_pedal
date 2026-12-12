@@ -10,6 +10,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.melonaudio.pedal.ble.PedalBle
 import com.melonaudio.pedal.data.MissingFile
+import com.melonaudio.pedal.data.MidiRule
 import com.melonaudio.pedal.data.PedalState
 import com.melonaudio.pedal.data.Protocol
 import com.melonaudio.pedal.tone3000.T3kModel
@@ -399,12 +400,59 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
 
     fun resetHardware() = ble.send(Protocol.hwReset())
 
+    /** Colour theme of the pedal's screen and boot animation (a melon key from ev "hw" themes). */
+    fun setTheme(key: String) {
+        _state.update { st -> st.copy(hardware = st.hardware?.copy(theme = key)) }   // ev "hw" confirms it
+        ble.send(Protocol.hwTheme(key))
+    }
+
+    /** Play the boot animation once on the pedal's screen (to see the theme). */
+    fun previewBoot() = ble.send(Protocol.hwBootAnim())
+
     /**
      * Ask the pedal to report every encoder turn / press (ev "hw_input") while the Setup screen is open.
      * [learn] = the encoders only report and don't change the sound (while a knob is being learned).
      * The pedal stops by itself after 2 minutes, so the screen renews it.
      */
     fun hwWatch(on: Boolean, learn: Boolean = false) = ble.send(Protocol.hwWatch(on, learn))
+
+    // ------------------------------------------------------------------ levels
+    /** Live meter while the Levels screen is open (the pedal stops by itself after 2 minutes: renew). */
+    fun levelWatch(on: Boolean) = ble.send(Protocol.levelWatch(on))
+    fun levelCheck() {
+        _state.update { it.copy(levelCheck = null, levelState = it.levelState.copy(checking = true)) }
+        ble.send(Protocol.levelCheck())
+    }
+    fun levelCancel() = ble.send(Protocol.levelCancel())
+    fun setLevel(db: Float) {
+        _state.update { it.copy(levelState = it.levelState.copy(level = db)) }
+        ble.send(Protocol.levelSet(db))
+    }
+    fun levelLcd(on: Boolean) = ble.send(Protocol.levelLcd(on))
+    fun clearLevelCheck() = _state.update { it.copy(levelCheck = null) }
+
+    // ------------------------------------------------------------------ MIDI
+    fun midiRefresh() = ble.send(Protocol.midiStatus())
+    fun midiScan() {
+        _state.update { it.copy(midi = it.midi.copy(busy = "Scanning for Bluetooth MIDI controllers…")) }
+        ble.send(Protocol.midiScan())
+    }
+    fun midiAdd(mac: String, name: String) {
+        _state.update { it.copy(midi = it.midi.copy(busy = "Connecting to $name…", result = null)) }
+        ble.send(Protocol.midiAdd(mac, name))
+    }
+    fun midiForget(mac: String) = ble.send(Protocol.midiForget(mac))
+    fun clearMidiResult() = _state.update { it.copy(midi = it.midi.copy(result = null)) }
+
+    /** Show every PC / CC the pedal receives (ev "midi_in"); the pedal stops by itself after 2 minutes. */
+    fun midiWatch(on: Boolean) = ble.send(Protocol.midiWatch(on))
+
+    /** Replace the pedal's MIDI map; the pedal answers with the saved map (ev "midi"). */
+    fun setMidiRules(rules: List<MidiRule>) {
+        _state.update { it.copy(midi = it.midi.copy(rules = rules)) }
+        ble.send(Protocol.midiMapSet(rules))
+    }
+    fun resetMidiRules() = ble.send(Protocol.midiMapReset())
 
     // ------------------------------------------------------------------ Wi-Fi
     fun wifiRefresh() = ble.send(Protocol.wifiStatus())

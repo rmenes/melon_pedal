@@ -69,6 +69,8 @@ fun PedalScreen(vm: PedalViewModel) {
     var setupOpen by rememberSaveable { mutableStateOf(false) }
     var takesOpen by rememberSaveable { mutableStateOf(false) }
     var t3kOpen by rememberSaveable { mutableStateOf(false) }
+    var midiOpen by rememberSaveable { mutableStateOf(false) }
+    var levelsOpen by rememberSaveable { mutableStateOf(false) }
 
     // Wi-Fi works through the pedal's own service even before (or without) a full sync, e.g. to set
     // up the network on a pedal with no audio interface plugged in.
@@ -110,8 +112,22 @@ fun PedalScreen(vm: PedalViewModel) {
         return
     }
 
+    if (midiOpen) {
+        MidiScreen(s, vm) { midiOpen = false }
+        return
+    }
+
+    if (levelsOpen) {
+        LevelsScreen(s, vm) { levelsOpen = false }
+        return
+    }
+
     if (setupOpen) {
-        HardwareScreen(s, vm) { setupOpen = false }
+        HardwareScreen(
+            s, vm,
+            onMidi = if (s.midiSupported) ({ midiOpen = true }) else null,
+            onLevels = if (s.levelsSupported) ({ levelsOpen = true }) else null,
+        ) { setupOpen = false }
         return
     }
 
@@ -130,11 +146,10 @@ fun PedalScreen(vm: PedalViewModel) {
                onAudio = if (s.audioSupported || s.splitSupported) ({ audioOpen = true }) else null,
                onSetup = if (s.hwSupported) ({ setupOpen = true }) else null,
                onT3k = if (s.t3kSupported) ({ t3kOpen = true }) else null) { vm.disconnect() }
-        PresetBand(s)
+        PresetBand(s) { vm.toggleBypass() }
         MissingBanner(s.missing) { t3kOpen = true }
         if (s.chainSupported) ChainStrip(s) { b -> vm.selectBlock(b) }
-        Spacer(Modifier.height(10.dp))
-        BypassButton(s.bypass) { vm.toggleBypass() }
+        Spacer(Modifier.height(6.dp))
         // record + scenes + ramp/level + takes on one line (RecordBar is kept for older layouts)
         PerformBar(s, vm, onTakes = if (s.recDownloadSupported) ({ takesOpen = true }) else null)
         if (s.mode != "play") {
@@ -250,21 +265,41 @@ private fun TopBar(
 }
 
 @Composable
-private fun PresetBand(s: PedalState) {
+private fun PresetBand(s: PedalState, onBypass: () -> Unit) {
     val preset = s.slot?.let { s.presets.getOrNull(it) }
     val blank = preset == null && s.slot != null           // blank preset on an empty slot
+    // bypassed: the whole band gets a red frame, so the state reads at a glance (was a separate banner)
     Row(
-        Modifier.fillMaxWidth().background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp),
+        Modifier.fillMaxWidth()
+            .background(Melon.surface, RoundedCornerShape(8.dp))
+            .border(2.dp, if (s.bypass) Melon.bypass else Melon.surface, RoundedCornerShape(8.dp))
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(52.dp).background(if (preset != null || blank) Melon.lime else Melon.line, RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (preset != null || blank) s.slotLabel(s.slot!!) else "--",
-                color = Melon.ground, fontWeight = FontWeight.Bold, fontSize = 15.sp,
-            )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(52.dp).background(
+                    if (s.bypass) Melon.line else if (preset != null || blank) Melon.lime else Melon.line,
+                    RoundedCornerShape(6.dp),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (preset != null || blank) s.slotLabel(s.slot!!) else "--",
+                    color = if (s.bypass) Melon.cream else Melon.ground, fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                )
+            }
+            // EDITED under the preset number; the space is kept so the band doesn't jump
+            Box(Modifier.width(52.dp).height(20.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                if (s.edited) {
+                    Text(
+                        "EDITED", color = Melon.ground, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        modifier = Modifier.fillMaxWidth().background(Melon.amber, RoundedCornerShape(4.dp))
+                            .padding(vertical = 1.dp),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -284,36 +319,32 @@ private fun PresetBand(s: PedalState) {
             )
         }
         ClipBadge(s)
-        if (s.edited) {
-            Text(
-                "EDITED", color = Melon.ground, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.background(Melon.amber, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
+        Spacer(Modifier.width(8.dp))
+        BypassButton(s.bypass, onBypass)
     }
 }
 
+/** Bypass toggle in the preset band (where EDITED used to be): lime "ON" outline, or filled red "BYPASS". */
 @Composable
 private fun BypassButton(bypassed: Boolean, onClick: () -> Unit) {
-    val bg = if (bypassed) Melon.bypass else Melon.ground
     Box(
         Modifier
-            .fillMaxWidth()
+            .width(76.dp)
             .height(56.dp)
-            .background(bg, RoundedCornerShape(8.dp))
+            .background(if (bypassed) Melon.bypass else Melon.ground, RoundedCornerShape(8.dp))
             .border(2.dp, if (bypassed) Melon.bypass else Melon.lime, RoundedCornerShape(8.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-                if (bypassed) "BYPASS" else "EFFECT ON",
-                color = if (bypassed) Color.White else Melon.lime, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
+                if (bypassed) "BYPASS" else "ON",
+                color = if (bypassed) Color.White else Melon.lime, fontSize = if (bypassed) 14.sp else 18.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1,
             )
             Text(
-                if (bypassed) "dry signal · tap to turn on" else "tap to bypass",
-                color = if (bypassed) Color.White.copy(alpha = 0.8f) else Melon.sage, fontSize = 11.sp,
+                if (bypassed) "tap: on" else "tap: bypass",
+                color = if (bypassed) Color.White.copy(alpha = 0.8f) else Melon.sage, fontSize = 10.sp, maxLines = 1,
             )
         }
     }
