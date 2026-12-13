@@ -114,7 +114,7 @@ fun HardwareScreen(
             onMidi?.let { open -> item { MidiControllersCard(s, open) } }
             item { ScreenCard(h) { vm.setFlip(it) } }
             if (h.theme != null && h.themes.isNotEmpty()) {
-                item { ThemeCard(h, onPick = { vm.setTheme(it) }, onPreview = { vm.previewBoot() }) }
+                item { ThemeCard(h, onPick = { vm.setTheme(it) }, onPreview = { vm.previewBoot() }, onGame = { vm.playGame(it) }) }
             }
             if (h.pc != null) item { MidiCard(h, onPc = { vm.setPc(it) }, onTrails = { vm.setTrails(it) }) }
             item {

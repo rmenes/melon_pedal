@@ -475,6 +475,8 @@ object Protocol {
     fun hwTrails(on: Boolean) = op("hw_set").put("trails", on).toString()
     fun hwTheme(key: String) = op("hw_set").put("theme", key).toString()
     fun hwBootAnim() = op("hw_set").put("boot_anim", true).toString()
+    /** Start a game on the pedal's screen: breakout, tempest, kaboom, snake. */
+    fun hwGame(name: String) = op("hw_set").put("game", name).toString()
 
     // scenes of the live sound (A-D = 0-3)
     fun sceneRecall(n: Int) = op("scene_recall").put("n", n).toString()

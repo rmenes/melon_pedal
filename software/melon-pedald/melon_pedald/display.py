@@ -34,6 +34,10 @@ class Display:
         self.theme = key
         self._send({"op": "update", "theme": key})
 
+    def game(self, cmd, **kw):
+        """Melon Breakout on melon-display: start / stop, and the knobs (turn d= clicks or abs= 0..1, press k=)."""
+        self._send({"op": "game", "cmd": cmd, **kw})
+
     def boot_anim(self):
         """Play the boot animation once on the LCD (theme preview from the app)."""
         self._send({"op": "boot_anim"})
@@ -53,6 +57,8 @@ class Display:
     # ---- what the pedal calls
     def page(self, pedal, popup=False):
         """Full state: after loading a plugin or preset, changing page or bypass."""
+        if getattr(pedal, "mode", None) == "game":   # something else (app, MIDI) changed the sound: the play
+            pedal.mode = "play"                       # screen comes back, which ends the game on the LCD
         plugin = pedal.plugin
         self.pedal = pedal
         self.tuner_mute = None
@@ -142,6 +148,10 @@ class Display:
             hints.append(["4", "push: save" if sel is None else "push: load", True])
             lst = {"title": f"{pedal.plugin.name.replace('Melon ', '')} presets"[:22],
                    "right": f"{len(entries) - 1} presets", "hints": hints}
+        elif pedal.tab == "games":
+            rows = [{"n": "▶", "name": name, "meta": how.split(" = ")[-1]} for _, name, how in pedal.browser_rows()]
+            lst = {"title": "Games", "right": f"{len(rows)} games",
+                   "hints": [["1", "move · back"], ["2", "presets"], ["4", "push: play", True]]}
         elif pedal.tab == "audio":
             from . import audio_io
             cur_in, cur_out = pedal.io_current()
@@ -150,7 +160,7 @@ class Display:
                      "mark": "✓" if o["id"] == (cur_in if kind == "in" else cur_out) else ""}
                     for kind, o in pedal.io_rows]
             lst = {"title": "Audio I/O", "right": audio_io.card()[:14],
-                   "hints": [["1", "move · back"], ["2", "presets"], ["4", "push: use", True]]}
+                   "hints": [["1", "move · back"], ["2", "games"], ["4", "push: use", True]]}
         else:
             # one family at a time (families.py): knob 2 turns through Melon, Guitarix, TAP, Poly, ...
             from .chain import CATEGORY_LABEL, category

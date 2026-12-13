@@ -150,3 +150,25 @@ The boot animation lives in `melon_display/boot/`: one PNG sheet per melon (88 f
 | `melon_display/__main__.py` | Service: UDP listener, state, redraw at most 30 fps; `--test`, `--demo`, `--png` |
 | `melon_display/client.py` | Client for the controller |
 | `install.sh`, `melon-display.service`, `melon-display.default` | Installation on the Pi |
+
+## Games
+
+Four games on the pedal's screen, in the Melon branding and the colours of the screen theme. Each keeps its best
+score in `~/.config/melon-display/<game>.json`. Shared pieces (header, message box, slice / melon / seed sprites,
+knob handling) are in `melon_display/gamekit.py`.
+
+| Game | File | Play |
+|---|---|---|
+| **Melon Breakout** | `breakout.py` | Bricks are melon parts: rind (two hits), band, flesh with seeds. The paddle is the mascot's half slice, the ball a seed. A broken flesh brick sometimes drops a slice: catch it for a life. 4 levels, then again faster |
+| **Melon Tempest** | `tempest.py` | Look down a melon cut in 16 lanes. Seeds come up from the middle; your slice rides the rind and fires on its own. Seeds that reach the rind crawl along it towards you. Knob 4 = zapper (clears the screen once per level). Each level a new cut: Whole Melon, Cube Cut, Scalloped Rind, The Seed |
+| **Melon Kaboom** | `kaboom.py` | The Mad Melon throws little melons; catch them in your stack of three slices. A miss: everything in the air goes splat, you lose a slice and the wave starts a step easier. 8 waves, more and faster melons; a slice back every 1000 points |
+| **Melon Snake** | `snake.py` | A striped melon snake eats slices and grows; a golden canary melon shows up now and then for a few seconds. Turn a knob right / left to steer (quick double clicks are remembered). Don't hit the rind or yourself |
+
+- **Start:** pedal browser (hold knob 4) → press knob 2 to the **Games** tab → turn knob 1 to choose → press knob 4.
+  Or the app: Setup → Screen theme → *Games on the pedal* (`{"op":"hw_set","game":"tempest"}`).
+- **Play:** turn any knob to move / steer (GPIO encoders by clicks; NexFoot knobs by position, Snake by how far they
+  turn) · press knob 4 to start / launch (Tempest: zapper) · knob 2 or 3 to pause · knob 1 to quit.
+- The audio never waits for a game; the footswitch still bypasses (BYPASS in the header), and holding it opens the
+  tuner, which ends the game. A preset change from the app or MIDI also brings the play screen back.
+- melon-pedald forwards the knobs as `{"op":"game","cmd":"start"|"stop"|"turn"|"press","game"|"d"|"abs"|"k"}`;
+  any `update` with a `screen` ends the game. `--png DIR` also renders frames of every game.

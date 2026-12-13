@@ -416,6 +416,9 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     /** Play the boot animation once on the pedal's screen (to see the theme). */
     fun previewBoot() = ble.send(Protocol.hwBootAnim())
 
+    /** A game on the pedal's screen (played with the pedal's knobs; knob 1 press quits). */
+    fun playGame(name: String) = ble.send(Protocol.hwGame(name))
+
     /**
      * Ask the pedal to report every encoder turn / press (ev "hw_input") while the Setup screen is open.
      * [learn] = the encoders only report and don't change the sound (while a knob is being learned).

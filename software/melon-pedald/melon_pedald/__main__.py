@@ -13,13 +13,16 @@ Footswitch-knobs A-D (play screen):
   hold C     -> save preset
   hold D     -> preset / plugin browser
 
-Browser:  turn A = move · press A = back · press B = next tab (presets > plugin presets > plugins > audio)
+Browser:  turn A = move · press A = back · press B = next tab (presets > plugin presets > plugins > audio > games)
           presets tab: press D = load · press C = plugins tab
           plugin presets tab (presets of the selected block's plugin, like the plugin's preset row on
           the computer): press D = load (first row: save the block's sound as a new preset)
           · press C = overwrite the selected user preset with the block's sound
           plugins tab: press D = replace the selected block · press C = add as a new block
                        turn B = family (Melon, Guitarix, TAP, Poly, ...) · turn A = move inside it
+          games tab: turn A = choose · press D = play (Breakout, Tempest, Kaboom, Snake)
+Game:     (drawn by melon-display) turn any knob = move / steer · press B/C/D = start / pause / play again
+          (Tempest: D = zapper) · press A = quit. Footswitch: tap = bypass, hold = tuner (ends the game)
 Files:    (turning the Library Model / Library IR knob of Melon NAM / Melon Cab opens it)
           that knob: turn = one by one, press = open folder / choose file
           press A = up a folder / back, turn A = jump  (B and C instead when it was opened with A)
@@ -76,6 +79,9 @@ KNOB_CONTROLLERS = ["nexfoot"]  # MIDI ports whose name contains this: their kno
 WATCH_SECONDS = 1.5            # after adding a block: watch the live DSP load this long
 TRAIL_SECONDS = 8.0            # a delay / reverb switched off with trails rings this long, then is bypassed
 TRAIL_CATEGORIES = ("delay", "reverb")
+# browser games tab: (id, name, what knob turns do). Played on melon-display (melon_display/<id>.py)
+GAMES = [("breakout", "Melon Breakout", "turn = paddle"), ("tempest", "Melon Tempest", "turn = ride the rind"),
+         ("kaboom", "Melon Kaboom", "turn = catch"), ("snake", "Melon Snake", "turn = steer")]
 SETTLE_FILES = 0.6             # preset crossfade: time for NAM models / IRs of the new chain to load first
 SETTLE = 0.05
 CLIP_FLASH = 0.15              # LED flash on a clip (s)
@@ -1205,6 +1211,8 @@ class Pedal:
             if k == 0:
                 self.tuner_step(delta)
             return
+        if self.mode == "game":                       # Melon Breakout: the knob moves the paddle
+            return self.display.game("turn", d=delta * accel)
         if self.mode == "files":
             rows = self.fb["rows"]
             if k == self.fb["k"]:
@@ -1518,7 +1526,22 @@ class Pedal:
             return [None] + self.pp_entries()          # row 0: save as a new preset
         if self.tab == "audio":
             return self.io_rows
+        if self.tab == "games":
+            return GAMES
         return self.plugins
+
+    # --- games (drawn and played on melon-display; the pedal only forwards the knobs) ---
+    def enter_game(self, name="breakout"):
+        game = next((g for g in GAMES if g[0] == name), GAMES[0])
+        if self.tuner_block is not None:
+            return
+        self.mode = "game"
+        print(f"*** {game[1].upper()}: {game[2]} · press knob 4 = start · press knob 1 = quit ***")
+        self.display.game("start", game=game[0])
+
+    def leave_game(self):
+        self.display.game("stop")
+        self.back()
 
     # --- audio inputs / outputs (any multi-channel interface) ---
     def io_options(self):
@@ -1566,6 +1589,8 @@ class Pedal:
             elif self.tab == "audio":
                 kind, o = self.io_rows[self.sel]
                 print(f"  > {o['label']}")
+            elif self.tab == "games":
+                print(f"  > {GAMES[self.sel][1]}")
             elif self.tab == "pp":
                 rows = self.browser_rows()
                 self.sel = min(self.sel, len(rows) - 1)
@@ -1596,6 +1621,8 @@ class Pedal:
             self.display.save(self, where)
 
     def menu_turn(self, k, v):
+        if self.mode == "game":                       # NexFoot: the knob's position is the paddle's
+            return self.display.game("turn", abs=round(v / 127, 4))
         n = v / 128
         if self.mode == "files":
             prev, self.last_cc[k] = self.last_cc[k], v
@@ -1645,13 +1672,16 @@ class Pedal:
             self.show_menu()
 
     def menu_press(self, k):
+        if self.mode == "game":
+            return self.leave_game() if k == 0 else self.display.game("press", k=k)
         if self.mode == "files":
             return self.files_press(k)
         if self.mode == "browse":
             if k == 0:
                 self.back()
             elif k == 1 or (k == 2 and self.tab == "presets"):
-                self.tab = {"presets": "pp", "pp": "plugins", "plugins": "audio", "audio": "presets"}[self.tab]
+                self.tab = {"presets": "pp", "pp": "plugins", "plugins": "audio", "audio": "games",
+                            "games": "presets"}[self.tab]
                 if k == 2 or (self.tab == "pp" and not self.chain):
                     self.tab = "plugins"
                 if self.tab == "pp":
@@ -1664,15 +1694,21 @@ class Pedal:
                     self.io_rows = [("in", o) for o in ins] + [("out", o) for o in outs]
                     cur_in, _ = self.io_current()
                     self.sel = next((n for n, (_, o) in enumerate(self.io_rows) if o["id"] == cur_in), 0)
+                elif self.tab == "games":
+                    self.sel = 0
                 else:
                     self.sel = self.slot or 0
                 print(f"\n[ {self.tab} ]" + {"plugins": "  turn B = family · press D = replace the selected block · "
                                                         "press C = add as a new block",
                                              "pp": f"  {self.plugin.name}: press D = load · "
                                                    "press C = overwrite a user preset",
-                                             "audio": "  turn A = move · press D = use this input / output"
+                                             "audio": "  turn A = move · press D = use this input / output",
+                                             "games": "  press D = play"
                                              }.get(self.tab, ""))
                 self.show_menu()
+            elif self.tab == "games":
+                if k == 3:
+                    self.enter_game(GAMES[self.sel][0])
             elif k == 2 and self.tab == "audio":
                 return
             elif k == 2 and self.tab == "pp":              # overwrite the selected user preset

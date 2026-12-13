@@ -6,6 +6,8 @@
     python3 -m melon_display --png out/      # render sample screens to PNG files (no hardware)
     python3 -m melon_display --fb /dev/fb0   # monitor instead of the LCD (Melon StudioFX on a PC)
     python3 -m melon_display --png out/ --theme gothic-melon     # sample screens in another melon theme
+
+Melon Breakout (breakout.py) runs here too: op "game" from melon-pedald (start / stop / turn / press).
 """
 import argparse
 import copy
@@ -18,7 +20,7 @@ import time
 
 from PIL import Image
 
-from . import themes, ui
+from . import breakout, kaboom, snake, tempest, themes, ui
 
 ROTATE_180 = getattr(Image, "Transpose", Image).ROTATE_180
 
@@ -32,6 +34,8 @@ FLIP_PATH = os.path.expanduser("~/.config/melon-display/flip")
 PEDALD_HARDWARE = os.path.expanduser("~/.config/melon-pedald/hardware.json")
 # colour theme (app: Setup > Theme), remembered here too so the boot animation is already in the right melon
 THEME_PATH = os.path.expanduser("~/.config/melon-display/theme")
+# the pedal's games (op "game" start with "game": one of these; missing = breakout)
+GAMES = {"breakout": breakout.Game, "tempest": tempest.Game, "kaboom": kaboom.Game, "snake": snake.Game}
 BOOT_DIR = os.path.join(os.path.dirname(__file__), "boot")
 
 
@@ -197,6 +201,7 @@ class Screen:
         self.rec_sec = None                 # REC timer second last drawn
         self.clip_until = 0.0               # "CLIP" in the header until then
         self.result_until = 0.0             # level check verdict ("IN OK") in the header until then
+        self.game = None                    # Melon Breakout while it is on screen (op "game", breakout.py)
 
     def tuner_idle(self):
         return None if self.tuner_idle_since is None else time.monotonic() - self.tuner_idle_since
@@ -206,6 +211,8 @@ class Screen:
         op = m.get("op", "update")
         if op == "update":
             m = {k: v for k, v in m.items() if k != "op"}
+            if "screen" in m:                # any screen from the controller ends the game
+                self.game = None
             if "params" in m and "screen" not in m and self.st.get("screen") == "boot":
                 m["screen"] = "play"
             self.st.update(m)
@@ -229,6 +236,16 @@ class Screen:
                     g["values"][p["band"]] = p["value"]
                 if m.get("popup", True):
                     self.popup, self.popup_until = i, time.monotonic() + POPUP_SECONDS
+        elif op == "game":                 # Melon Breakout: start / stop, and the knobs while it runs
+            cmd = m.get("cmd")
+            if cmd == "start":
+                self.game = GAMES.get(str(m.get("game") or "breakout"), breakout.Game)()
+            elif cmd == "stop":
+                self.game = None
+            elif self.game is not None and cmd == "turn":
+                self.game.turn(d=m.get("d"), abs=m.get("abs"))
+            elif self.game is not None and cmd == "press":
+                self.game.press(int(m.get("k", 3)))
         elif op == "fine":
             self.fine = bool(m.get("on"))
         elif op == "boot_anim":             # play the boot animation once over the current screen (theme preview)
@@ -288,6 +305,8 @@ class Screen:
         if self.animating():
             self.anim_frame = self.anim.index(time.monotonic() - self.anim_t0)
             return self.anim.frames[self.anim_frame]
+        if self.game is not None:
+            return self.game.frame(self.st)
         if scr == "boot":
             return ui.boot(self.st)
         if scr == "test":
@@ -321,6 +340,9 @@ class Screen:
             sec = int(time.time() - since)
             if sec != self.rec_sec:
                 self.rec_sec, self.dirty = sec, True
+        if self.game is not None:                     # game: move it and draw every frame
+            self.game.update(now)
+            self.dirty = True
         if self.animating() and self.anim.index(now - self.anim_t0) != self.anim_frame:
             self.dirty = True                         # boot animation: next frame (20 fps)
         idle = self.tuner_idle() if self.st.get("screen") == "tuner" else None
@@ -340,7 +362,7 @@ class Screen:
         t = 0.5
         if self.popup is not None and not self.fine:
             t = min(t, max(0.0, self.popup_until - now))
-        if self.dirty:
+        if self.dirty or self.game is not None:
             t = min(t, max(0.0, MIN_FRAME - (now - self.last)))
         if self.animating():
             el = now - self.anim_t0
@@ -468,6 +490,49 @@ def render_pngs(outdir, theme=None):
         img.save(path)
         print(path)
     ui.test_pattern(90, True, False).save(os.path.join(outdir, "test.png"))
+    # Melon Breakout: title, in play (a few bricks gone, a slice falling, bypass on), game over
+    g = breakout.Game(rng=__import__("random").Random(1))
+    g.best = 0
+    g.frame({}).save(os.path.join(outdir, "breakout-title.png"))
+    g.press()
+    for key in [(4, c) for c in range(2, 7)] + [(3, 3), (3, 4), (2, 4)]:
+        del g.bricks[key]
+    g.bricks[(0, 3)][1] = 1
+    g.score, g.lives, g.bx, g.by, g.paddle_x = 120, 2, 190, 150, 170
+    g.drops = [[120, 175]]
+    g.frame({"bypass": True}).save(os.path.join(outdir, "breakout-play.png"))
+    g.score, g.new_best = 1830, True
+    g.state = "over"
+    g.frame({}).save(os.path.join(outdir, "breakout-over.png"))
+    game_pngs(outdir)
+
+
+def game_pngs(outdir):
+    """Title and in-play frames of Tempest, Kaboom and Snake."""
+    import random
+    rng = random.Random(3)
+    for name in ("tempest", "kaboom", "snake"):
+        g = GAMES[name](rng=rng)
+        g.frame({}).save(os.path.join(outdir, f"{name}-title.png"))
+        g.press()
+        t = 100.0
+        for _ in range(int(30 * (6 if name == "tempest" else 4))):   # play a few seconds
+            t += 1 / 30
+            if name == "kaboom" and g.bombs:
+                g.turn(abs=(min(g.bombs, key=lambda b: -b[1])[0] - 25) / 270)
+            if name == "snake" and _ % 9 == 0:
+                g.turn(d=1 if (_ // 9) % 4 in (0, 1) else -1)
+            if name == "tempest" and _ % 20 == 0:
+                g.turn(d=1)
+            g.update(t)
+            if g.state != "play":
+                g.press()
+        if name == "snake":                                       # a longer snake for the picture
+            g.state, g.dir, g.gold = "play", 0, (20, 4)
+            g.body = [(14, 6), (13, 6), (12, 6), (11, 6), (11, 7), (11, 8), (12, 8), (13, 8), (14, 8), (15, 8),
+                      (15, 9), (15, 10), (14, 10)]
+            g.gold_until = __import__("time").monotonic() + 5
+        g.frame({}).save(os.path.join(outdir, f"{name}-play.png"))
 
 
 def main():

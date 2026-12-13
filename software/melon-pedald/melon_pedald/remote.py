@@ -36,6 +36,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  {"op":"hw_set","knob":0,"turn":2,"reverse":true,"press":2}   knob 0-3 <- encoder 0-3
                  {"op":"hw_set","theme":"gothic-melon"}      screen colours + boot animation (ev "hw" lists them)
                  {"op":"hw_set","boot_anim":true}            play the boot animation once on the LCD (preview)
+                 {"op":"hw_set","game":"tempest"}            start a game on the LCD: breakout, tempest, kaboom, snake
+                                                             (true = breakout, false = quit the game)
                  {"op":"hw_set","reset":true}                (any field may be missing); saved on the pedal
     hw_watch     {"op":"hw_watch","on":true,"learn":false}   send ev "hw_input" for every encoder turn / press
                                                              for 2 minutes (on false = stop). learn true: the
@@ -497,6 +499,11 @@ class RemoteHub:
             p.set_theme(str(msg["theme"]))
         if msg.get("boot_anim"):
             p.display.boot_anim()
+        if "game" in msg:
+            if msg["game"]:                        # also switches from one game to another
+                p.enter_game(msg["game"] if isinstance(msg["game"], str) else "breakout")
+            elif not msg["game"] and p.mode == "game":
+                p.leave_game()
         if "knob" in msg:
             p.set_knob_map(int(msg["knob"]), msg.get("turn"), msg.get("press"), msg.get("reverse"))
         if "pc" in msg or "trails" in msg:
