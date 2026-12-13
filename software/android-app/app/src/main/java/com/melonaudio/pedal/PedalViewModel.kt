@@ -493,6 +493,15 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { st -> st.copy(hardware = st.hardware?.copy(pc = mode)) }
         ble.send(Protocol.hwPc(mode))
     }
+    /** LCD screen protection (any of the three; the others stay). */
+    fun setScreenSaver(saver: Int? = null, screenOff: Int? = null, shift: Boolean? = null) {
+        _state.update { st ->
+            st.copy(hardware = st.hardware?.let { h ->
+                h.copy(saver = saver ?: h.saver, screenOff = screenOff ?: h.screenOff, shift = shift ?: h.shift)
+            })
+        }
+        ble.send(Protocol.hwScreen(saver, screenOff, shift))
+    }
     fun setTrails(on: Boolean) {
         _state.update { st -> st.copy(hardware = st.hardware?.copy(trails = on)) }
         ble.send(Protocol.hwTrails(on))

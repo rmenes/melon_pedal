@@ -75,6 +75,22 @@ class Game:
             self.clock.reset()
             self.ov_key = None
 
+    def pad(self, x, y):
+        """Game controller: steer by direction (D-pad / stick), no left / right turning needed."""
+        if abs(x) < 0.5 and abs(y) < 0.5:
+            return
+        nd = (0 if x > 0 else 2) if abs(x) >= abs(y) else (1 if y > 0 else 3)
+        planned = self.dir
+        for t in self.turns:
+            planned = t[1] if isinstance(t, tuple) else (planned + t) % 4
+        if nd in (planned, (planned + 2) % 4) or len(self.turns) >= 2:
+            return
+        self.turns.append(("to", nd))
+        if self.state == "ready":
+            self.state = "play"
+            self.clock.reset()
+            self.ov_key = None
+
     def press(self, k=3):
         if self.state == "ready":
             self.state = "play"
@@ -102,7 +118,8 @@ class Game:
 
     def step(self):
         if self.turns:
-            self.dir = (self.dir + self.turns.pop(0)) % 4
+            t = self.turns.pop(0)
+            self.dir = t[1] if isinstance(t, tuple) else (self.dir + t) % 4
         dx, dy = DIRS[self.dir]
         hx, hy = self.body[0]
         head = (hx + dx, hy + dy)

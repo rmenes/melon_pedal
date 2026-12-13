@@ -38,6 +38,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  {"op":"hw_set","boot_anim":true}            play the boot animation once on the LCD (preview)
                  {"op":"hw_set","game":"tempest"}            start a game on the LCD: breakout, tempest, kaboom, snake
                                                              (true = breakout, false = quit the game)
+                 {"op":"hw_set","saver":5,"screen_off":30,"shift":true}   screen protection: minutes to the screen
+                                                             saver (0/2/5/10/30) and panel off (0/15/30/60), pixel shift
                  {"op":"hw_set","reset":true}                (any field may be missing); saved on the pedal
     hw_watch     {"op":"hw_watch","on":true,"learn":false}   send ev "hw_input" for every encoder turn / press
                                                              for 2 minutes (on false = stop). learn true: the
@@ -170,6 +172,9 @@ from .wifi import Wifi
 
 WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 BT_MIDI_OPS = ("midi_status", "midi_scan", "midi_add", "midi_forget")
+# reads and watches from the app: they don't count as input for the screen saver
+PASSIVE_OPS = ("hello", "get", "lib_list", "split_lib", "rec_list", "hw_watch", "midi_watch", "level_watch",
+               "dsp_reset")
 MIDI_WATCH_SECONDS = 120
 
 PROTO = 1
@@ -499,6 +504,8 @@ class RemoteHub:
             p.set_theme(str(msg["theme"]))
         if msg.get("boot_anim"):
             p.display.boot_anim()
+        if "saver" in msg or "screen_off" in msg or "shift" in msg:
+            p.set_screen(msg.get("saver"), msg.get("screen_off"), msg.get("shift"))
         if "game" in msg:
             if msg["game"]:                        # also switches from one game to another
                 p.enter_game(msg["game"] if isinstance(msg["game"], str) else "breakout")
@@ -629,6 +636,8 @@ class RemoteHub:
             return self.bt.request(op, msg)
         try:
             with p.lock:
+                if op not in PASSIVE_OPS:
+                    p.wake()                       # a change from the app wakes the LCD (and acts)
                 if op == "hello":
                     client.send({"ev": "hello", "proto": PROTO, "name": self.name, "version": VERSION,
                                  "features": FEATURES})

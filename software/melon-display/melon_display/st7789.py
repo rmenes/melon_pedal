@@ -9,6 +9,7 @@ import numpy as np
 
 # Panel commands
 SWRESET, SLPOUT, NORON, INVOFF, INVON, DISPON = 0x01, 0x11, 0x13, 0x20, 0x21, 0x29
+SLPIN, DISPOFF = 0x10, 0x28
 CASET, RASET, RAMWR, MADCTL, COLMOD = 0x2A, 0x2B, 0x2C, 0x36, 0x3A
 
 # MADCTL bits
@@ -73,6 +74,15 @@ class ST7789:
         self._window(x, y, x + w - 1, y + h - 1)
         self.dc.on()
         self.spi.writebytes2(to_rgb565(img))           # writebytes2 splits big buffers
+
+    def sleep(self, on):
+        """Screen protection: panel off + sleep (True) or back on (False). The backlight stays lit (tied to 3V3)."""
+        if on:
+            self._cmd(DISPOFF); time.sleep(0.02)
+            self._cmd(SLPIN); time.sleep(0.005)
+        else:
+            self._cmd(SLPOUT); time.sleep(0.120)
+            self._cmd(DISPON); time.sleep(0.02)
 
     def close(self):
         self.spi.close()

@@ -30,6 +30,8 @@ SPLAT_SECONDS = 1.0
 
 
 class Game:
+    PAD_RATE = 30                       # game controller: clicks per second at full tilt
+
     def __init__(self, rng=None):
         self.rng = rng or random.Random()
         self.best = kit.load_best(NAME)

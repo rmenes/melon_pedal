@@ -172,3 +172,18 @@ knob handling) are in `melon_display/gamekit.py`.
   tuner, which ends the game. A preset change from the app or MIDI also brings the play screen back.
 - melon-pedald forwards the knobs as `{"op":"game","cmd":"start"|"stop"|"turn"|"press","game"|"d"|"abs"|"k"}`;
   any `update` with a `screen` ends the game. `--png DIR` also renders frames of every game.
+
+## Screen protection (image retention)
+
+The LCD can hold a faint ghost of a picture that stays up for hours (image retention). melon-pedald counts the
+time since the last input (knobs, footswitch, MIDI, app changes, game controller) and sends `{"op":"saver"}`:
+
+- **Screen saver** (default after 5 min): a half slice drifting slowly over black, turning into the next melon
+  every 40 s (`melon_display/saver.py`, 5 frames a second).
+- **Screen off** (default after 30 min): the panel is switched off (ST7789 display off + sleep). The backlight is
+  wired to power on this module, so it stays lit, but the panel no longer holds a picture.
+- **Pixel shift** (default on): every normal screen moves by up to one pixel every 3 minutes.
+- The first knob turn / press / pad button only wakes the screen; the footswitch, MIDI and the app act at once.
+  Never in the tuner, a game, the save / file screens, or while recording.
+- Set in the app: Setup → Screen saver (saver Off/2/5/10/30 min, screen off Off/15/30/60 min, pixel shift),
+  `{"op":"hw_set","saver":5,"screen_off":30,"shift":true}`; kept in `~/.config/melon-pedald/hardware.json`.

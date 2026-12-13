@@ -20,7 +20,7 @@ import time
 
 from PIL import Image
 
-from . import breakout, kaboom, snake, tempest, themes, ui
+from . import breakout, kaboom, saver, snake, tempest, themes, ui
 
 ROTATE_180 = getattr(Image, "Transpose", Image).ROTATE_180
 
@@ -201,7 +201,12 @@ class Screen:
         self.rec_sec = None                 # REC timer second last drawn
         self.clip_until = 0.0               # "CLIP" in the header until then
         self.result_until = 0.0             # level check verdict ("IN OK") in the header until then
-        self.game = None                    # Melon Breakout while it is on screen (op "game", breakout.py)
+        self.game = None                    # the game on screen (op "game": breakout.py, tempest.py, ...)
+        self.pad = (0.0, 0.0)               # game controller D-pad / left stick while a game runs (-1..1)
+        self.pad_acc = 0.0
+        self.saver_state = None             # screen protection from melon-pedald: None, "saver", "off" (saver.py)
+        self.saver = saver.Saver()
+        self.shift_step = -1                # pixel shift position last drawn
 
     def tuner_idle(self):
         return None if self.tuner_idle_since is None else time.monotonic() - self.tuner_idle_since
@@ -240,12 +245,34 @@ class Screen:
             cmd = m.get("cmd")
             if cmd == "start":
                 self.game = GAMES.get(str(m.get("game") or "breakout"), breakout.Game)()
+                self.pad, self.pad_acc = (0.0, 0.0), 0.0
+            elif cmd == "pad":                # game controller: held direction (moved on every frame)
+                self.pad = (float(m.get("x", 0) or 0), float(m.get("y", 0) or 0))
+                if self.game is not None and hasattr(self.game, "pad"):
+                    self.game.pad(*self.pad)
             elif cmd == "stop":
                 self.game = None
             elif self.game is not None and cmd == "turn":
                 self.game.turn(d=m.get("d"), abs=m.get("abs"))
             elif self.game is not None and cmd == "press":
-                self.game.press(int(m.get("k", 3)))
+                # controller A: start / launch, but no pause while playing (except Tempest's zapper)
+                if not (m.get("btn") == "a" and getattr(self.game, "state", "") == "play"
+                        and not getattr(self.game, "A_IN_PLAY", False)):
+                    self.game.press(int(m.get("k", 3)))
+        elif op == "saver":                # screen protection (melon-pedald decides when)
+            state = m.get("state")
+            if state not in (None, "saver", "off") or state == self.saver_state:
+                return
+            if state == "off":
+                if hasattr(self.lcd, "sleep"):
+                    self.lcd.sleep(True)
+                else:
+                    self.lcd.show(saver.Image.new("RGB", (ui.W, ui.H), "#000000"))
+            elif self.saver_state == "off" and hasattr(self.lcd, "sleep"):
+                self.lcd.sleep(False)
+            if state == "saver":
+                self.saver = saver.Saver()
+            self.saver_state = state
         elif op == "fine":
             self.fine = bool(m.get("on"))
         elif op == "boot_anim":             # play the boot animation once over the current screen (theme preview)
@@ -326,6 +353,18 @@ class Screen:
 
     def tick(self):
         now = time.monotonic()
+        if self.saver_state == "off":                 # panel off: nothing to draw
+            return
+        if self.saver_state == "saver":               # drifting slice, a few frames a second
+            if now - self.last >= 1 / saver.SAVER_FPS:
+                img = self.saver.frame(now)
+                self.lcd.show(img.transpose(ROTATE_180) if self.st.get("flip") else img)
+                self.last = now
+            self.dirty = True                         # the normal screen is drawn again on waking
+            return
+        step = saver.shift_step(now)
+        if step != self.shift_step and self.st.get("shift", True):
+            self.shift_step, self.dirty = step, True  # pixel shift: next position
         if self.popup is not None and not self.fine and now >= self.popup_until:
             self.popup = None
             self.dirty = True
@@ -341,6 +380,16 @@ class Screen:
             if sec != self.rec_sec:
                 self.rec_sec, self.dirty = sec, True
         if self.game is not None:                     # game: move it and draw every frame
+            rate = getattr(self.game, "PAD_RATE", 0)
+            dt, self.pad_t = min(0.05, now - getattr(self, "pad_t", now)), now
+            if rate and self.pad[0]:                  # controller held left / right: clicks at a steady rate
+                self.pad_acc += self.pad[0] * rate * dt
+                n = int(self.pad_acc)
+                if n:
+                    self.pad_acc -= n
+                    self.game.turn(d=n)
+            else:
+                self.pad_acc = 0.0
             self.game.update(now)
             self.dirty = True
         if self.animating() and self.anim.index(now - self.anim_t0) != self.anim_frame:
@@ -352,6 +401,9 @@ class Screen:
             self.dirty = True
         if self.dirty and now - self.last >= MIN_FRAME:
             img = self.frame()
+            if (self.st.get("shift", True) and self.game is None and not self.animating()
+                    and self.st.get("screen") not in ("boot", "test")):
+                img = saver.shifted(img, self.shift_step, ui.GROUND)   # screen protection: ±1 pixel
             if self.st.get("flip"):                   # hardware setting from the app: screen mounted the other way up
                 img = img.transpose(ROTATE_180)
             self.lcd.show(img)
@@ -360,6 +412,10 @@ class Screen:
     def next_wakeup(self):
         now = time.monotonic()
         t = 0.5
+        if self.saver_state == "off":
+            return t
+        if self.saver_state == "saver":
+            return saver.Saver.fps_wait(now)
         if self.popup is not None and not self.fine:
             t = min(t, max(0.0, self.popup_until - now))
         if self.dirty or self.game is not None:

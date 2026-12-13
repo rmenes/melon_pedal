@@ -54,6 +54,9 @@ def depth(z):
 
 
 class Game:
+    PAD_RATE = 9                        # game controller: lanes per second at full tilt
+    A_IN_PLAY = True                    # controller A while playing = zapper
+
     def __init__(self, rng=None):
         self.rng = rng or random.Random()
         self.best = kit.load_best(NAME)

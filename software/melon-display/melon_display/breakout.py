@@ -88,6 +88,8 @@ class Colors:
 
 
 class Game:
+    PAD_RATE = 34                       # game controller: paddle clicks per second at full tilt
+
     def __init__(self, rng=None):
         self.rng = rng or random.Random()
         self.best = load_best()

@@ -21,10 +21,24 @@ class Display:
         self.flip = False          # picture turned 180° (hardware setting, sent with every full update)
         self.theme = "watermelon"  # colour theme + boot animation (hardware setting, sent with every full update)
         self.rec_since = None      # recording: time.time() at the start (LCD header: REC mm:ss)
+        self.pad_on = False        # game controller connected (LCD header: PAD)
+        self.shift = True          # move the picture a pixel every few minutes (hardware setting)
 
     def rec(self, since):
         self.rec_since = since
         self._send({"op": "update", "rec_since": since})
+
+    def saver(self, state):
+        """Screen protection: None = normal, \"saver\" = drifting slice on black, \"off\" = panel off."""
+        self._send({"op": "saver", "state": state})
+
+    def set_shift(self, on):
+        self.shift = bool(on)
+        self._send({"op": "update", "shift": self.shift})
+
+    def pad(self, on):
+        self.pad_on = bool(on)
+        self._send({"op": "update", "pad": self.pad_on})
 
     def set_flip(self, on):
         self.flip = bool(on)
@@ -49,6 +63,8 @@ class Display:
             msg.setdefault("flip", self.flip)     # melon-display restarted: the next update puts it right
             msg.setdefault("theme", self.theme)
             msg.setdefault("rec_since", self.rec_since)
+            msg.setdefault("pad", self.pad_on)
+            msg.setdefault("shift", self.shift)
         try:
             self.sock.sendto(json.dumps(msg).encode(), self.addr)
         except OSError:
