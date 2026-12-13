@@ -152,11 +152,22 @@ class Display:
             lst = {"title": "Audio I/O", "right": audio_io.card()[:14],
                    "hints": [["1", "move · back"], ["2", "presets"], ["4", "push: use", True]]}
         else:
-            rows = [{"n": f"{i + 1:02d}", "name": pl.name, "meta": f"{len(pl.controls)} params",
-                     "mark": "✓" if i == pedal.idx else ""} for i, pl in enumerate(pedal.plugins)]
-            lst = {"title": "Plugins", "right": f"{len(rows)} installed",
-                   "hints": [["1", "move · back"], ["2", "audio"], ["3", "push: add block"],
-                             ["4", "push: replace", True]]}
+            # one family at a time (families.py): knob 2 turns through Melon, Guitarix, TAP, Poly, ...
+            from .chain import CATEGORY_LABEL, category
+            from .families import FAMILY_LABEL, groups
+            grp = groups(pedal.plugins)
+            gi = next((g for g, (_, s, c) in enumerate(grp) if s <= pedal.sel < s + c), 0)
+            fid, start, count = grp[gi] if grp else ("other", 0, 0)
+            rows = [{"n": f"{j + 1:02d}", "name": pl.name.replace("Melon ", "") if fid == "melon" else pl.name,
+                     "meta": CATEGORY_LABEL.get(category(pl), "FX"),
+                     "mark": "✓" if start + j == pedal.idx else ""}
+                    for j, pl in enumerate(pedal.plugins[start:start + count])]
+            lst = {"title": f"{FAMILY_LABEL.get(fid, 'Other')} · {gi + 1}/{len(grp)}",
+                   "right": f"{count} plugins",
+                   "hints": [["1", "move"], ["2", "family"], ["3", "add"], ["4", "replace", True]]}
+            lst.update(rows=rows, selected=pedal.sel - start)
+            self._send({"op": "update", "screen": "list", "list": lst})
+            return
         lst.update(rows=rows, selected=pedal.sel)
         self._send({"op": "update", "screen": "list", "list": lst})
 

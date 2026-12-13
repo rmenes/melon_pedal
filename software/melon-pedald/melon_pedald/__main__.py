@@ -19,6 +19,7 @@ Browser:  turn A = move · press A = back · press B = next tab (presets > plugi
           the computer): press D = load (first row: save the block's sound as a new preset)
           · press C = overwrite the selected user preset with the block's sound
           plugins tab: press D = replace the selected block · press C = add as a new block
+                       turn B = family (Melon, Guitarix, TAP, Poly, ...) · turn A = move inside it
 Files:    (turning the Library Model / Library IR knob of Melon NAM / Melon Cab opens it)
           that knob: turn = one by one, press = open folder / choose file
           press A = up a folder / back, turn A = jump  (B and C instead when it was opened with A)
@@ -48,7 +49,7 @@ import sys
 import threading
 import time
 
-from . import (audio_io, bt_midi, catalog, gpio_input, hardware, level_meter, levels, library, midi_input,
+from . import (audio_io, bt_midi, catalog, families, gpio_input, hardware, level_meter, levels, library, midi_input,
                midi_map, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views)
 from .mixer import FADE_MS, ClipWatch, Mixer
 from .temp import cpu_temp
@@ -1571,7 +1572,8 @@ class Pedal:
                 e = rows[self.sel]
                 print(f"  > {'+ save as new preset' if e is None else e['name'] + (' (factory)' if e['factory'] else '')}")
             else:
-                print(f"  > {self.plugins[self.sel].name}")
+                pl = self.plugins[self.sel]
+                print(f"  > [{families.FAMILY_LABEL.get(pl.family, 'Other')}] {pl.name}")
             self.display.browser(self)
         elif self.mode == "files":
             kind, name = self.fb["rows"][self.sel]
@@ -1606,6 +1608,22 @@ class Pedal:
                 sel = int(n * len(rows))
             else:
                 return
+            if sel != self.sel:
+                self.sel = sel
+                self.show_menu()
+            return
+        if self.mode == "browse" and self.tab == "plugins" and k in (0, 1):
+            # plugins come in families (families.py): B picks the family, A moves inside it
+            grp = families.groups(self.plugins)
+            gi = next((g for g, (_, s, c) in enumerate(grp) if s <= self.sel < s + c), 0)
+            if k == 1:
+                new = min(int(n * len(grp)), len(grp) - 1)
+                if new == gi:
+                    return
+                sel = grp[new][1]
+            else:
+                _, s, c = grp[gi]
+                sel = s + min(int(n * c), c - 1)
             if sel != self.sel:
                 self.sel = sel
                 self.show_menu()
@@ -1648,7 +1666,7 @@ class Pedal:
                     self.sel = next((n for n, (_, o) in enumerate(self.io_rows) if o["id"] == cur_in), 0)
                 else:
                     self.sel = self.slot or 0
-                print(f"\n[ {self.tab} ]" + {"plugins": "  press D = replace the selected block · "
+                print(f"\n[ {self.tab} ]" + {"plugins": "  turn B = family · press D = replace the selected block · "
                                                         "press C = add as a new block",
                                              "pp": f"  {self.plugin.name}: press D = load · "
                                                    "press C = overwrite a user preset",
@@ -1903,7 +1921,7 @@ def main():
     ap = argparse.ArgumentParser(prog="melon_pedald", description="Melon pedal test controller (NexFoot + mod-host)")
     ap.add_argument("--plugin", default="", help="start with the plugin whose name/URI contains this text")
     ap.add_argument("--preset", type=int, help="start with this preset (1-24)")
-    ap.add_argument("--match", default="melon", help="only cycle through plugins containing this text ('' = all)")
+    ap.add_argument("--match", default="", help="only offer plugins whose name/URI contains this text (default: all)")
     ap.add_argument("--lv2-dir", action="append", help="LV2 folder to scan (default: ~/.lv2 and system folders)")
     ap.add_argument("--midi-port", default="Nexfoot MIDI:1",
                     help="the controller whose knob CCs are knobs A-D (its ALSA client name counts; every "
@@ -1964,13 +1982,13 @@ def main():
     if knob_client and not knob_client.isdigit() and knob_client not in KNOB_CONTROLLERS:
         KNOB_CONTROLLERS.append(knob_client)
 
-    plugins = catalog.scan(args.lv2_dir, args.match)
+    plugins = families.prepare(catalog.scan(args.lv2_dir, args.match))   # grouped by family, clean names
     if not plugins:
         raise SystemExit(f"no LV2 plugins matching {args.match!r} found")
 
     if args.list:
         for p in plugins:
-            print(f"{p.name}  <{p.uri}>  in={p.audio_in} out={p.audio_out}")
+            print(f"[{families.FAMILY_LABEL.get(p.family, 'Other')}] {p.name}  <{p.uri}>  in={p.audio_in} out={p.audio_out}")
             for i, c in enumerate(p.controls):
                 extra = f" [{', '.join(l for _, l in c.choices)}]" if c.choices else ""
                 print(f"   {i + 1:>2}. {c.label:<22} {c.format(c.minimum)} .. {c.format(c.maximum)}"

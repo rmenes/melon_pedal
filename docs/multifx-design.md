@@ -26,6 +26,7 @@ From one LV2 plugin at a time (v1) to a **chain of blocks** per preset. Builds o
 |---|---|---|
 | 1 | Gate | Gates of Doom, Simple Gate |
 | 2 | Pitch / Synth | Shifter, Guitar Synth, Monolithic Synthesis (right after the gate: they track best on a clean signal) |
+| 2b | Filter / Wah (tag WAH) | No Melon plugin yet; Gx Wah, Gx Auto Wah, Gx GCB-95 (2026-12-13) |
 | 3 | Dynamics | Comp |
 | 4 | Drive | Dirt, Muffs |
 | 5 | Amp | NAM |
@@ -36,6 +37,7 @@ From one LV2 plugin at a time (v1) to a **chain of blocks** per preset. Builds o
 | 10 | EQ (post) | GraphicEQ, Pro EQ (EQ can go anywhere; default is a post-EQ at the end) |
 
 The table lives in `melon-pedald` (plugin URI → category); a new plugin needs one line. Unknown plugins go before Delay.
+Third-party plugins (Guitarix, TAP, Poly, ...) have their category in `families.THIRD_PARTY` and are grouped by **family** in the plugin lists: see `plugin-families.md`.
 
 ## 3. Engine (`melon-pedald`)
 

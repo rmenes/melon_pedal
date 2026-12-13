@@ -11,6 +11,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import families
+
 MAX_BLOCKS = 10
 SPLIT_INST = MAX_BLOCKS     # mod-host instance of the split-output cab (never a chain block)
 TUNER_INST = MAX_BLOCKS + 1 # mod-host instance of the footswitch tuner (Melon Tuner, only while tuning)
@@ -19,12 +21,13 @@ TUNER_INST = MAX_BLOCKS + 1 # mod-host instance of the footswitch tuner (Melon T
 CHAIN_INSTS = list(range(MAX_BLOCKS)) + list(range(MAX_BLOCKS + 2, 2 * MAX_BLOCKS + 2))
 
 # --- categories: where "add block" puts a plugin --------------------------------------------------
-CATEGORY_ORDER = ["gate", "pitch", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq"]
-CATEGORY_LABEL = {"gate": "GATE", "pitch": "PITCH", "dynamics": "COMP", "drive": "DRIVE", "amp": "AMP",
+CATEGORY_ORDER = ["gate", "pitch", "filter", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq"]
+CATEGORY_LABEL = {"gate": "GATE", "pitch": "PITCH", "filter": "WAH", "dynamics": "COMP", "drive": "DRIVE", "amp": "AMP",
                   "cab": "CAB", "mod": "MOD", "delay": "DLY", "reverb": "REV", "eq": "EQ",
                   "other": "FX", "tuner": "TUNE"}
 
-# plugin URI slug (after "melon", letters and digits only) -> category. One line per plugin.
+# Melon Plugins: plugin URI slug (after "melon", letters and digits only) -> category. One line per plugin.
+# Plugins of other makers (Guitarix, TAP, Poly, ...) have theirs in families.THIRD_PARTY, by full URI.
 CATEGORIES = {
     "gatesofdoom": "gate", "simplegate": "gate",
     "shifter": "pitch", "guitarsynth": "pitch", "monolithicsynthesis": "pitch",
@@ -47,12 +50,12 @@ def _slug(uri):
 
 
 def category(plugin):
-    cat = CATEGORIES.get(_slug(plugin.uri))
+    cat = families.known_category(plugin.uri) or CATEGORIES.get(_slug(plugin.uri))
     if cat:
         return cat
     if plugin.is_tuner:
         return "tuner"
-    return "other"
+    return families.class_category(plugin) or "other"
 
 
 def rank(cat):

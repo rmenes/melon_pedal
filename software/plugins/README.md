@@ -22,3 +22,9 @@
 |---|---|---|
 | Multi Delay, Shifter, Simple Gate | Yes (knobs, presets) | — |
 | Tuner | Audio (pass-through / mute) and its settings | The note and cents are not sent to the host, so the LCD and app can't show them yet |
+
+## Third-party plugins (Guitarix, TAP, Poly, ...)
+
+Prebuilt arm64 bundles live in `other_lv2/` at the repo root. `install-other-plugins.sh [folder]` installs them to
+`~/.lv2` (plus `libzita-resampler1` and `libfftw3-single3`, which some Guitarix plugins need); then
+`sudo systemctl restart melon-modhost`. The pedal groups them by family: see `docs/plugin-families.md`.

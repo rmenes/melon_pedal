@@ -55,8 +55,8 @@ fun ThemeCard(h: HardwareState, onPick: (String) -> Unit, onPreview: () -> Unit)
             Column(Modifier.weight(1f)) {
                 Text("Screen theme", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Colours of the pedal's screen and its boot animation. Status colours (in tune, " +
-                        "edited, bypass) keep their meaning in every melon.",
+                    "Colours of the pedal's screen, its boot animation and this app. Status colours " +
+                        "(in tune, edited, bypass) keep their meaning in every melon.",
                     color = Melon.dim, fontSize = 12.sp,
                 )
             }

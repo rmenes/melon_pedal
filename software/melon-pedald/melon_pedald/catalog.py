@@ -107,6 +107,8 @@ class Plugin:
     audio_out: list
     controls: list
     readout: str = ""      # URI of a read-only value the plugin sends (Melon Tuner: Hz)
+    family: str = ""       # who made it: melon, guitarix, tap, poly, ... (families.py)
+    classes: list = field(default_factory=list)   # LV2 classes (lv2:DelayPlugin, ...): fallback chain category
 
     @property
     def is_tuner(self):
@@ -198,6 +200,7 @@ def load_bundle(path):
             audio_out=[s for _, s in sorted(audio_out)],
             controls=controls,
             readout=readout,
+            classes=[str(t) for t in g.objects(uri, IRI(RDF + "type")) if str(t) != LV2 + "Plugin"],
         ))
     return plugins
 

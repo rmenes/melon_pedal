@@ -53,7 +53,7 @@ import java.util.Locale
 const val MAX_BLOCKS = 10
 
 /** Default chain order, same as melon-pedald's chain.CATEGORY_ORDER (unknown plugins sit before Delay). */
-private val CATEGORY_ORDER = listOf("gate", "pitch", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq")
+private val CATEGORY_ORDER = listOf("gate", "pitch", "filter", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq")
 
 private fun categoryRank(cat: String): Float = when (cat) {
     "tuner" -> -1f
@@ -275,7 +275,10 @@ private fun SmallAction(text: String, enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun AddBlockDialog(s: PedalState, onDismiss: () -> Unit, onAdd: (Int) -> Unit) {
-    val list = s.plugins.filter { it.cat != "tuner" }.sortedWith(compareBy({ categoryRank(it.cat) }, { it.name }))
+    val all = s.plugins.filter { it.cat != "tuner" }
+    val families = remember(all) { pluginFamilies(all) }
+    var fam by remember { mutableStateOf<String?>(null) }
+    val list = all.inFamily(fam).sortedWith(compareBy({ categoryRank(it.cat) }, { it.name }))
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Melon.surface,
@@ -288,8 +291,11 @@ private fun AddBlockDialog(s: PedalState, onDismiss: () -> Unit, onAdd: (Int) ->
             }
         },
         text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
-                items(list, key = { it.uri }) { p -> AddRow(p, s.dsp) { onAdd(p.index) } }
+            Column {
+                FamilyChips(families, fam) { fam = it }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    items(list, key = { it.uri }) { p -> AddRow(p, s.dsp) { onAdd(p.index) } }
+                }
             }
         },
         confirmButton = {},
@@ -318,7 +324,8 @@ private fun AddRow(p: PluginInfo, dsp: Dsp?, onClick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(p.name.removePrefix("Melon "), color = if (canAdd) Melon.cream else Melon.dim, fontSize = 16.sp)
-            Text("${p.tag.ifEmpty { "FX" }} · DSP $costText", color = Melon.sage, fontSize = 12.sp)
+            val maker = if (p.famLabel.isNotEmpty()) "${p.famLabel} · " else ""
+            Text("$maker${p.tag.ifEmpty { "FX" }} · DSP $costText", color = Melon.sage, fontSize = 12.sp)
         }
         when {
             !canAdd -> Note("won't fit", Melon.bypass)

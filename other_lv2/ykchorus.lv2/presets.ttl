@@ -1,0 +1,58 @@
+@prefix lv2:   <http://lv2plug.in/ns/lv2core#> .
+@prefix pset:  <http://lv2plug.in/ns/ext/presets#> .
+
+<https://chrisarndt.de/plugins/ykchorus#preset001>
+    lv2:port [
+        lv2:symbol "chorus_1_enable" ;
+        pset:value 1.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_2_enable" ;
+        pset:value 0.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_1_lfo_rate" ;
+        pset:value 5.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_2_lfo_rate" ;
+        pset:value 8.300000 ;
+    ] .
+
+<https://chrisarndt.de/plugins/ykchorus#preset002>
+    lv2:port [
+        lv2:symbol "chorus_1_enable" ;
+        pset:value 0.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_2_enable" ;
+        pset:value 1.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_1_lfo_rate" ;
+        pset:value 5.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_2_lfo_rate" ;
+        pset:value 8.300000 ;
+    ] .
+
+<https://chrisarndt.de/plugins/ykchorus#preset003>
+    lv2:port [
+        lv2:symbol "chorus_1_enable" ;
+        pset:value 1.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_2_enable" ;
+        pset:value 1.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_1_lfo_rate" ;
+        pset:value 5.000000 ;
+    ] ,
+    [
+        lv2:symbol "chorus_2_lfo_rate" ;
+        pset:value 8.300000 ;
+    ] .
+
+

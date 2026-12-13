@@ -55,6 +55,13 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     private val pending = LinkedHashMap<Int, Pair<Int, Float>>()   // index -> (plugin gen, value)
 
     val lastAddress: String? get() = prefs.getString("last_pedal", null)
+
+    /** The pedal's screen theme last seen: the app opens in it before the pedal connects (ui/Theme.kt). */
+    val savedTheme: String? get() = prefs.getString("app_theme", null)
+
+    fun keepTheme(key: String) {
+        if (prefs.getString("app_theme", null) != key) prefs.edit().putString("app_theme", key).apply()
+    }
     val bluetoothOn: Boolean get() = ble.isEnabled
 
     init {

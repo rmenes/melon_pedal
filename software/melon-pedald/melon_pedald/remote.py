@@ -76,7 +76,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
 
   pedal -> app   {"ev": ...}
     hello        {"ev":"hello","proto":1,"name":"Melon Pedal","version":"0.5","features":["chain","audio","split"]}
-    plugins      {"ev":"plugins","list":[{"i","name","uri","n","cat","tag","cost"(,"cost_light")}],"current":i}
+    plugins      {"ev":"plugins","list":[{"i","name","uri","n","cat","tag","fam","fam_label","cost"(,"cost_light")}],
+                  "current":i,"families":[{"id","label","n"}]}   (list sorted by family, then name)
                  cost = DSP % one new block of it adds before the 1.1 chain factor (Melon NAM: with a model
                  at Full; cost_light = at Light)
     presets      {"ev":"presets","bank_size":6,"slots":[null | {"name","plugin_name","plugin"}]}
@@ -328,14 +329,18 @@ class RemoteHub:
 
     def msg_plugins(self):
         p = self.pedal
+        from .families import FAMILY_LABEL, groups
         return {"ev": "plugins", "current": p.idx,
-                "list": [self._plugin_entry(i, pl) for i, pl in enumerate(p.plugins)]}
+                "list": [self._plugin_entry(i, pl) for i, pl in enumerate(p.plugins)],
+                "families": [{"id": f, "label": FAMILY_LABEL.get(f, "Other"), "n": c} for f, _, c in groups(p.plugins)]}
 
     def _plugin_entry(self, i, pl):
         from .chain import CATEGORY_LABEL, NAM_COST, Block, _slug, category
         cat = category(pl)
+        from .families import FAMILY_LABEL, family
+        fam = pl.family or family(pl.uri)
         d = {"i": i, "name": pl.name, "uri": pl.uri, "n": len(pl.controls), "cat": cat,
-             "tag": CATEGORY_LABEL.get(cat, "FX")}
+             "tag": CATEGORY_LABEL.get(cat, "FX"), "fam": fam, "fam_label": FAMILY_LABEL.get(fam, "Other")}
         if _slug(pl.uri) == "nam":
             d.update(cost=NAM_COST["full"], cost_light=NAM_COST["light"])
         else:
