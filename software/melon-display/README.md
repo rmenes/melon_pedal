@@ -16,7 +16,7 @@ Previews (rendered by `--png`, with a stand-in font): [play](preview/play.png) �
 From Windows (PowerShell), copy the folder to the Pi (use your Pi user name):
 
 ```powershell
-scp -r E:\melon_pedal\software\melon-display <user>@melon-pedal.local:~/
+scp -r E:\ai-projects\melon_pedal\software\melon-display <user>@melon-pedal.local:~/
 ```
 
 On the Pi:
@@ -137,7 +137,7 @@ Previews: [all themes](preview/themes.png) · [boot animation in every melon](pr
 
 Try a theme without the controller: `python3 -m melon_display --png out/ --theme blood-melon` (also writes `boot-animation.png`), or `--demo --theme honeydew` on the LCD.
 
-The boot animation lives in `melon_display/boot/`: one PNG sheet per melon (88 frames of 320×240, 10 per row) and `boot.json` (20 fps, frames 0–47 = 2.4 s intro played once, 48–87 = 2.0 s loop repeated until the controller is up). The frames come from `E:\melon-branding\boot-animation\<melon>\frames` (see `boot/README.md` to add a melon).
+The boot animation lives in `melon_display/boot/`: one PNG sheet per melon (88 frames of 320×240, 10 per row) and `boot.json` (20 fps, frames 0–47 = 2.4 s intro played once, 48–87 = 2.0 s loop repeated until the controller is up). The frames come from `E:\ai-projects\melon-branding\boot-animation\<melon>\frames` (see `boot/README.md` to add a melon).
 
 ## Files
 

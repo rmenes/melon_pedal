@@ -44,7 +44,7 @@ Needs `numpy`, `scipy` and `matplotlib`. All dimensions are in the PARAMETERS bl
 
 The script prints a **clearance report**: for every part hanging under the lid (encoders, LCD, footswitch, LED), the vertical gap to the part below it (Pi, HiFiBerry, jacks). The part sizes are estimates in `FLOOR_PARTS` and `LID_PARTS`. Update them when you have the real parts.
 
-Labels use the brand font **Fredoka** when it is in `tools/fonts/` or `E:\melon_plugins\branding\fonts\`. Otherwise they fall back to DejaVu Sans Bold.
+Labels use the brand font **Fredoka** when it is in `tools/fonts/` or `E:\ai-projects\melon_plugins\branding\fonts\`. Otherwise they fall back to DejaVu Sans Bold.
 
 ## Print settings (suggested)
 
