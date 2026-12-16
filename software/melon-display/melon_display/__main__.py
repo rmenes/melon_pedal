@@ -6,6 +6,8 @@
     python3 -m melon_display --png out/      # render sample screens to PNG files (no hardware)
     python3 -m melon_display --fb /dev/fb0   # monitor instead of the LCD (Melon StudioFX on a PC)
     python3 -m melon_display --png out/ --theme gothic-melon     # sample screens in another melon theme
+
+Melon Breakout (breakout.py) runs here too: op "game" from melon-pedald (start / stop / turn / press).
 """
 import argparse
 import copy
@@ -18,7 +20,7 @@ import time
 
 from PIL import Image
 
-from . import themes, ui
+from . import breakout, external, kaboom, saver, snake, tempest, themes, ui
 
 ROTATE_180 = getattr(Image, "Transpose", Image).ROTATE_180
 
@@ -32,6 +34,8 @@ FLIP_PATH = os.path.expanduser("~/.config/melon-display/flip")
 PEDALD_HARDWARE = os.path.expanduser("~/.config/melon-pedald/hardware.json")
 # colour theme (app: Setup > Theme), remembered here too so the boot animation is already in the right melon
 THEME_PATH = os.path.expanduser("~/.config/melon-display/theme")
+# the pedal's games (op "game" start with "game": one of these; missing = breakout)
+GAMES = {"breakout": breakout.Game, "tempest": tempest.Game, "kaboom": kaboom.Game, "snake": snake.Game}
 BOOT_DIR = os.path.join(os.path.dirname(__file__), "boot")
 
 
@@ -197,6 +201,13 @@ class Screen:
         self.rec_sec = None                 # REC timer second last drawn
         self.clip_until = 0.0               # "CLIP" in the header until then
         self.result_until = 0.0             # level check verdict ("IN OK") in the header until then
+        self.game = None                    # the game on screen (op "game": breakout.py, tempest.py, ...)
+        self.pad = (0.0, 0.0)               # game controller D-pad / left stick while a game runs (-1..1)
+        self.pad_acc = 0.0
+        self.saver_state = None             # screen protection from melon-pedald: None, "saver", "off" (saver.py)
+        self.saver = saver.Saver()
+        self.shift_step = -1                # pixel shift position last drawn
+        self.external = None                # Melon Arcade's frames (op "external", external.py)
 
     def tuner_idle(self):
         return None if self.tuner_idle_since is None else time.monotonic() - self.tuner_idle_since
@@ -206,6 +217,9 @@ class Screen:
         op = m.get("op", "update")
         if op == "update":
             m = {k: v for k, v in m.items() if k != "op"}
+            if "screen" in m:                # any screen from the controller ends the game (and the arcade)
+                self.game = None
+                self.end_external()
             if "params" in m and "screen" not in m and self.st.get("screen") == "boot":
                 m["screen"] = "play"
             self.st.update(m)
@@ -229,6 +243,45 @@ class Screen:
                     g["values"][p["band"]] = p["value"]
                 if m.get("popup", True):
                     self.popup, self.popup_until = i, time.monotonic() + POPUP_SECONDS
+        elif op == "game":                 # Melon Breakout: start / stop, and the knobs while it runs
+            cmd = m.get("cmd")
+            if cmd == "start":
+                self.game = GAMES.get(str(m.get("game") or "breakout"), breakout.Game)()
+                self.pad, self.pad_acc = (0.0, 0.0), 0.0
+            elif cmd == "pad":                # game controller: held direction (moved on every frame)
+                self.pad = (float(m.get("x", 0) or 0), float(m.get("y", 0) or 0))
+                if self.game is not None and hasattr(self.game, "pad"):
+                    self.game.pad(*self.pad)
+            elif cmd == "stop":
+                self.game = None
+            elif self.game is not None and cmd == "turn":
+                self.game.turn(d=m.get("d"), abs=m.get("abs"))
+            elif self.game is not None and cmd == "press":
+                # controller A: start / launch, but no pause while playing (except Tempest's zapper)
+                if not (m.get("btn") == "a" and getattr(self.game, "state", "") == "play"
+                        and not getattr(self.game, "A_IN_PLAY", False)):
+                    self.game.press(int(m.get("k", 3)))
+        elif op == "external":             # Melon Arcade: show its shared-memory frames as they come
+            self.end_external()
+            if m.get("on"):
+                try:
+                    self.external = external.External(str(m.get("path") or "/dev/shm/melon-arcade.fb"))
+                except (OSError, ValueError) as e:
+                    print(f"melon-display: no external frames ({e})", flush=True)
+        elif op == "saver":                # screen protection (melon-pedald decides when)
+            state = m.get("state")
+            if state not in (None, "saver", "off") or state == self.saver_state:
+                return
+            if state == "off":
+                if hasattr(self.lcd, "sleep"):
+                    self.lcd.sleep(True)
+                else:
+                    self.lcd.show(saver.Image.new("RGB", (ui.W, ui.H), "#000000"))
+            elif self.saver_state == "off" and hasattr(self.lcd, "sleep"):
+                self.lcd.sleep(False)
+            if state == "saver":
+                self.saver = saver.Saver()
+            self.saver_state = state
         elif op == "fine":
             self.fine = bool(m.get("on"))
         elif op == "boot_anim":             # play the boot animation once over the current screen (theme preview)
@@ -288,6 +341,8 @@ class Screen:
         if self.animating():
             self.anim_frame = self.anim.index(time.monotonic() - self.anim_t0)
             return self.anim.frames[self.anim_frame]
+        if self.game is not None:
+            return self.game.frame(self.st)
         if scr == "boot":
             return ui.boot(self.st)
         if scr == "test":
@@ -305,8 +360,38 @@ class Screen:
         a = getattr(self.lcd, "settings", (90, True, False))
         return a
 
+    def end_external(self):
+        if self.external is not None:
+            self.external.close()
+            self.external = None
+            self.dirty = True
+
     def tick(self):
         now = time.monotonic()
+        if self.external is not None:                 # Melon Arcade: its frames, as they are
+            if now - self.last >= MIN_FRAME:
+                data = self.external.poll()
+                if data is not None:
+                    if self.st.get("flip"):
+                        data = external.flipped(data)
+                    if hasattr(self.lcd, "show_raw"):
+                        self.lcd.show_raw(data)
+                    else:
+                        self.lcd.show(external.to_image(data))
+                    self.last = now
+            return
+        if self.saver_state == "off":                 # panel off: nothing to draw
+            return
+        if self.saver_state == "saver":               # drifting slice, a few frames a second
+            if now - self.last >= 1 / saver.SAVER_FPS:
+                img = self.saver.frame(now)
+                self.lcd.show(img.transpose(ROTATE_180) if self.st.get("flip") else img)
+                self.last = now
+            self.dirty = True                         # the normal screen is drawn again on waking
+            return
+        step = saver.shift_step(now)
+        if step != self.shift_step and self.st.get("shift", True):
+            self.shift_step, self.dirty = step, True  # pixel shift: next position
         if self.popup is not None and not self.fine and now >= self.popup_until:
             self.popup = None
             self.dirty = True
@@ -321,6 +406,19 @@ class Screen:
             sec = int(time.time() - since)
             if sec != self.rec_sec:
                 self.rec_sec, self.dirty = sec, True
+        if self.game is not None:                     # game: move it and draw every frame
+            rate = getattr(self.game, "PAD_RATE", 0)
+            dt, self.pad_t = min(0.05, now - getattr(self, "pad_t", now)), now
+            if rate and self.pad[0]:                  # controller held left / right: clicks at a steady rate
+                self.pad_acc += self.pad[0] * rate * dt
+                n = int(self.pad_acc)
+                if n:
+                    self.pad_acc -= n
+                    self.game.turn(d=n)
+            else:
+                self.pad_acc = 0.0
+            self.game.update(now)
+            self.dirty = True
         if self.animating() and self.anim.index(now - self.anim_t0) != self.anim_frame:
             self.dirty = True                         # boot animation: next frame (20 fps)
         idle = self.tuner_idle() if self.st.get("screen") == "tuner" else None
@@ -330,6 +428,9 @@ class Screen:
             self.dirty = True
         if self.dirty and now - self.last >= MIN_FRAME:
             img = self.frame()
+            if (self.st.get("shift", True) and self.game is None and not self.animating()
+                    and self.st.get("screen") not in ("boot", "test")):
+                img = saver.shifted(img, self.shift_step, ui.GROUND)   # screen protection: ±1 pixel
             if self.st.get("flip"):                   # hardware setting from the app: screen mounted the other way up
                 img = img.transpose(ROTATE_180)
             self.lcd.show(img)
@@ -338,9 +439,15 @@ class Screen:
     def next_wakeup(self):
         now = time.monotonic()
         t = 0.5
+        if self.external is not None:
+            return max(0.004, MIN_FRAME - (now - self.last))
+        if self.saver_state == "off":
+            return t
+        if self.saver_state == "saver":
+            return saver.Saver.fps_wait(now)
         if self.popup is not None and not self.fine:
             t = min(t, max(0.0, self.popup_until - now))
-        if self.dirty:
+        if self.dirty or self.game is not None:
             t = min(t, max(0.0, MIN_FRAME - (now - self.last)))
         if self.animating():
             el = now - self.anim_t0
@@ -468,6 +575,49 @@ def render_pngs(outdir, theme=None):
         img.save(path)
         print(path)
     ui.test_pattern(90, True, False).save(os.path.join(outdir, "test.png"))
+    # Melon Breakout: title, in play (a few bricks gone, a slice falling, bypass on), game over
+    g = breakout.Game(rng=__import__("random").Random(1))
+    g.best = 0
+    g.frame({}).save(os.path.join(outdir, "breakout-title.png"))
+    g.press()
+    for key in [(4, c) for c in range(2, 7)] + [(3, 3), (3, 4), (2, 4)]:
+        del g.bricks[key]
+    g.bricks[(0, 3)][1] = 1
+    g.score, g.lives, g.bx, g.by, g.paddle_x = 120, 2, 190, 150, 170
+    g.drops = [[120, 175]]
+    g.frame({"bypass": True}).save(os.path.join(outdir, "breakout-play.png"))
+    g.score, g.new_best = 1830, True
+    g.state = "over"
+    g.frame({}).save(os.path.join(outdir, "breakout-over.png"))
+    game_pngs(outdir)
+
+
+def game_pngs(outdir):
+    """Title and in-play frames of Tempest, Kaboom and Snake."""
+    import random
+    rng = random.Random(3)
+    for name in ("tempest", "kaboom", "snake"):
+        g = GAMES[name](rng=rng)
+        g.frame({}).save(os.path.join(outdir, f"{name}-title.png"))
+        g.press()
+        t = 100.0
+        for _ in range(int(30 * (6 if name == "tempest" else 4))):   # play a few seconds
+            t += 1 / 30
+            if name == "kaboom" and g.bombs:
+                g.turn(abs=(min(g.bombs, key=lambda b: -b[1])[0] - 25) / 270)
+            if name == "snake" and _ % 9 == 0:
+                g.turn(d=1 if (_ // 9) % 4 in (0, 1) else -1)
+            if name == "tempest" and _ % 20 == 0:
+                g.turn(d=1)
+            g.update(t)
+            if g.state != "play":
+                g.press()
+        if name == "snake":                                       # a longer snake for the picture
+            g.state, g.dir, g.gold = "play", 0, (20, 4)
+            g.body = [(14, 6), (13, 6), (12, 6), (11, 6), (11, 7), (11, 8), (12, 8), (13, 8), (14, 8), (15, 8),
+                      (15, 9), (15, 10), (14, 10)]
+            g.gold_until = __import__("time").monotonic() + 5
+        g.frame({}).save(os.path.join(outdir, f"{name}-play.png"))
 
 
 def main():

@@ -62,7 +62,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleLink(intent)
+        Melon.use(vm.savedTheme)
         setContent {
+            // the app wears the pedal's screen theme (ev "hw" theme), so both show the same melon
+            val st by vm.state.collectAsStateWithLifecycle()
+            val pedalTheme = st.hardware?.theme
+            LaunchedEffect(pedalTheme) {
+                if (pedalTheme != null) {
+                    Melon.use(pedalTheme)
+                    vm.keepTheme(pedalTheme)
+                }
+            }
             MelonTheme {
                 Surface(color = Melon.ground, modifier = Modifier.fillMaxSize()) {
                     App(vm)

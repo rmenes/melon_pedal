@@ -232,7 +232,7 @@ def arc_band(cx, cy, r_in, r_out, a0, a1):
 
 # ------------------------------------------------------------- text
 FONT_DIRS = [os.path.join(HERE, "..", "..", "..", "tools", "fonts"),
-             os.path.join(HERE, "..", "..", "..", "..", "melon_plugins", "branding", "fonts")]  # E:\melon_plugins next to E:\melon_pedal
+             os.path.join(HERE, "..", "..", "..", "..", "melon_plugins", "branding", "fonts")]  # E:\ai-projects\melon_plugins next to E:\ai-projects\melon_pedal
 
 
 def find_font():

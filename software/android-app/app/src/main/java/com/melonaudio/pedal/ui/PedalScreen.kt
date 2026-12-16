@@ -626,36 +626,58 @@ private fun BankChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun PluginsTab(s: PedalState, vm: PedalViewModel) {
-    LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
-        items(s.plugins, key = { it.uri }) { p ->
-            val loaded = p.index == s.plugin?.index
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 3.dp)
-                    .background(if (loaded) Melon.rind else Melon.surface, RoundedCornerShape(6.dp))
-                    .clickable(enabled = !loaded) { vm.loadPlugin(p.index) }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(p.name, color = Melon.cream, fontSize = 17.sp)
-                    Text("${p.count} parameters", color = Melon.sage, fontSize = 12.sp)
+    // Plugins come in families (Melon, Guitarix, TAP, Poly, …): chips show one family, "All" shows headers.
+    val families = remember(s.plugins) { pluginFamilies(s.plugins) }
+    var fam by rememberSaveable { mutableStateOf<String?>(null) }
+    if (fam != null && families.none { it.id == fam }) fam = null
+    val shown = s.plugins.inFamily(fam)
+    Column(Modifier.fillMaxSize().padding(top = 4.dp)) {
+        FamilyChips(families, fam) { fam = it }
+        LazyColumn(Modifier.fillMaxSize().padding(top = 4.dp)) {
+            shown.forEachIndexed { n, p ->
+                if (fam == null && families.size > 1 && (n == 0 || shown[n - 1].fam != p.fam)) {
+                    item(key = "fam-" + p.fam) {
+                        Text(
+                            p.famLabel.ifEmpty { "Other" }.uppercase(), color = Melon.lime, fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
+                        )
+                    }
                 }
-                if (loaded) {
-                    Text(
-                        "LOADED", color = Melon.ground, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(Melon.lime, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+                item(key = p.uri) { PluginRow(p, loaded = p.index == s.plugin?.index) { vm.loadPlugin(p.index) } }
+            }
+            item {
+                Text(
+                    if (s.chainSupported) "Tapping a plugin replaces the selected block (${s.selectedBlock?.name ?: "-"}). " +
+                        "To add one to the chain, use + Add block on the Chain tab."
+                    else "Loading a plugin switches the pedal to dry signal for a moment.",
+                    color = Melon.dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp),
+                )
             }
         }
-        item {
+    }
+}
+
+@Composable
+private fun PluginRow(p: com.melonaudio.pedal.data.PluginInfo, loaded: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .background(if (loaded) Melon.rind else Melon.surface, RoundedCornerShape(6.dp))
+            .clickable(enabled = !loaded, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(p.name, color = Melon.cream, fontSize = 17.sp)
+            val maker = if (p.famLabel.isNotEmpty()) "${p.famLabel} · " else ""
+            val tag = if (p.tag.isNotEmpty()) "${p.tag} · " else ""
+            Text("$maker$tag${p.count} parameters", color = Melon.sage, fontSize = 12.sp)
+        }
+        if (loaded) {
             Text(
-                if (s.chainSupported) "Tapping a plugin replaces the selected block (${s.selectedBlock?.name ?: "-"}). " +
-                    "To add one to the chain, use + Add block on the Chain tab."
-                else "Loading a plugin switches the pedal to dry signal for a moment.",
-                color = Melon.dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp),
+                "LOADED", color = Melon.ground, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.background(Melon.lime, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }

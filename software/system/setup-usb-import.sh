@@ -6,6 +6,8 @@
 #     put_IR_here/       .wav  .aif  .aiff  .flac   (sub-folders are fine)
 #     put_PRESETS_here/  .melonpreset (plugin presets saved by Melon Plugins on the computer: copy the
 #                        "Documents/Melon Plugins/Presets" folder's contents, or loose files)
+#     put_ROMs_here/     NES/ SNES/ Genesis/ game files for Melon Arcade (.nes .sfc .smc .md .gen .bin .zip ...),
+#                        only when Melon Arcade is installed (software/melon-arcade); sub-folders are fine
 #     get_PRESETS_here/  (optional, empty) the pedal copies its own plugin presets into it, to take them
 #                        back to the computer
 # Plug the stick into the pedal. It is mounted READ-ONLY (read-write only when get_PRESETS_here is there),
@@ -52,15 +54,16 @@ MNT="$RUN/mnt-$DEV"
 STATUS="$RUN/status.json"
 NAM_EXT="nam aidax json"
 IR_EXT="wav aif aiff flac"
+ROM_EXT="nes fds unf unif sfc smc fig swc bs md gen smd bin sms gg sg zip"   # Melon Arcade
 PRESETS="$(cat /etc/melon-pedal/presets-dir 2>/dev/null || true)"     # written by setup-usb-import.sh
 PRESETS_OWNER="$(cat /etc/melon-pedal/presets-owner 2>/dev/null || true)"
 
 mkdir -p "$RUN"
 log() { echo "$*"; }
-status() {  # state message nam ir [presets]
+status() {  # state message nam ir [presets] [roms]
   local m=${2//\"/\'}
-  printf '{"state":"%s","message":"%s","nam":%d,"ir":%d,"presets":%d,"device":"%s","time":"%s"}\n' \
-    "$1" "$m" "$3" "$4" "${5:-0}" "$DEV" "$(date -Is)" > "$STATUS.tmp" && mv -f "$STATUS.tmp" "$STATUS"
+  printf '{"state":"%s","message":"%s","nam":%d,"ir":%d,"presets":%d,"roms":%d,"device":"%s","time":"%s"}\n' \
+    "$1" "$m" "$3" "$4" "${5:-0}" "${6:-0}" "$DEV" "$(date -Is)" > "$STATUS.tmp" && mv -f "$STATUS.tmp" "$STATUS"
 }
 
 skip() { log "skip $NODE: $*"; exit 0; }
@@ -109,9 +112,11 @@ SRC_NAM=$(find_dir put_NAM_here)
 SRC_IR=$(find_dir put_IR_here)
 SRC_PRE=$(find_dir put_PRESETS_here)
 DST_PRE=$(find_dir get_PRESETS_here)
+SRC_ROM=$(find_dir put_ROMs_here)
 [[ -n "$PRESETS" ]] || { SRC_PRE=""; DST_PRE=""; }
-if [[ -z "$SRC_NAM" && -z "$SRC_IR" && -z "$SRC_PRE" && -z "$DST_PRE" ]]; then
-  log "$NODE has no put_NAM_here / put_IR_here / put_PRESETS_here / get_PRESETS_here folder - ignored"; exit 0
+[[ -d "$DEST/ROMs" ]] || SRC_ROM=""                    # ROMs only when Melon Arcade is installed
+if [[ -z "$SRC_NAM" && -z "$SRC_IR" && -z "$SRC_PRE" && -z "$DST_PRE" && -z "$SRC_ROM" ]]; then
+  log "$NODE has no put_NAM_here / put_IR_here / put_PRESETS_here / get_PRESETS_here / put_ROMs_here folder - ignored"; exit 0
 fi
 
 status importing "Importing from USB stick - don't remove it" 0 0
@@ -172,6 +177,7 @@ import_presets() {  # -> prints number of presets copied
 N_NAM=$(import_dir "$SRC_NAM" NAM "$NAM_EXT") || FAILED=1
 N_IR=$(import_dir "$SRC_IR" IR "$IR_EXT") || FAILED=1
 N_PRE=$(import_presets "$SRC_PRE") || FAILED=1
+N_ROM=$(import_dir "$SRC_ROM" ROMs "$ROM_EXT") || FAILED=1
 N_OUT=0
 if [[ -n "$DST_PRE" && -d "$PRESETS" ]]; then           # export: the pedal's plugin presets onto the stick
   if mount -o remount,rw "$MNT"; then
@@ -188,10 +194,11 @@ sync
 
 if [[ $FAILED -eq 0 ]]; then
   extra=""; [[ $N_PRE -gt 0 ]] && extra=", $N_PRE presets"; [[ $N_OUT -gt 0 ]] && extra="$extra, $N_OUT presets saved to the stick"
-  status done "Imported $N_NAM NAM and $N_IR IR files$extra - you can remove the stick" "$N_NAM" "$N_IR" "$N_PRE"
-  log "Done: $N_NAM NAM, $N_IR IR, $N_PRE presets in, $N_OUT presets out"
+  [[ $N_ROM -gt 0 ]] && extra="$extra, $N_ROM games"
+  status done "Imported $N_NAM NAM and $N_IR IR files$extra - you can remove the stick" "$N_NAM" "$N_IR" "$N_PRE" "$N_ROM"
+  log "Done: $N_NAM NAM, $N_IR IR, $N_PRE presets, $N_ROM games in, $N_OUT presets out"
 else
-  status error "Some files could not be copied (disk full?) - check the log" "$N_NAM" "$N_IR" "$N_PRE"
+  status error "Some files could not be copied (disk full?) - check the log" "$N_NAM" "$N_IR" "$N_PRE" "${N_ROM:-0}"
   log "Finished with errors: $N_NAM NAM, $N_IR IR, $N_PRE presets copied"
 fi
 SCRIPT

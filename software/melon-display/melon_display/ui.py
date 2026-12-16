@@ -232,6 +232,9 @@ def header(c, st):
         col = BYPASS_RED if st["temp"] >= 80 else AMBER if st["temp"] >= 70 else SAGE
         c.text(x, 14.5, s, f, col, anchor="rs")
         x -= c.textw(s, f) + 8
+    if st.get("pad"):                             # game controller connected (melon-pedald gamepad.py)
+        c.text(x, 14.5, "PAD", f, SAGE, anchor="rs")
+        x -= c.textw("PAD", f) + 8
     if st.get("midi") is not None:
         c.text(x, 14.5, "MIDI", f, SAGE, anchor="rs")
         x -= c.textw("MIDI", f) + 3

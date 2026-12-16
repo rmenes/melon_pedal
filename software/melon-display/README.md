@@ -16,7 +16,7 @@ Previews (rendered by `--png`, with a stand-in font): [play](preview/play.png) �
 From Windows (PowerShell), copy the folder to the Pi (use your Pi user name):
 
 ```powershell
-scp -r E:\melon_pedal\software\melon-display <user>@melon-pedal.local:~/
+scp -r E:\ai-projects\melon_pedal\software\melon-display <user>@melon-pedal.local:~/
 ```
 
 On the Pi:
@@ -137,7 +137,7 @@ Previews: [all themes](preview/themes.png) · [boot animation in every melon](pr
 
 Try a theme without the controller: `python3 -m melon_display --png out/ --theme blood-melon` (also writes `boot-animation.png`), or `--demo --theme honeydew` on the LCD.
 
-The boot animation lives in `melon_display/boot/`: one PNG sheet per melon (88 frames of 320×240, 10 per row) and `boot.json` (20 fps, frames 0–47 = 2.4 s intro played once, 48–87 = 2.0 s loop repeated until the controller is up). The frames come from `E:\melon-branding\boot-animation\<melon>\frames` (see `boot/README.md` to add a melon).
+The boot animation lives in `melon_display/boot/`: one PNG sheet per melon (88 frames of 320×240, 10 per row) and `boot.json` (20 fps, frames 0–47 = 2.4 s intro played once, 48–87 = 2.0 s loop repeated until the controller is up). The frames come from `E:\ai-projects\melon-branding\boot-animation\<melon>\frames` (see `boot/README.md` to add a melon).
 
 ## Files
 
@@ -150,3 +150,40 @@ The boot animation lives in `melon_display/boot/`: one PNG sheet per melon (88 f
 | `melon_display/__main__.py` | Service: UDP listener, state, redraw at most 30 fps; `--test`, `--demo`, `--png` |
 | `melon_display/client.py` | Client for the controller |
 | `install.sh`, `melon-display.service`, `melon-display.default` | Installation on the Pi |
+
+## Games
+
+Four games on the pedal's screen, in the Melon branding and the colours of the screen theme. Each keeps its best
+score in `~/.config/melon-display/<game>.json`. Shared pieces (header, message box, slice / melon / seed sprites,
+knob handling) are in `melon_display/gamekit.py`.
+
+| Game | File | Play |
+|---|---|---|
+| **Melon Breakout** | `breakout.py` | Bricks are melon parts: rind (two hits), band, flesh with seeds. The paddle is the mascot's half slice, the ball a seed. A broken flesh brick sometimes drops a slice: catch it for a life. 4 levels, then again faster |
+| **Melon Tempest** | `tempest.py` | Look down a melon cut in 16 lanes. Seeds come up from the middle; your slice rides the rind and fires on its own. Seeds that reach the rind crawl along it towards you. Knob 4 = zapper (clears the screen once per level). Each level a new cut: Whole Melon, Cube Cut, Scalloped Rind, The Seed |
+| **Melon Kaboom** | `kaboom.py` | The Mad Melon throws little melons; catch them in your stack of three slices. A miss: everything in the air goes splat, you lose a slice and the wave starts a step easier. 8 waves, more and faster melons; a slice back every 1000 points |
+| **Melon Snake** | `snake.py` | A striped melon snake eats slices and grows; a golden canary melon shows up now and then for a few seconds. Turn a knob right / left to steer (quick double clicks are remembered). Don't hit the rind or yourself |
+
+- **Start:** pedal browser (hold knob 4) → press knob 2 to the **Games** tab → turn knob 1 to choose → press knob 4.
+  Or the app: Setup → Screen theme → *Games on the pedal* (`{"op":"hw_set","game":"tempest"}`).
+- **Play:** turn any knob to move / steer (GPIO encoders by clicks; NexFoot knobs by position, Snake by how far they
+  turn) · press knob 4 to start / launch (Tempest: zapper) · knob 2 or 3 to pause · knob 1 to quit.
+- The audio never waits for a game; the footswitch still bypasses (BYPASS in the header), and holding it opens the
+  tuner, which ends the game. A preset change from the app or MIDI also brings the play screen back.
+- melon-pedald forwards the knobs as `{"op":"game","cmd":"start"|"stop"|"turn"|"press","game"|"d"|"abs"|"k"}`;
+  any `update` with a `screen` ends the game. `--png DIR` also renders frames of every game.
+
+## Screen protection (image retention)
+
+The LCD can hold a faint ghost of a picture that stays up for hours (image retention). melon-pedald counts the
+time since the last input (knobs, footswitch, MIDI, app changes, game controller) and sends `{"op":"saver"}`:
+
+- **Screen saver** (default after 5 min): a half slice drifting slowly over black, turning into the next melon
+  every 40 s (`melon_display/saver.py`, 5 frames a second).
+- **Screen off** (default after 30 min): the panel is switched off (ST7789 display off + sleep). The backlight is
+  wired to power on this module, so it stays lit, but the panel no longer holds a picture.
+- **Pixel shift** (default on): every normal screen moves by up to one pixel every 3 minutes.
+- The first knob turn / press / pad button only wakes the screen; the footswitch, MIDI and the app act at once.
+  Never in the tuner, a game, the save / file screens, or while recording.
+- Set in the app: Setup → Screen saver (saver Off/2/5/10/30 min, screen off Off/15/30/60 min, pixel shift),
+  `{"op":"hw_set","saver":5,"screen_off":30,"shift":true}`; kept in `~/.config/melon-pedald/hardware.json`.

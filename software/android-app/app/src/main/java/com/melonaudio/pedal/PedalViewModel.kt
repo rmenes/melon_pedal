@@ -55,6 +55,13 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     private val pending = LinkedHashMap<Int, Pair<Int, Float>>()   // index -> (plugin gen, value)
 
     val lastAddress: String? get() = prefs.getString("last_pedal", null)
+
+    /** The pedal's screen theme last seen: the app opens in it before the pedal connects (ui/Theme.kt). */
+    val savedTheme: String? get() = prefs.getString("app_theme", null)
+
+    fun keepTheme(key: String) {
+        if (prefs.getString("app_theme", null) != key) prefs.edit().putString("app_theme", key).apply()
+    }
     val bluetoothOn: Boolean get() = ble.isEnabled
 
     init {
@@ -409,6 +416,9 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     /** Play the boot animation once on the pedal's screen (to see the theme). */
     fun previewBoot() = ble.send(Protocol.hwBootAnim())
 
+    /** A game on the pedal's screen (played with the pedal's knobs; knob 1 press quits). */
+    fun playGame(name: String) = ble.send(Protocol.hwGame(name))
+
     /**
      * Ask the pedal to report every encoder turn / press (ev "hw_input") while the Setup screen is open.
      * [learn] = the encoders only report and don't change the sound (while a knob is being learned).
@@ -482,6 +492,15 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     fun setPc(mode: String) {
         _state.update { st -> st.copy(hardware = st.hardware?.copy(pc = mode)) }
         ble.send(Protocol.hwPc(mode))
+    }
+    /** LCD screen protection (any of the three; the others stay). */
+    fun setScreenSaver(saver: Int? = null, screenOff: Int? = null, shift: Boolean? = null) {
+        _state.update { st ->
+            st.copy(hardware = st.hardware?.let { h ->
+                h.copy(saver = saver ?: h.saver, screenOff = screenOff ?: h.screenOff, shift = shift ?: h.shift)
+            })
+        }
+        ble.send(Protocol.hwScreen(saver, screenOff, shift))
     }
     fun setTrails(on: Boolean) {
         _state.update { st -> st.copy(hardware = st.hardware?.copy(trails = on)) }

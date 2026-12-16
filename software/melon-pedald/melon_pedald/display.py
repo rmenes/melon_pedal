@@ -21,10 +21,24 @@ class Display:
         self.flip = False          # picture turned 180° (hardware setting, sent with every full update)
         self.theme = "watermelon"  # colour theme + boot animation (hardware setting, sent with every full update)
         self.rec_since = None      # recording: time.time() at the start (LCD header: REC mm:ss)
+        self.pad_on = False        # game controller connected (LCD header: PAD)
+        self.shift = True          # move the picture a pixel every few minutes (hardware setting)
 
     def rec(self, since):
         self.rec_since = since
         self._send({"op": "update", "rec_since": since})
+
+    def saver(self, state):
+        """Screen protection: None = normal, \"saver\" = drifting slice on black, \"off\" = panel off."""
+        self._send({"op": "saver", "state": state})
+
+    def set_shift(self, on):
+        self.shift = bool(on)
+        self._send({"op": "update", "shift": self.shift})
+
+    def pad(self, on):
+        self.pad_on = bool(on)
+        self._send({"op": "update", "pad": self.pad_on})
 
     def set_flip(self, on):
         self.flip = bool(on)
@@ -33,6 +47,14 @@ class Display:
     def set_theme(self, key):
         self.theme = key
         self._send({"op": "update", "theme": key})
+
+    def external(self, on, path=None):
+        """Melon Arcade: show its shared-memory frames (on) or the pedal's own screens again (off)."""
+        self._send({"op": "external", "on": bool(on), "path": path})
+
+    def game(self, cmd, **kw):
+        """Melon Breakout on melon-display: start / stop, and the knobs (turn d= clicks or abs= 0..1, press k=)."""
+        self._send({"op": "game", "cmd": cmd, **kw})
 
     def boot_anim(self):
         """Play the boot animation once on the LCD (theme preview from the app)."""
@@ -45,6 +67,8 @@ class Display:
             msg.setdefault("flip", self.flip)     # melon-display restarted: the next update puts it right
             msg.setdefault("theme", self.theme)
             msg.setdefault("rec_since", self.rec_since)
+            msg.setdefault("pad", self.pad_on)
+            msg.setdefault("shift", self.shift)
         try:
             self.sock.sendto(json.dumps(msg).encode(), self.addr)
         except OSError:
@@ -53,6 +77,11 @@ class Display:
     # ---- what the pedal calls
     def page(self, pedal, popup=False):
         """Full state: after loading a plugin or preset, changing page or bypass."""
+        if getattr(pedal, "mode", None) == "game":   # something else (app, MIDI) changed the sound: the play
+            pedal.mode = "play"                       # screen comes back, which ends the game on the LCD
+        arc = getattr(pedal, "arcade", None)
+        if arc is not None and arc.running:            # the same for Melon Arcade: it saves and stops
+            pedal.stop_arcade(show=False)
         plugin = pedal.plugin
         self.pedal = pedal
         self.tuner_mute = None
@@ -142,6 +171,10 @@ class Display:
             hints.append(["4", "push: save" if sel is None else "push: load", True])
             lst = {"title": f"{pedal.plugin.name.replace('Melon ', '')} presets"[:22],
                    "right": f"{len(entries) - 1} presets", "hints": hints}
+        elif pedal.tab == "games":
+            rows = [{"n": "▶", "name": name, "meta": how.split(" = ")[-1]} for _, name, how in pedal.browser_rows()]
+            lst = {"title": "Games", "right": f"{len(rows)} games",
+                   "hints": [["1", "move · back"], ["2", "presets"], ["4", "push: play", True]]}
         elif pedal.tab == "audio":
             from . import audio_io
             cur_in, cur_out = pedal.io_current()
@@ -150,13 +183,24 @@ class Display:
                      "mark": "✓" if o["id"] == (cur_in if kind == "in" else cur_out) else ""}
                     for kind, o in pedal.io_rows]
             lst = {"title": "Audio I/O", "right": audio_io.card()[:14],
-                   "hints": [["1", "move · back"], ["2", "presets"], ["4", "push: use", True]]}
+                   "hints": [["1", "move · back"], ["2", "games"], ["4", "push: use", True]]}
         else:
-            rows = [{"n": f"{i + 1:02d}", "name": pl.name, "meta": f"{len(pl.controls)} params",
-                     "mark": "✓" if i == pedal.idx else ""} for i, pl in enumerate(pedal.plugins)]
-            lst = {"title": "Plugins", "right": f"{len(rows)} installed",
-                   "hints": [["1", "move · back"], ["2", "audio"], ["3", "push: add block"],
-                             ["4", "push: replace", True]]}
+            # one family at a time (families.py): knob 2 turns through Melon, Guitarix, TAP, Poly, ...
+            from .chain import CATEGORY_LABEL, category
+            from .families import FAMILY_LABEL, groups
+            grp = groups(pedal.plugins)
+            gi = next((g for g, (_, s, c) in enumerate(grp) if s <= pedal.sel < s + c), 0)
+            fid, start, count = grp[gi] if grp else ("other", 0, 0)
+            rows = [{"n": f"{j + 1:02d}", "name": pl.name.replace("Melon ", "") if fid == "melon" else pl.name,
+                     "meta": CATEGORY_LABEL.get(category(pl), "FX"),
+                     "mark": "✓" if start + j == pedal.idx else ""}
+                    for j, pl in enumerate(pedal.plugins[start:start + count])]
+            lst = {"title": f"{FAMILY_LABEL.get(fid, 'Other')} · {gi + 1}/{len(grp)}",
+                   "right": f"{count} plugins",
+                   "hints": [["1", "move"], ["2", "family"], ["3", "add"], ["4", "replace", True]]}
+            lst.update(rows=rows, selected=pedal.sel - start)
+            self._send({"op": "update", "screen": "list", "list": lst})
+            return
         lst.update(rows=rows, selected=pedal.sel)
         self._send({"op": "update", "screen": "list", "list": lst})
 

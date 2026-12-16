@@ -54,7 +54,8 @@ Knob turns, MIDI and footswitch changes on the pedal show up in the app live; ap
 | `ui/PedalScreen.kt`, `ui/Controls.kt`, `MainActivity.kt` | Compose screens |
 | `ui/LevelsScreen.kt` | Levels: IN / OUT meters, level check, preset level, LCD meter |
 | `ui/MidiScreen.kt` | MIDI controllers: inputs, Bluetooth scan / add / forget, the MIDI map editor, last message |
-| `ui/Theme.kt` | Melon colour tokens from `docs/lcd-gui-design.md` |
+| `ui/Theme.kt` | Melon colour tokens from `docs/lcd-gui-design.md`, one palette per melon: the app follows the pedal's screen theme (Setup → Screen theme), same colours as `melon-display/themes.py`, and opens in the last one seen |
+| `ui/PluginFamilies.kt` | Family chips (Melon, Guitarix, TAP, Poly, ...) over the plugin lists, see `docs/plugin-families.md` |
 
 Fonts: the app uses the system font. To match the LCD, add Fredoka / Barlow Semi Condensed TTFs to
 `app/src/main/res/font/` and set them in `Theme.kt`.

@@ -74,6 +74,8 @@ data class PluginInfo(
     val count: Int,
     val cat: String = "",            // category: gate, pitch, dynamics, drive, amp, cab, mod, delay, reverb, eq, other
     val tag: String = "",            // short label as on the LCD chain strip ("DRIVE", "MOD", …)
+    val fam: String = "",            // family: melon, guitarix, tap, poly, infamous, other ("" = older pedal)
+    val famLabel: String = "",       // "Melon", "Guitarix", "TAP", "Poly", …
     val cost: Float? = null,         // DSP % one new block adds (before the 1.1 chain factor); NAM: at Full
     val costLight: Float? = null,    // Melon NAM at Model Size Light
 )
@@ -238,6 +240,9 @@ data class HardwareState(
     val trails: Boolean? = null,    // delay / reverb tails ring out when switched off (pedal 0.6)
     val theme: String? = null,      // screen colours + boot animation (null = pedal software without themes)
     val themes: List<ThemeInfo> = emptyList(),
+    val saver: Int? = null,         // minutes to the LCD screen saver, 0 = never (null = pedal without it)
+    val screenOff: Int? = null,     // minutes to the LCD panel off, 0 = never
+    val shift: Boolean? = null,     // move the LCD picture by a pixel every few minutes
 )
 
 /** One physical encoder event (ev "hw_input", only while the Setup screen watches). [seq] counts the events. */
@@ -471,8 +476,16 @@ object Protocol {
 
     fun hwPc(mode: String) = op("hw_set").put("pc", mode).toString()
     fun hwTrails(on: Boolean) = op("hw_set").put("trails", on).toString()
+    /** LCD screen protection: minutes to the saver (0/2/5/10/30) and panel off (0/15/30/60), pixel shift. */
+    fun hwScreen(saver: Int? = null, screenOff: Int? = null, shift: Boolean? = null) = op("hw_set").apply {
+        saver?.let { put("saver", it) }
+        screenOff?.let { put("screen_off", it) }
+        shift?.let { put("shift", it) }
+    }.toString()
     fun hwTheme(key: String) = op("hw_set").put("theme", key).toString()
     fun hwBootAnim() = op("hw_set").put("boot_anim", true).toString()
+    /** Start a game on the pedal's screen: breakout, tempest, kaboom, snake. */
+    fun hwGame(name: String) = op("hw_set").put("game", name).toString()
 
     // scenes of the live sound (A-D = 0-3)
     fun sceneRecall(n: Int) = op("scene_recall").put("n", n).toString()
@@ -705,6 +718,7 @@ object Protocol {
                     PluginInfo(
                         p.optInt("i", it), p.optString("name"), p.optString("uri"), p.optInt("n"),
                         cat = p.optString("cat"), tag = p.optString("tag"),
+                        fam = p.optString("fam"), famLabel = p.optString("fam_label"),
                         cost = optFloat(p, "cost"), costLight = optFloat(p, "cost_light"),
                     )
                 })
@@ -862,6 +876,9 @@ object Protocol {
                                 t.getJSONObject(i).let { ThemeInfo(it.optString("key"), it.optString("name")) }
                             }
                         } ?: emptyList(),
+                        saver = if (o.has("saver")) o.optInt("saver") else null,
+                        screenOff = if (o.has("screen_off")) o.optInt("screen_off") else null,
+                        shift = if (o.has("shift")) o.optBoolean("shift") else null,
                     ),
                 )
             }
