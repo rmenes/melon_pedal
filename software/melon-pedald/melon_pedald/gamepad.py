@@ -178,6 +178,8 @@ class Gamepad:
         return (abs(v) - DEAD) / (1 - DEAD) * (1 if v > 0 else -1)
 
     def event(self, typ, code, value):
+        if self.pedal.mode == "arcade":            # Melon Arcade reads the pad itself
+            return
         if typ == EV_ABS:
             v = self.norm(code, value)
             self.axes[code] = v

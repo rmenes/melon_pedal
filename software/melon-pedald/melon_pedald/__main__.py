@@ -55,7 +55,7 @@ import sys
 import threading
 import time
 
-from . import (audio_io, bt_midi, catalog, families, gamepad, gpio_input, hardware, level_meter, levels, library, midi_input,
+from . import (arcade, audio_io, bt_midi, catalog, families, gamepad, gpio_input, hardware, level_meter, levels, library, midi_input,
                midi_map, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views)
 from .mixer import FADE_MS, ClipWatch, Mixer
 from .temp import cpu_temp
@@ -1222,6 +1222,8 @@ class Pedal:
             if k == 0:
                 self.tuner_step(delta)
             return
+        if self.mode == "arcade":
+            return
         if self.mode == "game":                       # Melon Breakout: the knob moves the paddle
             return self.display.game("turn", d=delta * accel)
         if self.mode == "files":
@@ -1347,6 +1349,8 @@ class Pedal:
             self.display.clip(where, self.clips)
 
     def enter_tuner(self):
+        if getattr(self, "arcade", None) is not None and self.arcade.running:
+            self.stop_arcade(show=False)          # holding the footswitch leaves the arcade too
         pl = self.tuner_plugin()
         if pl is None:
             return self.notice("Tuner: Melon Tuner is not installed on the pedal")
@@ -1582,11 +1586,13 @@ class Pedal:
         if self.tab == "audio":
             return self.io_rows
         if self.tab == "games":
-            return GAMES
+            return GAMES + ([arcade.GAME] if arcade.installed() else [])
         return self.plugins
 
     # --- games (drawn and played on melon-display; the pedal only forwards the knobs) ---
     def enter_game(self, name="breakout"):
+        if name == "arcade":
+            return self.start_arcade()
         game = next((g for g in GAMES if g[0] == name), GAMES[0])
         if self.tuner_block is not None:
             return
@@ -1597,6 +1603,39 @@ class Pedal:
     def leave_game(self):
         self.display.game("stop")
         self.back()
+
+    # --- Melon Arcade (arcade.py, software/melon-arcade): its own process; the pedal starts and stops it ---
+    def start_arcade(self):
+        if self.tuner_block is not None:
+            return
+        if not hasattr(self, "arcade"):
+            self.arcade = arcade.Arcade(self)
+        self.mode = "arcade"
+        if not self.arcade.start():
+            self.mode = "play"
+            self.notice("Melon Arcade is not installed (software/melon-arcade/install.sh)")
+            return self.show_page()
+        print("*** MELON ARCADE: game controller plays · press knob 1 = quit ***")
+        self.display.external(True, arcade.FRAME)
+
+    def stop_arcade(self, show=True):
+        """Leave the arcade: it saves where you were. show=False when another screen is about to come."""
+        a = getattr(self, "arcade", None)
+        if a is not None:
+            a.stop()
+        self.display.external(False)
+        if self.mode == "arcade":
+            self.mode = "play"
+        if show:
+            self.back()
+
+    def arcade_ended(self, proc):
+        """The arcade process ended by itself (its Quit, or a crash): back to the play screen."""
+        a = getattr(self, "arcade", None)
+        if a is not None and a.proc is proc:
+            a.proc = None
+        if self.mode == "arcade":
+            self.stop_arcade()
 
     # --- game controller (gamepad.py) ---
     def step_preset(self, step):
@@ -1677,7 +1716,7 @@ class Pedal:
                 kind, o = self.io_rows[self.sel]
                 print(f"  > {o['label']}")
             elif self.tab == "games":
-                print(f"  > {GAMES[self.sel][1]}")
+                print(f"  > {self.browser_rows()[self.sel][1]}")
             elif self.tab == "pp":
                 rows = self.browser_rows()
                 self.sel = min(self.sel, len(rows) - 1)
@@ -1708,6 +1747,8 @@ class Pedal:
             self.display.save(self, where)
 
     def menu_turn(self, k, v):
+        if self.mode == "arcade":                     # the arcade has the controls
+            return
         if self.mode == "game":                       # NexFoot: the knob's position is the paddle's
             return self.display.game("turn", abs=round(v / 127, 4))
         n = v / 128
@@ -1759,6 +1800,8 @@ class Pedal:
             self.show_menu()
 
     def menu_press(self, k):
+        if self.mode == "arcade":                     # knob 1 = quit the arcade; the others do nothing
+            return self.stop_arcade() if k == 0 else None
         if self.mode == "game":
             return self.leave_game() if k == 0 else self.display.game("press", k=k)
         if self.mode == "files":
@@ -1795,7 +1838,7 @@ class Pedal:
                 self.show_menu()
             elif self.tab == "games":
                 if k == 3:
-                    self.enter_game(GAMES[self.sel][0])
+                    self.enter_game(self.browser_rows()[self.sel][0])
             elif k == 2 and self.tab == "audio":
                 return
             elif k == 2 and self.tab == "pp":              # overwrite the selected user preset

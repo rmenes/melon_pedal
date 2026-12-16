@@ -17,6 +17,9 @@ WorkingDirectory=__PEDALD_DIR__
 ExecStartPre=/bin/sleep 1
 ExecStart=/usr/bin/python3 -m melon_pedald --port ${MODHOST_PORT} $PEDALD_ARGS
 CPUAffinity=0 1
+# JACK clients it starts (recorder, DSP meter, Melon Arcade sound) may use real-time priority and lock memory
+LimitRTPRIO=95
+LimitMEMLOCK=infinity
 # also covers "NexFoot not plugged in": it retries every 3 s until it is
 Restart=always
 RestartSec=3

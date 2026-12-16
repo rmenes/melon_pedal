@@ -48,6 +48,10 @@ class Display:
         self.theme = key
         self._send({"op": "update", "theme": key})
 
+    def external(self, on, path=None):
+        """Melon Arcade: show its shared-memory frames (on) or the pedal's own screens again (off)."""
+        self._send({"op": "external", "on": bool(on), "path": path})
+
     def game(self, cmd, **kw):
         """Melon Breakout on melon-display: start / stop, and the knobs (turn d= clicks or abs= 0..1, press k=)."""
         self._send({"op": "game", "cmd": cmd, **kw})
@@ -75,6 +79,9 @@ class Display:
         """Full state: after loading a plugin or preset, changing page or bypass."""
         if getattr(pedal, "mode", None) == "game":   # something else (app, MIDI) changed the sound: the play
             pedal.mode = "play"                       # screen comes back, which ends the game on the LCD
+        arc = getattr(pedal, "arcade", None)
+        if arc is not None and arc.running:            # the same for Melon Arcade: it saves and stops
+            pedal.stop_arcade(show=False)
         plugin = pedal.plugin
         self.pedal = pedal
         self.tuner_mute = None

@@ -20,7 +20,7 @@ import time
 
 from PIL import Image
 
-from . import breakout, kaboom, saver, snake, tempest, themes, ui
+from . import breakout, external, kaboom, saver, snake, tempest, themes, ui
 
 ROTATE_180 = getattr(Image, "Transpose", Image).ROTATE_180
 
@@ -207,6 +207,7 @@ class Screen:
         self.saver_state = None             # screen protection from melon-pedald: None, "saver", "off" (saver.py)
         self.saver = saver.Saver()
         self.shift_step = -1                # pixel shift position last drawn
+        self.external = None                # Melon Arcade's frames (op "external", external.py)
 
     def tuner_idle(self):
         return None if self.tuner_idle_since is None else time.monotonic() - self.tuner_idle_since
@@ -216,8 +217,9 @@ class Screen:
         op = m.get("op", "update")
         if op == "update":
             m = {k: v for k, v in m.items() if k != "op"}
-            if "screen" in m:                # any screen from the controller ends the game
+            if "screen" in m:                # any screen from the controller ends the game (and the arcade)
                 self.game = None
+                self.end_external()
             if "params" in m and "screen" not in m and self.st.get("screen") == "boot":
                 m["screen"] = "play"
             self.st.update(m)
@@ -259,6 +261,13 @@ class Screen:
                 if not (m.get("btn") == "a" and getattr(self.game, "state", "") == "play"
                         and not getattr(self.game, "A_IN_PLAY", False)):
                     self.game.press(int(m.get("k", 3)))
+        elif op == "external":             # Melon Arcade: show its shared-memory frames as they come
+            self.end_external()
+            if m.get("on"):
+                try:
+                    self.external = external.External(str(m.get("path") or "/dev/shm/melon-arcade.fb"))
+                except (OSError, ValueError) as e:
+                    print(f"melon-display: no external frames ({e})", flush=True)
         elif op == "saver":                # screen protection (melon-pedald decides when)
             state = m.get("state")
             if state not in (None, "saver", "off") or state == self.saver_state:
@@ -351,8 +360,26 @@ class Screen:
         a = getattr(self.lcd, "settings", (90, True, False))
         return a
 
+    def end_external(self):
+        if self.external is not None:
+            self.external.close()
+            self.external = None
+            self.dirty = True
+
     def tick(self):
         now = time.monotonic()
+        if self.external is not None:                 # Melon Arcade: its frames, as they are
+            if now - self.last >= MIN_FRAME:
+                data = self.external.poll()
+                if data is not None:
+                    if self.st.get("flip"):
+                        data = external.flipped(data)
+                    if hasattr(self.lcd, "show_raw"):
+                        self.lcd.show_raw(data)
+                    else:
+                        self.lcd.show(external.to_image(data))
+                    self.last = now
+            return
         if self.saver_state == "off":                 # panel off: nothing to draw
             return
         if self.saver_state == "saver":               # drifting slice, a few frames a second
@@ -412,6 +439,8 @@ class Screen:
     def next_wakeup(self):
         now = time.monotonic()
         t = 0.5
+        if self.external is not None:
+            return max(0.004, MIN_FRAME - (now - self.last))
         if self.saver_state == "off":
             return t
         if self.saver_state == "saver":

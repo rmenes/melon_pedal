@@ -75,6 +75,12 @@ class ST7789:
         self.dc.on()
         self.spi.writebytes2(to_rgb565(img))           # writebytes2 splits big buffers
 
+    def show_raw(self, data):
+        """A full frame already in the panel's format (big-endian RGB565 bytes), e.g. from Melon Arcade."""
+        self._window(0, 0, self.width - 1, self.height - 1)
+        self.dc.on()
+        self.spi.writebytes2(data)
+
     def sleep(self, on):
         """Screen protection: panel off + sleep (True) or back on (False). The backlight stays lit (tied to 3V3)."""
         if on:
