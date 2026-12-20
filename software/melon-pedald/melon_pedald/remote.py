@@ -44,10 +44,10 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     rec          {"op":"rec","on":true}                      record the outputs (as heard) to a WAV take
     rec_list     {"op":"rec_list"}                           -> ev "rec_list" (the takes + Wi-Fi download URLs)
     rec_delete   {"op":"rec_delete","name":"take-0003.wav"}  delete a take (not the one being recorded) -> ev "rec_list"
-    player       {"op":"player","on":true,"mode":"loop"}     play / stop the player's take (player.py; "on" missing =
-                                                             toggle; mode missing = the setting) -> ev "player"
-    player_set   {"op":"player_set","file":"take-0003.wav","mode":"once","level":-6}   choose the take (null =
-                                                             none; loads it), once / loop, level dB (any may be missing)
+    player       {"op":"player","on":true,"mode":"loop"}     play / stop the Melon Player block's take (player.py; "on"
+                                                             missing = toggle; mode missing = its Mode knob) -> ev "player"
+    player_set   {"op":"player_set","file":"take-0003.wav","mode":"once","level":-6}   the Player block's Take (null =
+                                                             none), Mode, Level (any may be missing)
     scene_recall {"op":"scene_recall","n":1}                 scene A-D = 0-3 of the live sound (ramped over scene_ramp)
     scene_save   {"op":"scene_save","n":1,"name":"Lead","store":true}   the live values as scene n; store true =
                                                              also save the chain preset it came from (if any)
@@ -125,8 +125,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  when it starts / stops
     player       {"ev":"player","available":true,"file":"take-0003.wav"|null,"mode":"loop","level":0.0,
                   "playing":true,"play_mode":"loop"|"once"|null,"pos":3.2,"seconds":8.0|null,"cut":false,"error":""}
-                 pos = seconds into the take when sent; seconds null = not loaded (yet). Sent after hello, on get
-                 "player", and when it starts / stops / loads / changes
+                 the first Melon Player block of the chain (available false = there is none; error says so);
+                 pos = seconds into the take when sent. Sent after hello, on get "player", when it starts / stops
     rec_list     {"ev":"rec_list","files":[{"name":"take-0003.wav","bytes":2031616,"seconds":11.8,"mtime":...}],
                   "urls":["http://192.168.1.40:5602/rec/<token>/"]}   newest first; download = url + name over
                                                              Wi-Fi (rec_server.py; phone on the same network)
@@ -479,11 +479,20 @@ class RemoteHub:
                 "folder": folder, "last": last}
 
     def msg_player(self):
-        pl = self.pedal.player
-        if pl is None:
+        from . import player
+        p = self.pedal
+        b = p.player_block()
+        st = p.play
+        if b is None:
             return {"ev": "player", "available": False, "file": None, "mode": "loop", "level": 0.0,
-                    "playing": False, "play_mode": None, "pos": 0.0, "seconds": None, "cut": False, "error": ""}
-        return {"ev": "player", **pl.to_dict()}
+                    "playing": False, "play_mode": None, "pos": 0.0, "seconds": None, "cut": False,
+                    "error": "Add the Melon Player block to the chain (Plugins)"}
+        take, level = b.plugin.control(player.TAKE), b.plugin.control(player.LEVEL)
+        rel = b.files.get(take.key) if take else None
+        return {"ev": "player", "available": True, "file": rel, "mode": player.mode_of(b),
+                "level": round(b.values.get(level.key, 0.0), 1) if level else 0.0,
+                "playing": st.playing, "play_mode": st.play_mode if st.playing else None,
+                "pos": round(st.position(), 2), "seconds": st.seconds, "cut": False, "error": ""}
 
     def msg_rec_list(self):
         from .rec_server import list_takes
@@ -531,22 +540,31 @@ class RemoteHub:
         self.broadcast(self.msg_hw())
 
     def _player_set(self, msg):
-        from .player import PlayerError
+        from . import player
         p = self.pedal
-        pl = p.player
-        if pl is None:
-            raise ValueError("the player is not available")
-        try:
-            if "file" in msg:
-                pl.select(msg["file"] or None)
-                print(f"  player: {pl.file or 'no take'} (app)")
-            if "mode" in msg:
-                pl.set_mode(str(msg["mode"]))
-            if "level" in msg:
-                pl.set_level(float(msg["level"]))
-        except PlayerError as e:
-            raise ValueError(str(e))
-        p.display.player(pl)
+        b = p.player_block()
+        if b is None:
+            raise ValueError("add the Melon Player block to the chain first")
+        if "file" in msg:
+            c = b.plugin.control(player.TAKE)
+            lib = p.lib_of(c)
+            rel = msg["file"] or None
+            if lib is not None:
+                lib.refresh()                     # a take recorded since the last look
+                if rel and lib.index_of(rel) < 0:
+                    raise ValueError(f"{rel} is not on the pedal")
+                p.play.playing and p.player_stop()
+                p.set_file(c, rel, b)
+                print(f"  player: {rel or 'no take'} (app)")
+        if "mode" in msg:
+            if msg["mode"] not in player.MODES:
+                raise ValueError("mode must be once or loop")
+            p.set_control(b, b.plugin.control(player.MODE), 1.0 if msg["mode"] == "loop" else 0.0)
+        if "level" in msg:
+            c = b.plugin.control(player.LEVEL)
+            p.set_control(b, c, max(c.minimum, min(c.maximum, float(msg["level"]))))
+        if b is p.block and p.mode == "play":
+            p.show_page()
         self.broadcast(self.msg_player())
 
     def _split_lib(self, msg):
@@ -750,9 +768,7 @@ class RemoteHub:
                         raise ValueError("recording is not available")
                     path = delete_take(r.current_folder(), msg.get("name"), busy=r.file)
                     print(f"  deleted recording {os.path.basename(path)} (app)")
-                    if p.player:
-                        p.player.file_deleted(os.path.basename(path))
-                        p.display.player(p.player)
+                    p.take_deleted(os.path.basename(path))
                     self.broadcast(self.msg_rec_list())
                 elif op == "player":
                     on, mode = msg.get("on"), msg.get("mode")
@@ -1013,8 +1029,8 @@ class _HubDisplay:
         self._d.rec(since)
         self._hub.broadcast(self._hub.msg_rec())
 
-    def player(self, pl):
-        self._d.player(pl)
+    def player(self, st):
+        self._d.player(st)
         self._hub.broadcast(self._hub.msg_player())
 
     def clip(self, where, counts=None):

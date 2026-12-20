@@ -1,0 +1,41 @@
+@prefix doap:  <http://usefulinc.com/ns/doap#> .
+@prefix lv2:   <http://lv2plug.in/ns/lv2core#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix units: <http://lv2plug.in/ns/extensions/units#> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix work:  <http://lv2plug.in/ns/ext/worker#> .
+
+<https://github.com/rmenes/melon_pedal/melon-player>
+    a lv2:Plugin, lv2:UtilityPlugin ;
+    doap:name "Melon Player" ;
+    doap:license <https://opensource.org/licenses/MIT> ;
+    rdfs:comment "Plays a recorded take (Recordings folder) once or in a loop on top of the guitar." ;
+    lv2:requiredFeature work:schedule ;
+    lv2:extensionData work:interface ;
+    lv2:optionalFeature lv2:hardRTCapable ;
+    lv2:port [
+        a lv2:AudioPort, lv2:InputPort ; lv2:index 0 ; lv2:symbol "in_l" ; lv2:name "In L"
+    ] , [
+        a lv2:AudioPort, lv2:InputPort ; lv2:index 1 ; lv2:symbol "in_r" ; lv2:name "In R"
+    ] , [
+        a lv2:AudioPort, lv2:OutputPort ; lv2:index 2 ; lv2:symbol "out_l" ; lv2:name "Out L"
+    ] , [
+        a lv2:AudioPort, lv2:OutputPort ; lv2:index 3 ; lv2:symbol "out_r" ; lv2:name "Out R"
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ; lv2:index 4 ; lv2:symbol "play" ; lv2:name "Play" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ; lv2:portProperty lv2:toggled
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ; lv2:index 5 ; lv2:symbol "mode" ; lv2:name "Mode" ;
+        lv2:default 1 ; lv2:minimum 0 ; lv2:maximum 1 ;
+        lv2:portProperty lv2:integer, lv2:enumeration ;
+        lv2:scalePoint [ rdfs:label "Once" ; rdf:value 0 ] , [ rdfs:label "Loop" ; rdf:value 1 ]
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ; lv2:index 6 ; lv2:symbol "take_index" ; lv2:name "Take" ;
+        lv2:default -1 ; lv2:minimum -1 ; lv2:maximum 65535 ; lv2:portProperty lv2:integer
+    ] , [
+        a lv2:ControlPort, lv2:InputPort ; lv2:index 7 ; lv2:symbol "level" ; lv2:name "Level" ;
+        lv2:default 0 ; lv2:minimum -40 ; lv2:maximum 6 ; units:unit units:db
+    ] , [
+        a lv2:ControlPort, lv2:OutputPort ; lv2:index 8 ; lv2:symbol "playing" ; lv2:name "Playing" ;
+        lv2:default 0 ; lv2:minimum 0 ; lv2:maximum 1 ; lv2:portProperty lv2:toggled
+    ] .

@@ -146,7 +146,7 @@ class Pedal:
         self.hw_learn = False            # Setup screen is learning a knob: encoders only report, don't act
         self.recorder = None             # recorder.Recorder (main() makes it): takes of the output, as heard
         self.rec_server = None           # rec_server.RecServer: Wi-Fi download of the takes for the app
-        self.player = None               # player.Player (main() makes it): a take played once / in a loop
+        self.play = player.PlayState()   # Melon Player block: playing or not (LCD header, app)
         self.mixer = None                # mixer.Mixer (melon-mix): crossfades, scene level trim, clip meter
         self.mix_side = 0                # melon-mix side the chain feeds (0 = A, 1 = B)
         self.fading = None               # preset crossfade: {"chain": old blocks, "side": their side}
@@ -196,7 +196,10 @@ class Pedal:
 
     def send(self, c, value, block=None):
         """Set control c of a block (default: the selected one) in mod-host."""
-        return self.engine.set((block or self.block).inst, c, value)
+        b = block or self.block
+        if player.is_transport(b.plugin, c):
+            self._play_sent(b, value)
+        return self.engine.set(b.inst, c, value)
 
     def notice(self, text):
         print(f"! {text}")
@@ -261,6 +264,9 @@ class Pedal:
 
     def on_patch(self, inst, uri, value):
         """A value sent by a plugin (mod-host feedback thread)."""
+        if uri == player.OUTPUT:
+            with self.lock:
+                return self._play_report(inst, value)
         with self.lock:
             b = self.tuner_block or self.block
             if b is None or b.inst != inst or uri != b.plugin.readout:
@@ -299,7 +305,7 @@ class Pedal:
             if se:
                 saved.update(se.get("values") or {})
             for c in b.plugin.controls:
-                if levels.managed(b.plugin, c):
+                if levels.managed(b.plugin, c) or player.is_transport(b.plugin, c):
                     continue
                 if self.lib_of(c) is not None:
                     if b.files.get(c.key) != saved_files.get(c.key):
@@ -309,13 +315,13 @@ class Pedal:
         return False
 
     def scene_skip(self, b, c):
-        """Controls scenes leave alone: library files and the pedal's own gain staging."""
-        return self.lib_of(c) is not None or levels.managed(b.plugin, c)
+        """Controls scenes leave alone: library files, the pedal's own gain staging and Melon Player's Play."""
+        return self.lib_of(c) is not None or levels.managed(b.plugin, c) or player.is_transport(b.plugin, c)
 
     # --- NAM / IR library (Melon NAM model_index, Melon Cab ir_index) ---
     def lib_of(self, c):
         """The Library behind control c, or None for an ordinary control."""
-        if c is None or c.kind != "param":
+        if c is None or c.kind not in ("param", "port"):
             return None
         kind = library.LIB_PARAMS.get(c.short_id)
         return self.libs.get(kind) if kind else None
@@ -384,6 +390,12 @@ class Pedal:
                           tap=TUNER_INST if self.tuner_block else None, mute=self.tuner_block is not None,
                           ring={i for i in self.ring if any(b.inst == i for b in self.chain)}, extra=extra, also=also)
         self.apply_levels()
+        if self.play.playing:                    # the Player block went away or was rebuilt (Play back to off)
+            b = self.player_block()
+            c = b.plugin.control(player.PLAY) if b else None
+            if c is None or b.values.get(c.key, 0.0) < 0.5:
+                self.play.stop()
+                self.display.player(self.play)
 
     def apply_levels(self, chain=None):
         """Melon NAM gain staging (levels.py): interface level, input calibration, calibrated hand-off."""
@@ -519,7 +531,7 @@ class Pedal:
         b.files = {}
         b.preset, b.preset_ref = "", {}
         for c in plugin.controls:
-            if values and c.key in values and self.lib_of(c) is None:
+            if values and c.key in values and self.lib_of(c) is None and not player.is_transport(plugin, c):
                 b.values[c.key] = float(values[c.key])
                 self.send(c, b.values[c.key], b)
         self._apply_files(values, files, b)
@@ -652,8 +664,8 @@ class Pedal:
             for b, e in zip(self.chain, entries):     # same chain: just set the values (no gap)
                 saved = e.get("values", {})
                 for c in b.plugin.controls:
-                    if self.lib_of(c) is not None:
-                        continue
+                    if self.lib_of(c) is not None or player.is_transport(b.plugin, c):
+                        continue                  # (a take that plays keeps playing across presets)
                     v = float(saved.get(c.key, c.default))
                     if abs(v - b.values[c.key]) > 1e-9:
                         b.values[c.key] = v
@@ -991,6 +1003,8 @@ class Pedal:
         input but keeps sounding for TRAIL_SECONDS while the dry signal goes around it; then it is bypassed."""
         was = b.on
         b.on = bool(on)
+        if not b.on and player.is_player(b.plugin):
+            self.player_stop()                  # Melon Player switched off: its take stops
         if b.on:
             if b.inst in self.ring:
                 self.ring.discard(b.inst)
@@ -1308,59 +1322,123 @@ class Pedal:
             return self.player_mode(None)
         self.step_scene(-1)
 
-    # --- player (looper): one of the recorder's takes, played once or in a loop ---
-    def player_toggle(self, mode=None):
-        """Play / stop the chosen take. Returns True when it started."""
-        pl = self.player
-        if pl is None:
-            self.notice("The player is not available")
-            return False
-        try:
-            started = pl.toggle(mode)
-        except player.PlayerError as e:
-            self.notice(str(e))
-            return False
-        self._player_said("PLAY " + ("LOOP" if pl.play_mode == "loop" else "ONCE") if started else "Player: stop")
-        return started
+    # --- Melon Player block: one of the recorder's takes, once or in a loop (footswitch, MIDI, app) ---
+    def player_block(self):
+        """The first Melon Player block of the chain, or None."""
+        return next((b for b in self.chain if player.is_player(b.plugin)), None)
+
+    def _player_needed(self):
+        b = self.player_block()
+        if b is None:
+            self.notice("Add the Melon Player block to the chain first")
+        return b
+
+    def set_control(self, b, c, value):
+        """Set control c of block b from outside the knobs (footswitch, MIDI, app): mod-host, LCD, apps."""
+        if abs(b.values.get(c.key, c.default) - value) < 1e-9:
+            return
+        b.values[c.key] = value
+        self.send(c, value, b)
+        if b is self.block and self.mode == "play" and self.tuner_block is None:
+            self.show_page()
+        else:
+            self.display.player(self.play)
 
     def player_play(self, mode=None):
-        pl = self.player
-        if pl is None:
-            return self.notice("The player is not available")
-        try:
-            m = pl.play(mode)
-        except player.PlayerError as e:
-            return self.notice(str(e))
-        self._player_said("PLAY " + ("LOOP" if m == "loop" else "ONCE"))
+        """Play the Player block's take from the top (mode None = the block's Mode)."""
+        b = self._player_needed()
+        if b is None:
+            return False
+        if mode:
+            self.set_control(b, b.plugin.control(player.MODE), 1.0 if mode == "loop" else 0.0)
+        if self.lib_of(b.plugin.control(player.TAKE)) is not None and not b.files.get(b.plugin.control(player.TAKE).key):
+            self.notice("Player: choose a take first (Take knob)")
+            return False
+        if not b.on:
+            self.set_block_on(b, True)            # pressing Play on a block that is off: switch it on
+        play = b.plugin.control(player.PLAY)
+        if b.values.get(play.key, 0.0) >= 0.5:    # still on (a one-shot that ended): off, then on = from the top
+            b.values[play.key] = 0.0
+            self.send(play, 0.0, b)
+        self.set_control(b, play, 1.0)
+        print(f"*** PLAY {player.mode_of(b).upper()} ({b.files.get(b.plugin.control(player.TAKE).key)}) ***")
+        self.display.notice("PLAY " + ("LOOP" if player.mode_of(b) == "loop" else "ONCE"))
+        return True
 
     def player_stop(self):
-        if self.player and self.player.stop():
-            self._player_said("Player: stop")
+        b = self.player_block()
+        if b is None:
+            return False
+        play = b.plugin.control(player.PLAY)
+        was = self.play.playing or b.values.get(play.key, 0.0) >= 0.5
+        self.set_control(b, play, 0.0)
+        if was:
+            print("*** player: stop ***")
+            self.display.notice("Player: stop")
+        return was
+
+    def player_toggle(self, mode=None):
+        """Play / stop the Player block. Returns True when it started."""
+        b = self._player_needed()
+        if b is None:
+            return False
+        if self.play.playing:
+            self.player_stop()
+            return False
+        return self.player_play(mode)
 
     def player_mode(self, mode):
-        """Once / loop for the next play (None = switch)."""
-        pl = self.player
-        if pl is None:
-            return self.notice("The player is not available")
-        pl.set_mode(mode or ("once" if pl.mode == "loop" else "loop"))
-        self._player_said(f"Player: {'loop' if pl.mode == 'loop' else 'play once'}")
+        """Once / loop (None = switch)."""
+        b = self._player_needed()
+        if b is None:
+            return
+        mode = mode or ("once" if player.mode_of(b) == "loop" else "loop")
+        self.set_control(b, b.plugin.control(player.MODE), 1.0 if mode == "loop" else 0.0)
+        self.display.notice(f"Player: {'loop' if mode == 'loop' else 'play once'}")
 
-    def _player_said(self, text):
-        pl = self.player
-        print(f"*** {text} ({pl.file}) ***" if pl and pl.file else f"*** {text} ***")
-        if text:
-            self.display.notice(text)
-        self.display.player(pl)
+    def take_deleted(self, name):
+        """A recording was deleted: the takes after it move up one place in the list, so every Player block
+        gets its take's new position (or none, if it was this one)."""
+        lib = self.libs.get("REC")
+        if lib is None:
+            return
+        lib.refresh()
+        for b in self.chain:
+            c = b.plugin.control(player.TAKE) if player.is_player(b.plugin) else None
+            if c is not None and b.files.get(c.key):
+                rel = b.files[c.key]
+                if rel == name or rel.endswith("/" + name):
+                    if b is self.player_block():
+                        self.player_stop()
+                    rel = None
+                self.set_file(c, rel, b)
+        if self.mode == "play" and self.tuner_block is None:
+            self.show_page()
 
-    def player_event(self, kind, text):
-        """From the player process (its reader thread, then under the pedal lock): a take loaded, a one-shot
-        ended, an error."""
-        if kind == "error":
-            print(f"! {text}")
-            self.notice(text)
-        elif text:
-            print(f"  {text}")
-        self.display.player(self.player)
+    def _play_sent(self, b, value):
+        """Play of a Player block goes to mod-host: the LCD header / app state follow."""
+        if b is not self.player_block():
+            return
+        if value >= 0.5:
+            c = b.plugin.control(player.TAKE)
+            rel = b.files.get(c.key) if c else None
+            lib = self.lib_of(c)
+            self.play.start(player.mode_of(b), player.take_seconds(str(lib.root / rel)) if (lib and rel) else None)
+        else:
+            self.play.stop()
+        self.display.player(self.play)
+
+    def _play_report(self, inst, value):
+        """The plugin says whether it sounds (mod-host feedback): a one-shot ended -> Play off again."""
+        b = self.player_block()
+        if b is None or b.inst != inst or value >= 0.5:
+            return
+        play = b.plugin.control(player.PLAY)
+        if b.values.get(play.key, 0.0) >= 0.5:
+            self.set_control(b, play, 0.0)
+        elif self.play.playing:
+            self.play.stop()
+            self.display.player(self.play)
 
     # --- melon-mix came or went: connect through it / around it ---
     def mixer_changed(self, ok):
@@ -1413,8 +1491,7 @@ class Pedal:
             self.send(c, self.tuner_tuning, b)
         self.tuner_block = b
         self.mode = "play"                       # leaves any menu
-        if self.player and self.player.stop():   # the tuner mutes the outputs: the player too
-            self.display.player(self.player)
+        self.player_stop()                       # the tuner mutes the outputs: no take playing behind it
         self.route()
         print(f"*** TUNER ({self.tuner_state()['tuning']}), output muted - press the footswitch to leave ***")
         self.display.page(self)
@@ -1617,8 +1694,6 @@ class Pedal:
             if not o:
                 raise ChainError(f"no output {out} on this interface")
             self.playback = list(o["ports"])
-            if self.player:
-                self.player.ports_changed()
         if self.split.on:
             try:
                 self.apply_split()          # a mono output can't carry the split (and back again)
@@ -2109,11 +2184,6 @@ def main():
     display.set_theme(pedal.hw.theme)
     pedal.recorder = recorder.Recorder(folder=args.rec_dir or None,
                                        on_end=lambda msg: pedal.safely(pedal.rec_ended, msg))
-    pedal.player = player.Player(pedal.recorder.current_folder, lambda: pedal.playback,
-                                 path=player.PLAYER_PATH if not args.fake else None,
-                                 on_event=lambda kind, text: pedal.safely(pedal.player_event, kind, text))
-    if not args.fake:
-        pedal.player.start()                 # the chosen take loads now: the footswitch plays it at once
     if args.rec_http_port and not args.fake:
         try:
             pedal.rec_server = rec_server.RecServer(pedal.recorder.current_folder, lambda: pedal.recorder.file,
@@ -2235,8 +2305,6 @@ def main():
             pedal.rec_server.stop()
         if pedal.recorder and pedal.recorder.on:
             pedal.recorder.stop()            # finish the WAV file
-        if pedal.player:
-            pedal.player.close()
         if gpio:
             gpio.close()
         display.stopped()

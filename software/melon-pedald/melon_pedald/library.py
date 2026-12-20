@@ -5,6 +5,7 @@ an integer parameter:
 
     https://github.com/melon-audio/melon-nam:model_index   -> a file in /data/media/NAM
     https://github.com/melon-audio/melon-cab:ir_index      -> a file in /data/media/IR
+    Melon Player's take_index (a control port, software/melon-player) -> a .wav in /data/media/Recordings
 
     -1 = no file, 0..65535 = position in the list below, past the end = no file.
 
@@ -29,6 +30,8 @@ MEDIA_ROOT = Path(os.environ.get("MELON_MEDIA_DIR", "/data/media"))
 
 NAM_EXTS = frozenset({"nam", "aidax", "json"})
 IR_EXTS = frozenset({"wav", "aif", "aiff", "flac"})
+
+REC_EXTS = frozenset({"wav"})
 
 NAM_PARAM = "https://github.com/melon-audio/melon-nam:model_index"
 IR_PARAM = "https://github.com/melon-audio/melon-cab:ir_index"
@@ -100,12 +103,20 @@ class Library:
 
 
 # parameter short id -> library folder name (see Pedal.lib_of)
-LIB_PARAMS = {"model_index": "NAM", "ir_index": "IR"}
+LIB_PARAMS = {"model_index": "NAM", "ir_index": "IR", "take_index": "REC"}
+
+
+def rec_root() -> Path:
+    """The recorder's takes, as Melon Player looks for them: <media>/Recordings, else ~/Recordings."""
+    if os.environ.get("MELON_MEDIA_DIR") or MEDIA_ROOT.is_dir():
+        return MEDIA_ROOT / "Recordings"
+    return Path(os.path.expanduser("~/Recordings"))
 
 
 def libraries() -> dict[str, Library]:
-    """{"NAM": Library, "IR": Library}, scanned once; call refresh() to pick up new files."""
-    libs = {"NAM": Library(MEDIA_ROOT / "NAM", NAM_EXTS), "IR": Library(MEDIA_ROOT / "IR", IR_EXTS)}
+    """{"NAM": Library, "IR": Library, "REC": Library}, scanned once; call refresh() to pick up new files."""
+    libs = {"NAM": Library(MEDIA_ROOT / "NAM", NAM_EXTS), "IR": Library(MEDIA_ROOT / "IR", IR_EXTS),
+            "REC": Library(rec_root(), REC_EXTS)}     # Melon Player's takes (take_index, a control port)
     for lib in libs.values():
         lib.refresh()
     return libs

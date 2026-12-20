@@ -61,6 +61,16 @@ else
     echo "note: melon-mix not built (sudo apt install gcc libjack-jackd2-dev): presets change with a short gap, no scene level trim, no clip indicator"
 fi
 
+# Melon Player (LV2 block that plays a recorded take once / in a loop): built into the user's ~/.lv2
+if [ -f "$HERE/../melon-player/melon-player.c" ]; then
+    if [ -f /usr/include/lv2/core/lv2.h ] && command -v gcc >/dev/null; then
+        sudo -u "$RUN_USER" make -s -C "$HERE/../melon-player" install LV2DIR="$USER_HOME/.lv2" \
+            && echo "== Melon Player installed in $USER_HOME/.lv2"
+    else
+        echo "note: Melon Player not built (sudo apt install gcc make lv2-dev)"
+    fi
+fi
+
 for u in melon-jack melon-modhost melon-pedald $MIX_UNIT; do
     src="$HERE/$u.service"
     [ "$u" = melon-mix ] && src="$HERE/../melon-mix/melon-mix.service"

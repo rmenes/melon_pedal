@@ -28,7 +28,7 @@ class Display:
         self._send({"op": "update", "rec_since": since})
 
     def player(self, pl):
-        """The player's state for the LCD header (PLAY / LOOP m:ss)."""
+        """The Melon Player block's state (player.PlayState) for the LCD header (PLAY / LOOP m:ss)."""
         import time
         if pl is not None and pl.playing:
             self.play = {"mode": pl.play_mode, "since": time.time() - pl.position(), "secs": pl.seconds}
