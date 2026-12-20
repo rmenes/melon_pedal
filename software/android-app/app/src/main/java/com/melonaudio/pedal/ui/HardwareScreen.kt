@@ -117,6 +117,7 @@ fun HardwareScreen(
                 item { ThemeCard(h, onPick = { vm.setTheme(it) }, onPreview = { vm.previewBoot() }) }
             }
             if (h.pc != null) item { MidiCard(h, onPc = { vm.setPc(it) }, onTrails = { vm.setTrails(it) }) }
+            if (h.fs1 != null || h.fs2 != null) item { FootswitchCard(h) { n, mode -> vm.setFootswitch(n, mode) } }
             item {
                 Column {                      // several views in one list item: stack them, don't overlap
                     Text(
@@ -299,6 +300,48 @@ private fun EncoderRow(label: String, selected: Int, count: Int, onPick: (Int) -
                         .padding(vertical = 8.dp),
                 )
             }
+        }
+    }
+}
+
+/** What the footswitches do: footswitch 1 bypass or player, footswitch 2 scenes or player (looper). */
+@Composable
+private fun FootswitchCard(h: HardwareState, onSet: (Int, String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp).background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp)) {
+        Text("Footswitches", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Player = press plays the take chosen in Recordings (once or in a loop), press again stops it.",
+            color = Melon.dim, fontSize = 12.sp,
+        )
+        h.fs1?.let { fs1 ->
+            Choice(
+                "Footswitch 1", if (fs1 == "player") "Press = play / stop · hold = tuner" else "Press = bypass · hold = tuner",
+                listOf("bypass" to "Bypass", "player" to "Player"), fs1,
+            ) { onSet(1, it) }
+        }
+        h.fs2?.let { fs2 ->
+            Choice(
+                "Footswitch 2 (two-switch lid)",
+                if (fs2 == "player") "Press = play / stop · hold = once ↔ loop" else "Press = next scene · hold = previous scene",
+                listOf("scenes" to "Scenes", "player" to "Player"), fs2,
+            ) { onSet(2, it) }
+        }
+    }
+}
+
+@Composable
+private fun Choice(title: String, info: String, options: List<Pair<String, String>>, cur: String, onPick: (String) -> Unit) {
+    Text(title, color = Melon.cream, fontSize = 16.sp, modifier = Modifier.padding(top = 12.dp))
+    Text(info, color = Melon.dim, fontSize = 12.sp)
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((mode, label) in options) {
+            val on = cur == mode
+            Box(
+                Modifier.weight(1f).height(36.dp)
+                    .background(if (on) Melon.lime else Melon.ground, RoundedCornerShape(6.dp))
+                    .clickable { onPick(mode) },
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = if (on) Melon.ground else Melon.sage, fontSize = 13.sp) }
         }
     }
 }

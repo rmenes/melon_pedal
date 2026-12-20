@@ -8,6 +8,9 @@
   (PC n = plugin preset n of the selected block: 0 = Default, 1-10 = factory, 11 on = user presets in list
   order), "scene" (PC 0-3 = scene A-D) or "off".
 - trails: a delay or reverb switched off (block off, or by a scene) lets its tail ring (default on).
+- fs1 / fs2: what footswitch 1 / 2 do. fs1 "bypass" (press = bypass, the default) or "player" (press = play /
+  stop the player's take, player.py); its hold is always the tuner. fs2 "scenes" (press = next scene, hold =
+  previous, the default) or "player" (press = play / stop, hold = switch once / loop).
 - theme: the screen's colours and boot animation, one per melon of the Melon branding (melon-display
   themes.py). Not touched by "reset" (that is about wiring).
 
@@ -19,6 +22,8 @@ import os
 HARDWARE_PATH = os.path.expanduser("~/.config/melon-pedald/hardware.json")
 KNOBS = 4
 PC_MODES = ("chain", "plugin", "scene", "off")
+FS1_MODES = ("bypass", "player")
+FS2_MODES = ("scenes", "player")
 # melon-display/melon_display/themes.py, same order (the app shows them in this order)
 THEMES = (("watermelon", "Watermelon"), ("canary-melon", "Canary Melon"), ("honeydew", "Honeydew"),
           ("cantaloupe", "Cantaloupe"), ("santa-claus-melon", "Santa Claus Melon"),
@@ -40,6 +45,8 @@ class HardwareSettings:
         self.pc = "chain"
         self.trails = True
         self.theme = DEFAULT_THEME
+        self.fs1 = "bypass"
+        self.fs2 = "scenes"
         self.load()
 
     def load(self):
@@ -61,6 +68,10 @@ class HardwareSettings:
         self.trails = bool(data.get("trails", True))
         if data.get("theme") in THEME_KEYS:
             self.theme = data["theme"]
+        if data.get("fs1") in FS1_MODES:
+            self.fs1 = data["fs1"]
+        if data.get("fs2") in FS2_MODES:
+            self.fs2 = data["fs2"]
         knobs = data.get("knobs")
         if isinstance(knobs, list):
             for k, m in enumerate(knobs[:KNOBS]):
@@ -98,6 +109,15 @@ class HardwareSettings:
             raise ValueError(f"pc must be one of {', '.join(PC_MODES)}")
         self.pc = mode
 
+    def set_footswitch(self, n, mode):
+        """n = 1 or 2."""
+        modes = {1: FS1_MODES, 2: FS2_MODES}.get(int(n))
+        if modes is None:
+            raise ValueError("footswitch must be 1 or 2")
+        if mode not in modes:
+            raise ValueError(f"footswitch {n} must be one of {', '.join(modes)}")
+        setattr(self, f"fs{int(n)}", mode)
+
     def set_theme(self, key):
         if key not in THEME_KEYS:
             raise ValueError(f"theme must be one of {', '.join(THEME_KEYS)}")
@@ -108,7 +128,8 @@ class HardwareSettings:
         self.knobs = default_knobs()
         self.pc = "chain"
         self.trails = True
+        self.fs1, self.fs2 = "bypass", "scenes"
 
     def to_dict(self):
         return {"flip": self.flip, "knobs": [dict(m) for m in self.knobs], "pc": self.pc, "trails": self.trails,
-                "theme": self.theme}
+                "theme": self.theme, "fs1": self.fs1, "fs2": self.fs2}

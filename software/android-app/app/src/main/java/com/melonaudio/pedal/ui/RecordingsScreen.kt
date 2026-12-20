@@ -3,6 +3,7 @@ package com.melonaudio.pedal.ui
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +42,7 @@ import java.util.Locale
 /**
  * The recorder's takes on the pedal (listed over Bluetooth) with a Wi-Fi download each: Bluetooth is far
  * too slow for audio. Files go to Downloads/MelonPedal; Share sends one to another app.
+ * With the player (pedal "player" feature): ▶ on a take plays it on the pedal and makes it the footswitch's take.
  */
 @Composable
 fun RecordingsScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
@@ -84,6 +86,12 @@ fun RecordingsScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
             }
             return@Column
         }
+        val pl = s.player
+        if (pl != null) {
+            PlayerPanel(
+                pl, onToggle = { vm.player(null) }, onMode = { vm.playerMode(it) }, onLevel = { vm.playerLevel(it) },
+            )
+        }
         if (list.files.isEmpty()) {
             Text("No recordings yet: tap Record under the bypass button.", color = Melon.sage,
                  modifier = Modifier.padding(vertical = 16.dp))
@@ -118,6 +126,14 @@ fun RecordingsScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
                     f = f, dl = dl, canDownload = list.urls.isNotEmpty(),
                     onDownload = { vm.downloadTake(f.name) },
                     onDelete = if (s.recDeleteSupported) ({ confirmDelete = f.name }) else null,
+                    chosen = pl?.file == f.name, playing = pl?.playing == true && pl?.file == f.name,
+                    onPlay = if (pl != null && pl.available) ({
+                        if (pl.file == f.name && pl.playing) vm.player(false)
+                        else {
+                            if (pl.file != f.name) vm.playerFile(f.name)
+                            vm.player(true)
+                        }
+                    }) else null,
                     onShare = {
                         val uri = dl?.uri ?: return@TakeRow
                         val send = Intent(Intent.ACTION_SEND)
@@ -136,15 +152,23 @@ fun RecordingsScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
 private fun TakeRow(
     f: RecFile, dl: PedalViewModel.TakeDownload?, canDownload: Boolean,
     onDownload: () -> Unit, onShare: () -> Unit, onDelete: (() -> Unit)? = null,
+    chosen: Boolean = false, playing: Boolean = false, onPlay: (() -> Unit)? = null,
 ) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 4.dp)
-            .background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp),
+            .background(Melon.surface, RoundedCornerShape(8.dp))
+            .border(1.dp, if (chosen) Melon.lime else Melon.surface, RoundedCornerShape(8.dp))
+            .padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onPlay != null) {
+                TextButton(onClick = onPlay) {
+                    Text(if (playing) "■" else "▶", color = Melon.lime, fontSize = 18.sp)
+                }
+            }
             Column(Modifier.weight(1f)) {
                 Text(f.name, color = Melon.cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(details(f), color = Melon.sage, fontSize = 12.sp)
+                Text(details(f) + if (chosen) " · on the player" else "", color = Melon.sage, fontSize = 12.sp)
             }
             val downloading = dl != null && !dl.done && dl.error == null
             if (onDelete != null && !downloading) {

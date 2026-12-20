@@ -49,7 +49,7 @@ import threading
 import time
 
 from . import (audio_io, bt_midi, catalog, gpio_input, hardware, level_meter, levels, library, midi_input,
-               midi_map, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views)
+               midi_map, player, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views)
 from .mixer import FADE_MS, ClipWatch, Mixer
 from .temp import cpu_temp
 from .chain import (CHAIN_FACTOR, CHAIN_INSTS, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block,
@@ -146,6 +146,7 @@ class Pedal:
         self.hw_learn = False            # Setup screen is learning a knob: encoders only report, don't act
         self.recorder = None             # recorder.Recorder (main() makes it): takes of the output, as heard
         self.rec_server = None           # rec_server.RecServer: Wi-Fi download of the takes for the app
+        self.player = None               # player.Player (main() makes it): a take played once / in a loop
         self.mixer = None                # mixer.Mixer (melon-mix): crossfades, scene level trim, clip meter
         self.mix_side = 0                # melon-mix side the chain feeds (0 = A, 1 = B)
         self.fading = None               # preset crossfade: {"chain": old blocks, "side": their side}
@@ -1269,25 +1270,97 @@ class Pedal:
             self.exit_tuner()
             return
         self._foot_exit = False
+        if self.hw.fs1 == "player":              # setting: footswitch 1 plays / stops the player's take
+            self._foot_prev = None
+            self.player_toggle()
+            return
         self._foot_prev = self.bypassed
         self.set_bypass(not self.bypassed)
 
     def foot_hold(self):
         if self._foot_exit or self.tuner_block is not None:
             return
-        if self.bypassed != self._foot_prev:
+        if self._foot_prev is not None and self.bypassed != self._foot_prev:   # (None: player press; the tuner stops it)
             self.set_bypass(self._foot_prev)     # the press that became a hold doesn't switch bypass
         self.enter_tuner()
 
     # --- footswitch 2 (V2 with two footswitches): press = next scene, hold = previous scene ---
+    #     (setting "player": press = play / stop the player's take, hold = switch once / loop)
+    def foot2_down(self):
+        """The moment footswitch 2 goes down. Returns True when it was used (player: no waiting for the
+        release, the take starts on the beat)."""
+        if self.hw.fs2 != "player" or self.tuner_block is not None:
+            return False
+        self.player_toggle()
+        return True
+
     def foot2_press(self):
         if self.tuner_block is not None:
             return self.exit_tuner()
+        if self.hw.fs2 == "player":
+            return                               # done on the way down (foot2_down)
         self.step_scene(+1)
 
     def foot2_hold(self):
-        if self.tuner_block is None:
-            self.step_scene(-1)
+        if self.tuner_block is not None:
+            return
+        if self.hw.fs2 == "player":
+            return self.player_mode(None)
+        self.step_scene(-1)
+
+    # --- player (looper): one of the recorder's takes, played once or in a loop ---
+    def player_toggle(self, mode=None):
+        """Play / stop the chosen take. Returns True when it started."""
+        pl = self.player
+        if pl is None:
+            self.notice("The player is not available")
+            return False
+        try:
+            started = pl.toggle(mode)
+        except player.PlayerError as e:
+            self.notice(str(e))
+            return False
+        self._player_said("PLAY " + ("LOOP" if pl.play_mode == "loop" else "ONCE") if started else "Player: stop")
+        return started
+
+    def player_play(self, mode=None):
+        pl = self.player
+        if pl is None:
+            return self.notice("The player is not available")
+        try:
+            m = pl.play(mode)
+        except player.PlayerError as e:
+            return self.notice(str(e))
+        self._player_said("PLAY " + ("LOOP" if m == "loop" else "ONCE"))
+
+    def player_stop(self):
+        if self.player and self.player.stop():
+            self._player_said("Player: stop")
+
+    def player_mode(self, mode):
+        """Once / loop for the next play (None = switch)."""
+        pl = self.player
+        if pl is None:
+            return self.notice("The player is not available")
+        pl.set_mode(mode or ("once" if pl.mode == "loop" else "loop"))
+        self._player_said(f"Player: {'loop' if pl.mode == 'loop' else 'play once'}")
+
+    def _player_said(self, text):
+        pl = self.player
+        print(f"*** {text} ({pl.file}) ***" if pl and pl.file else f"*** {text} ***")
+        if text:
+            self.display.notice(text)
+        self.display.player(pl)
+
+    def player_event(self, kind, text):
+        """From the player process (its reader thread, then under the pedal lock): a take loaded, a one-shot
+        ended, an error."""
+        if kind == "error":
+            print(f"! {text}")
+            self.notice(text)
+        elif text:
+            print(f"  {text}")
+        self.display.player(self.player)
 
     # --- melon-mix came or went: connect through it / around it ---
     def mixer_changed(self, ok):
@@ -1340,6 +1413,8 @@ class Pedal:
             self.send(c, self.tuner_tuning, b)
         self.tuner_block = b
         self.mode = "play"                       # leaves any menu
+        if self.player and self.player.stop():   # the tuner mutes the outputs: the player too
+            self.display.player(self.player)
         self.route()
         print(f"*** TUNER ({self.tuner_state()['tuning']}), output muted - press the footswitch to leave ***")
         self.display.page(self)
@@ -1542,6 +1617,8 @@ class Pedal:
             if not o:
                 raise ChainError(f"no output {out} on this interface")
             self.playback = list(o["ports"])
+            if self.player:
+                self.player.ports_changed()
         if self.split.on:
             try:
                 self.apply_split()          # a mono output can't carry the split (and back again)
@@ -1868,6 +1945,17 @@ class Pedal:
             print(f"MIDI{who}: {midi_map.describe(rule)}")
             self.set_bypass(on)
             return
+        if act.startswith("player"):
+            print(f"MIDI{who}: {midi_map.describe(rule)}")
+            if self.tuner_block is not None:
+                self.exit_tuner()
+            if act == "player":
+                self.player_toggle()
+            elif act == "player_stop":
+                self.player_stop()
+            else:                                   # player_once / player_loop: from the top in that mode
+                self.player_play("once" if act == "player_once" else "loop")
+            return
         if act == "scene":
             print(f"MIDI{who}: {midi_map.describe(rule)}")
             if self.tuner_block is not None:
@@ -2021,6 +2109,11 @@ def main():
     display.set_theme(pedal.hw.theme)
     pedal.recorder = recorder.Recorder(folder=args.rec_dir or None,
                                        on_end=lambda msg: pedal.safely(pedal.rec_ended, msg))
+    pedal.player = player.Player(pedal.recorder.current_folder, lambda: pedal.playback,
+                                 path=player.PLAYER_PATH if not args.fake else None,
+                                 on_event=lambda kind, text: pedal.safely(pedal.player_event, kind, text))
+    if not args.fake:
+        pedal.player.start()                 # the chosen take loads now: the footswitch plays it at once
     if args.rec_http_port and not args.fake:
         try:
             pedal.rec_server = rec_server.RecServer(pedal.recorder.current_folder, lambda: pedal.recorder.file,
@@ -2091,7 +2184,7 @@ def main():
                                            args.gpio_footswitch, args.gpio_led, args.gpio_footswitch2, args.gpio_led2)
             pedal.gpio_ok = True
             print(f"GPIO: encoders {args.gpio_encoders}, footswitch {args.gpio_footswitch}, LED {args.gpio_led}"
-                  + (f", footswitch 2 {args.gpio_footswitch2} (scenes)" if args.gpio_footswitch2 else ""))
+                  + (f", footswitch 2 {args.gpio_footswitch2} ({pedal.hw.fs2})" if args.gpio_footswitch2 else ""))
             for k, m in enumerate(pedal.hw.knobs):
                 if m != {"turn": k, "press": k, "reverse": False}:
                     print(f"  knob {k + 1}: turn = encoder {m['turn'] + 1}{' (reversed)' if m['reverse'] else ''}, "
@@ -2142,6 +2235,8 @@ def main():
             pedal.rec_server.stop()
         if pedal.recorder and pedal.recorder.on:
             pedal.recorder.stop()            # finish the WAV file
+        if pedal.player:
+            pedal.player.close()
         if gpio:
             gpio.close()
         display.stopped()

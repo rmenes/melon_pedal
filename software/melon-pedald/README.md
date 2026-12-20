@@ -34,6 +34,22 @@ over **Wi-Fi** (Bluetooth is far too slow for audio) into the phone's Downloads/
 only the Recordings folder, read-only, on port 5602 (`--rec-http-port`, 0 = off), under a random token the app gets over
 Bluetooth. **Works only when the phone and the pedal are on the same Wi-Fi network.** **Delete** (with a confirmation) removes a take from the pedal over Bluetooth (not the one being recorded; downloaded copies stay on the phone).
 
+**Player / looper (`player.py` + `play_worker.py`, app: Recordings › ▶, and ▶ beside REC):** plays one take of the
+Recordings folder into the outputs, **once** or **in a loop**, from a footswitch, a MIDI button or the app. Record a
+part with ● Record, tap ▶ on it in **Takes ›**: it plays and becomes the player's take (kept in
+`~/.config/melon-pedald/player.json`, loaded into memory at start, so a press starts it in the next JACK period).
+- **Footswitches** (app → Setup › Footswitches, saved in hardware.json): footswitch 1 = *Bypass* (default) or
+  *Player* (press = play / stop; hold is still the tuner). Footswitch 2 = *Scenes* (default) or *Player* (press =
+  play / stop, on the way down so it starts on the beat; hold = switch once ↔ loop).
+- **MIDI map actions:** *Player play / stop*, *Player: play once*, *Player: play loop* (both from the top), *Player stop*.
+  E.g. two buttons of a Chocolate: one for a one-shot, one for a loop.
+- The take plays **beside** the chain (its own JACK client `melon_play`, straight to the playback ports): effects,
+  bypass, presets, scenes and the preset level don't change it; the app's Player level does (−40…+6 dB). The tuner
+  stops it. A take recorded while the player plays has the loop in it (layering).
+- Starts, stops and the loop point are faded over a few ms (no clicks). Any WAV works (16/24/32-bit, float,
+  mono or stereo, any rate: resampled); 5 minutes at most are kept in memory (about 115 MB in stereo).
+- The LCD header shows a green **▶ LOOP m:ss** / **▶ PLAY m:ss** while it plays. Log: `/tmp/melon-play.log`.
+
 **Hardware settings (app → Setup, `hardware.py`, saved in `~/.config/melon-pedald/hardware.json`):**
 - **Flip the screen 180°**: for a screen mounted the other way up. melon-display turns each frame; no restart.
 - **Knob ← encoder**: for each knob 1–4, which physical encoder turns it, whether it is reversed, and which
