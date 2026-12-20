@@ -53,7 +53,7 @@ import java.util.Locale
 const val MAX_BLOCKS = 10
 
 /** Default chain order, same as melon-pedald's chain.CATEGORY_ORDER (unknown plugins sit before Delay). */
-private val CATEGORY_ORDER = listOf("gate", "pitch", "filter", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq")
+private val CATEGORY_ORDER = listOf("gate", "pitch", "filter", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq", "player")
 
 private fun categoryRank(cat: String): Float = when (cat) {
     "tuner" -> -1f

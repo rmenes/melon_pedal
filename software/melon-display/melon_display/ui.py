@@ -217,6 +217,15 @@ def header(c, st):
         x = W / 2 - (c.textw(s, f) + 10) / 2
         c.circle(x + 3.5, 10.5, 3.5, fill=BYPASS_RED)
         c.text(x + 10, 14.5, s, f, BYPASS_RED)
+    elif st.get("play"):                            # player: green triangle + LOOP / PLAY m:ss
+        pl = st["play"]
+        secs = max(0.0, time.time() - float(pl.get("since") or time.time()))
+        if pl.get("secs"):
+            secs = secs % pl["secs"] if pl.get("mode") == "loop" else min(secs, pl["secs"])
+        s = f"{'LOOP' if pl.get('mode') == 'loop' else 'PLAY'} {int(secs) // 60}:{int(secs) % 60:02d}"
+        x = W / 2 - (c.textw(s, f) + 11) / 2
+        c.d.polygon([(x * S, 6 * S), ((x + 7) * S, 10.5 * S), (x * S, 15 * S)], fill=OK)
+        c.text(x + 11, 14.5, s, f, OK)
     elif pages > 1:
         x = W / 2 - (pages * 6 + (pages - 1) * 4) / 2
         for i in range(pages):

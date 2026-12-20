@@ -73,3 +73,8 @@ To update the system: `disable`, reboot, update, `enable`, reboot.
 `install.sh` builds `software/melon-mix` (needs `sudo apt install gcc libjack-jackd2-dev`) and starts it with the
 pedal (`melon-mix.service`): seamless preset changes, scene level, clip indicator. Copy `software/melon-mix` next to
 this folder on the Pi.
+
+## Melon Player
+
+`install.sh` also builds the Melon Player block (`software/melon-player`, needs `sudo apt install make lv2-dev`) into
+`~/.lv2`. Copy `software/melon-player` next to this folder on the Pi too.

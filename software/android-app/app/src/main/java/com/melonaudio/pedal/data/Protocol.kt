@@ -243,6 +243,8 @@ data class HardwareState(
     val saver: Int? = null,         // minutes to the LCD screen saver, 0 = never (null = pedal without it)
     val screenOff: Int? = null,     // minutes to the LCD panel off, 0 = never
     val shift: Boolean? = null,     // move the LCD picture by a pixel every few minutes
+    val fs1: String? = null,        // footswitch 1: "bypass" | "player" (null = pedal without the player)
+    val fs2: String? = null,        // footswitch 2: "scenes" | "player"
 )
 
 /** One physical encoder event (ev "hw_input", only while the Setup screen watches). [seq] counts the events. */
@@ -263,6 +265,22 @@ data class RecState(
 
 /** One recorder take on the pedal (ev "rec_list"). [seconds] null = header unreadable. */
 data class RecFile(val name: String, val bytes: Long, val seconds: Float?, val mtime: Long)
+
+/** Player / looper (ev "player"): one take played once or in a loop into the outputs, from a footswitch,
+ *  MIDI or the app. [pos] = seconds into the take when [receivedAt]; [seconds] null = not loaded (yet). */
+data class PlayerState(
+    val available: Boolean = false,
+    val file: String? = null,
+    val mode: String = "loop",          // the next play: "once" | "loop"
+    val level: Float = 0f,              // dB
+    val playing: Boolean = false,
+    val playMode: String? = null,       // mode of the play that runs now
+    val pos: Float = 0f,
+    val seconds: Float? = null,
+    val cut: Boolean = false,
+    val error: String = "",
+    val receivedAt: Long = 0L,
+)
 
 /** The pedal's takes, newest first, and its Wi-Fi download base URLs ("http://ip:5602/rec/<token>/"). */
 data class RecList(val files: List<RecFile>, val urls: List<String>)
@@ -389,6 +407,8 @@ data class PedalState(
     val recDownloadSupported: Boolean = false, // pedal serves its takes over Wi-Fi (hello "features")
     val recList: RecList? = null,
     val recDeleteSupported: Boolean = false,  // pedal can delete takes (hello "features")
+    val playerSupported: Boolean = false,     // pedal has the player / looper (hello "features" or ev "player")
+    val player: PlayerState? = null,
     val scenesSupported: Boolean = false,     // pedal 0.6: scenes, timing stats, clip, MIDI PC, buffer, TONE3000
     val scenes: ScenesState? = null,
     val scene: Int? = null,                   // scene in use (state)
@@ -463,6 +483,15 @@ object Protocol {
     fun getRec() = op("get").put("what", "rec").toString()
     fun recList() = op("rec_list").toString()
     fun recDelete(name: String) = op("rec_delete").put("name", name).toString()
+    /** Play / stop the player's take ([on] null = toggle; [mode] null = the pedal's setting). */
+    fun player(on: Boolean?, mode: String? = null) = op("player").apply {
+        on?.let { put("on", it) }
+        mode?.let { put("mode", it) }
+    }.toString()
+    fun playerFile(name: String?) = op("player_set").put("file", name ?: JSONObject.NULL).toString()
+    fun playerMode(mode: String) = op("player_set").put("mode", mode).toString()
+    fun playerLevel(db: Float) = op("player_set").put("level", db.toDouble()).toString()
+    fun hwFootswitch(n: Int, mode: String) = op("hw_set").put("fs$n", mode).toString()
     fun getHw() = op("get").put("what", "hw").toString()
     fun hwFlip(on: Boolean) = op("hw_set").put("flip", on).toString()
     fun hwKnob(knob: Int, turn: Int? = null, press: Int? = null, reverse: Boolean? = null) =
@@ -705,6 +734,7 @@ object Protocol {
                        recSupported = s.recSupported || has("rec"),
                        recDownloadSupported = s.recDownloadSupported || has("rec_download"),
                        recDeleteSupported = s.recDeleteSupported || has("rec_delete"),
+                       playerSupported = s.playerSupported || has("player"),
                        scenesSupported = s.scenesSupported || has("scenes"),
                        bufferSupported = s.bufferSupported || has("buffer"),
                        t3kSupported = s.t3kSupported || has("t3k"),
@@ -879,9 +909,27 @@ object Protocol {
                         saver = if (o.has("saver")) o.optInt("saver") else null,
                         screenOff = if (o.has("screen_off")) o.optInt("screen_off") else null,
                         shift = if (o.has("shift")) o.optBoolean("shift") else null,
+                        fs1 = if (o.has("fs1")) o.optString("fs1") else null,
+                        fs2 = if (o.has("fs2")) o.optString("fs2") else null,
                     ),
                 )
             }
+            "player" -> s.copy(
+                playerSupported = true,
+                player = PlayerState(
+                    available = o.optBoolean("available"),
+                    file = if (o.isNull("file")) null else o.optString("file", "").ifEmpty { null },
+                    mode = o.optString("mode", "loop"),
+                    level = o.optDouble("level", 0.0).toFloat(),
+                    playing = o.optBoolean("playing"),
+                    playMode = if (o.isNull("play_mode")) null else o.optString("play_mode", "").ifEmpty { null },
+                    pos = o.optDouble("pos", 0.0).toFloat(),
+                    seconds = if (o.isNull("seconds")) null else o.optDouble("seconds").toFloat(),
+                    cut = o.optBoolean("cut"),
+                    error = o.optString("error", ""),
+                    receivedAt = System.currentTimeMillis(),
+                ),
+            )
             "rec" -> {
                 val last = o.optJSONObject("last")
                 s.copy(

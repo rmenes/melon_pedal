@@ -21,9 +21,9 @@ TUNER_INST = MAX_BLOCKS + 1 # mod-host instance of the footswitch tuner (Melon T
 CHAIN_INSTS = list(range(MAX_BLOCKS)) + list(range(MAX_BLOCKS + 2, 2 * MAX_BLOCKS + 2))
 
 # --- categories: where "add block" puts a plugin --------------------------------------------------
-CATEGORY_ORDER = ["gate", "pitch", "filter", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq"]
+CATEGORY_ORDER = ["gate", "pitch", "filter", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq", "player"]
 CATEGORY_LABEL = {"gate": "GATE", "pitch": "PITCH", "filter": "WAH", "dynamics": "COMP", "drive": "DRIVE", "amp": "AMP",
-                  "cab": "CAB", "mod": "MOD", "delay": "DLY", "reverb": "REV", "eq": "EQ",
+                  "cab": "CAB", "mod": "MOD", "delay": "DLY", "reverb": "REV", "eq": "EQ", "player": "PLAY",
                   "other": "FX", "tuner": "TUNE"}
 
 # Melon Plugins: plugin URI slug (after "melon", letters and digits only) -> category. One line per plugin.
@@ -40,6 +40,7 @@ CATEGORIES = {
     "reverberare": "reverb",
     "graphiceq": "eq", "proeq": "eq",
     "tuner": "tuner",
+    "player": "player",       # Melon Player (software/melon-player): last, the take isn't run through the effects
 }
 
 
@@ -107,7 +108,8 @@ LIMIT = 85.0            # % peak: refuse a block above this
 DEFAULT_COST = 10.0     # % for a plugin that was never benched (cautious)
 # Desktop estimates (docs/dsp-budget.md) for plugins not benched on the Pi yet, when they cost more than DEFAULT_COST.
 # A real bench in plugin_costs.json always wins.
-ESTIMATED_COST = {"monolithicsynthesis": 15.0}   # Melon Monolithic Synthesis: ~12-15 % by mode (§10)
+ESTIMATED_COST = {"monolithicsynthesis": 15.0,   # Melon Monolithic Synthesis: ~12-15 % by mode (§10)
+                  "player": 1.0}                 # Melon Player: a copy and an add per sample
 NAM_COST = {"full": 41.2, "light": 9.1, "none": 0.9}   # Melon NAM by Model Size (bench 2026-11-22)
 
 COST_PATHS = ["/data/plugin_costs.json", os.path.expanduser("~/plugin_costs.json")]
