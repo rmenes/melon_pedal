@@ -49,6 +49,7 @@ import java.util.Locale
 /**
  * One compact line under the bypass button (pedal 0.6): record, scenes A-D, scene ramp / level, takes.
  *   ● / ■ 0:42   record what you hear (tap to start / stop)
+ *   ▶ / ■ 0:12   the player's take (chosen in Recordings): play / stop
  *   A B C D      scenes: tap = recall, long press = save / rename / clear
  *   ⚙            scene change ramp and the level of the scene in use
  *   Takes ›      the recordings on the pedal
@@ -59,7 +60,8 @@ import java.util.Locale
 fun PerformBar(s: PedalState, vm: PedalViewModel, onTakes: (() -> Unit)?) {
     val showScenes = s.scenesSupported && s.chain.isNotEmpty()
     val rec = s.rec
-    if (!showScenes && rec == null) return
+    val player = s.player?.takeIf { it.file != null && it.available }
+    if (!showScenes && rec == null && player == null) return
     val sc = s.scenes ?: ScenesState(List(4) { null }, s.scene, 0f, s.dsp?.mix ?: false)
     var editing by remember { mutableStateOf<Int?>(null) }
     var settings by remember { mutableStateOf(false) }
@@ -68,6 +70,7 @@ fun PerformBar(s: PedalState, vm: PedalViewModel, onTakes: (() -> Unit)?) {
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         if (rec != null) RecChip(rec) { vm.setRec(it) }
+        if (player != null) PlayChip(player) { vm.player(null) }
         if (showScenes) {
             for (i in 0 until 4) {
                 val info = sc.list.getOrNull(i)

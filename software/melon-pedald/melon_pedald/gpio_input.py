@@ -10,7 +10,8 @@ the footswitch and the LED.
   (Melon Tuner on its own mod-host instance; encoder 1 = tuning; press the footswitch or a knob to leave).
 - LED: on while the effect is on, off when bypassed, blinking in the tuner, a short flash on a clip.
 - Footswitch 2 (V2 with two footswitches, optional, --gpio-footswitch2): press = next scene, hold = previous
-  scene. LED 2 (--gpio-led2): on while a scene is in use.
+  scene; or, with the hardware setting fs2 = "player", press = play / stop the player's take (on the way down,
+  so it starts on the beat), hold = once / loop. Footswitch 1 with fs1 = "player": press = play / stop. LED 2 (--gpio-led2): on while a scene is in use.
 
 Needs python3-gpiozero (part of Raspberry Pi OS). Pins are BCM numbers, wiring in the PoC V1 build guide.
 Pull-ups are the Pi's internal ones: a switch connects its pin to GND.
@@ -112,13 +113,19 @@ class GpioControls:
     # footswitch 2: the scene changes on release (a hold goes back instead), so a hold never also steps forward
     def _foot2(self):
         self._foot2_held = False
+        self._foot2_used = False
+        try:
+            with self.pedal.lock:
+                self._foot2_used = bool(self.pedal.foot2_down())
+        except Exception as e:
+            print(f"! footswitch 2: {e!r}")
 
     def _foot2_hold(self):
         self._foot2_held = True
         self.pedal.safely(self.pedal.foot2_hold)
 
     def _foot2_up(self):
-        if not self._foot2_held:
+        if not self._foot2_held and not getattr(self, "_foot2_used", False):
             self.pedal.safely(self.pedal.foot2_press)
 
     def _led_loop(self):

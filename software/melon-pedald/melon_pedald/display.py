@@ -21,10 +21,20 @@ class Display:
         self.flip = False          # picture turned 180° (hardware setting, sent with every full update)
         self.theme = "watermelon"  # colour theme + boot animation (hardware setting, sent with every full update)
         self.rec_since = None      # recording: time.time() at the start (LCD header: REC mm:ss)
+        self.play = None           # player: {"mode": "once"|"loop", "since": time.time() at the top, "secs"} or None
 
     def rec(self, since):
         self.rec_since = since
         self._send({"op": "update", "rec_since": since})
+
+    def player(self, pl):
+        """The player's state for the LCD header (PLAY / LOOP m:ss)."""
+        import time
+        if pl is not None and pl.playing:
+            self.play = {"mode": pl.play_mode, "since": time.time() - pl.position(), "secs": pl.seconds}
+        else:
+            self.play = None
+        self._send({"op": "update", "play": self.play})
 
     def set_flip(self, on):
         self.flip = bool(on)
@@ -45,6 +55,7 @@ class Display:
             msg.setdefault("flip", self.flip)     # melon-display restarted: the next update puts it right
             msg.setdefault("theme", self.theme)
             msg.setdefault("rec_since", self.rec_since)
+            msg.setdefault("play", self.play)
         try:
             self.sock.sendto(json.dumps(msg).encode(), self.addr)
         except OSError:
