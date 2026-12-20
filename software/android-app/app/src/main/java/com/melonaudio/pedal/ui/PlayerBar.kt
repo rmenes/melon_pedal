@@ -74,8 +74,8 @@ fun PlayChip(p: PlayerState, onToggle: () -> Unit) {
 }
 
 /**
- * The player (looper) on the Recordings screen: the take the footswitch plays, once / loop, play / stop
- * and its level. A take is chosen with ▶ on its row.
+ * The Melon Player block (looper) on the Recordings screen: its take, once / loop, play / stop and level
+ * (the same knobs as on the Sound tab). A take is chosen with ▶ on its row.
  */
 @Composable
 fun PlayerPanel(
@@ -93,8 +93,8 @@ fun PlayerPanel(
                 Text("Player", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     when {
-                        !p.available -> "Needs python3-jack-client and python3-numpy on the pedal"
-                        p.file == null -> "Tap ▶ on a take to play it and put it on the footswitch"
+                        !p.available -> p.error.ifEmpty { "Add the Melon Player block to the chain (Plugins)" }
+                        p.file == null -> "Tap ▶ on a take to load it into the Player block and play it"
                         p.playing -> "${p.file} · ${clock(pos)}${p.seconds?.let { " / ${clock(it)}" } ?: ""}" +
                             if (p.playMode == "loop") " · looping" else " · once"
                         p.seconds == null -> "${p.file} · loading…"
@@ -136,9 +136,9 @@ fun PlayerPanel(
         }
         Text(
             "On the pedal: set a footswitch to Player in Setup › Footswitches, or a MIDI button to a Player " +
-                "action. The take plays beside the effects, not through them.",
+                "action. These are the Melon Player block's knobs: it is also on the Sound tab and the pedal's LCD.",
             color = Melon.dim, fontSize = 11.sp,
         )
-        if (p.error.isNotEmpty()) Text(p.error, color = Melon.amber, fontSize = 12.sp)
+        if (p.available && p.error.isNotEmpty()) Text(p.error, color = Melon.amber, fontSize = 12.sp)
     }
 }

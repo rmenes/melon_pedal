@@ -24,6 +24,8 @@ UNIT_SUFFIX = {
     "pc": "%", "bpm": "BPM", "semitone12TET": "st", "cent": "ct", "oct": "oct",
 }
 
+MONITORED = ("playing",)   # control output ports mod-host reports (monitor_output), by symbol
+
 DEFAULT_LV2_DIRS = [
     os.path.expanduser("~/.lv2"),
     "/usr/local/lib/lv2",
@@ -107,6 +109,7 @@ class Plugin:
     audio_out: list
     controls: list
     readout: str = ""      # URI of a read-only value the plugin sends (Melon Tuner: Hz)
+    monitor: list = field(default_factory=list)   # control output ports the pedal watches (Melon Player: playing)
 
     @property
     def is_tuner(self):
@@ -165,7 +168,7 @@ def load_bundle(path):
     plugins = []
     for uri in g.subjects(IRI(RDF + "type"), IRI(LV2 + "Plugin")):
         name = g.value(uri, IRI(DOAP + "name")) or uri.rsplit("/", 1)[-1]
-        audio_in, audio_out, ports = [], [], []
+        audio_in, audio_out, ports, monitor = [], [], [], []
         for port in g.objects(uri, IRI(LV2 + "port")):
             types = set(g.objects(port, IRI(RDF + "type")))
             sym = str(g.value(port, IRI(LV2 + "symbol"), ""))
@@ -173,6 +176,9 @@ def load_bundle(path):
             is_in = IRI(LV2 + "InputPort") in types
             if IRI(LV2 + "AudioPort") in types:
                 (audio_in if is_in else audio_out).append((idx, sym))
+            elif IRI(LV2 + "ControlPort") in types and not is_in:
+                if sym in MONITORED:
+                    monitor.append(sym)
             elif IRI(LV2 + "ControlPort") in types and is_in:
                 if g.value(port, IRI(LV2 + "designation")) is not None:
                     continue  # host housekeeping: enabled, freewheel, ...
@@ -198,6 +204,7 @@ def load_bundle(path):
             audio_out=[s for _, s in sorted(audio_out)],
             controls=controls,
             readout=readout,
+            monitor=monitor,
         ))
     return plugins
 

@@ -42,7 +42,7 @@ import java.util.Locale
 /**
  * The recorder's takes on the pedal (listed over Bluetooth) with a Wi-Fi download each: Bluetooth is far
  * too slow for audio. Files go to Downloads/MelonPedal; Share sends one to another app.
- * With the player (pedal "player" feature): ▶ on a take plays it on the pedal and makes it the footswitch's take.
+ * With the Melon Player block in the chain: ▶ on a take loads it into the block and plays it.
  */
 @Composable
 fun RecordingsScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
@@ -168,7 +168,7 @@ private fun TakeRow(
             }
             Column(Modifier.weight(1f)) {
                 Text(f.name, color = Melon.cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(details(f) + if (chosen) " · on the player" else "", color = Melon.sage, fontSize = 12.sp)
+                Text(details(f) + if (chosen) " · in the Player block" else "", color = Melon.sage, fontSize = 12.sp)
             }
             val downloading = dl != null && !dl.done && dl.error == null
             if (onDelete != null && !downloading) {

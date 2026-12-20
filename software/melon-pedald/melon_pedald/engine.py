@@ -86,6 +86,8 @@ class ModHost:
         if code < 0:
             raise ModHostError(f"mod-host could not load {plugin.name} (error {code})")
         self.instances[inst] = plugin
+        for sym in getattr(plugin, "monitor", ()):     # its value comes back on the feedback port (output_set)
+            self.cmd(f"monitor_output {inst} {sym}")
 
     def remove(self, inst):
         self.cmd(f"remove {inst}")       # -3 (no such instance) is fine; mod-host drops its connections
@@ -177,7 +179,8 @@ class Feedback:
     """Reads mod-host's feedback port (one NUL-terminated text message at a time).
 
     Used for values the plugin sends to the host, e.g. Melon Tuner's reading:
-    "patch_set <instance> <parameter URI> <type> <value>" (older mod-host: no type).
+    "patch_set <instance> <parameter URI> <type> <value>" (older mod-host: no type),
+    and monitored control output ports (Melon Player's "playing"): "output_set <instance> <symbol> <value>".
     Reconnects by itself when mod-host restarts. `on_patch(inst, uri, value)` runs in this thread.
 
     Flow control: after each batch mod-host sends "data_finish" and then waits for
@@ -236,6 +239,16 @@ class Feedback:
         parts = text.split()
         if self.verbose and parts and parts[0] != "patch_set":
             print(f"  [feedback] {text}")
+        if len(parts) == 4 and parts[0] == "output_set":     # a monitored control output port (monitor_output)
+            try:
+                inst, value = int(parts[1]), float(parts[3])
+            except ValueError:
+                return
+            try:
+                self.on_patch(inst, parts[2], value)
+            except Exception as e:
+                print(f"! feedback handler: {e!r}")
+            return
         if len(parts) >= 4 and parts[0] == "patch_set":
             try:
                 inst, value = int(parts[1]), float(parts[-1])
