@@ -21,7 +21,13 @@ jobs:
       - name: melon-pedald tests
         working-directory: software/melon-pedald
         run: |
-          pip install -q numpy          # the recorder worker (python3-numpy on the Pi)
+          pip install -q numpy pillow   # recorder worker; the games/arcade/saver tests draw with melon-display
+          F=../melon-display/melon_display/fonts; mkdir -p $F    # same fonts as melon-display/install.sh
+          GF=https://raw.githubusercontent.com/google/fonts/main/ofl
+          curl -fsSL "$GF/fredoka/Fredoka%5Bwdth%2Cwght%5D.ttf" -o $F/Fredoka-Variable.ttf
+          for w in Medium SemiBold Bold; do
+            curl -fsSL "$GF/barlowsemicondensed/BarlowSemiCondensed-$w.ttf" -o $F/BarlowSemiCondensed-$w.ttf
+          done
           python -W ignore -m unittest discover -s tests -v
       - name: melon-mix
         run: |

@@ -31,7 +31,7 @@ class SaverTest(unittest.TestCase):
         self.t0 = p.last_input
 
     def idle(self, minutes):
-        self.pedal.saver_check(self.t0 + minutes * 60)
+        self.pedal.saver_check(self.t0 + minutes * 60 + 1e-3)   # + 1 ms: t0 + 300 - t0 can round below 300
 
     def savers(self):
         return [m["state"] for m in self.sent if m.get("op") == "saver"]
