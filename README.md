@@ -12,8 +12,8 @@
 <p align="center">
   <b>A guitar multi-FX pedal with a Raspberry Pi inside.</b><br>
   Melon Pedal chains the <a href="https://github.com/rmenes/melon_plugins">Melon Plugins</a> (drives, NAM amps, cabs,
-  modulation, delays, reverbs, synths) and puts them<br>under four knobs, one or two footswitches, a small screen and a
-  phone app.
+  modulation, delays, reverbs, synths) and puts them<br>under four knobs, one or two footswitches, a small screen, a
+  phone app and a web page.
 </p>
 
 <p align="center">
@@ -26,15 +26,58 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/readme/hero-v1.webp" alt="Melon Pedal V1: the green proof-of-concept box with four knobs, a 2-inch screen and a footswitch, next to its USB audio interface" width="88%">
+  <img src="docs/images/readme/hero-v1.webp" alt="Render of Melon Pedal V1: the green proof-of-concept box with four knobs, a 2-inch screen and a footswitch, next to its USB audio interface" width="88%">
 </p>
 
 > [!NOTE]
 > **Where it stands (December 2026):** the software runs on a Pi 4 with a USB audio interface: chain, presets, scenes,
 > seamless preset changes, screen, MIDI, recording and the phone app with TONE3000. The **V1 proof of concept** is built
 > and working; it runs too hot in its closed box (80–83 °C at idle), so a taller case and a heatsink are on the way.
-> V2 (HiFiBerry wedge, now also with a two-footswitch lid option) is a design ready for a fit-check print, V3 (floor unit)
-> a concept. Version 0.6 is on the `feature/backlog` branch (PR #12), tested on the PoC.
+> V2 (HiFiBerry wedge with two footswitches) is a design ready for a fit-check print, V3 (floor unit) a concept.
+> The pictures of the three versions are product renders, not photos.
+
+## ✨ New in December 2026
+
+<p align="center">
+  <img src="docs/images/readme/web-sound.webp" alt="Web interface, Sound page: the chain with Gx Tube Screamer, Gx Delay Stereo, Gx Reverb Stereo and Melon Player, the sliders of the selected block, and the scenes" width="88%">
+</p>
+
+- **🌐 Web interface:** edit the pedal from any browser on the same network, at `http://melon-pedal.local:8080`: sound,
+  presets, MIDI, recordings and setup. It has a phone layout and can sit on the Home Screen like an app. The first login
+  is melon / melon; change the password on the page or in the Android app.
+- **🔁 Player / looper block:** record a take, then play it back once or in a loop. It is a block of the chain like any
+  effect, with its own level, and a footswitch or a MIDI button can start and stop it.
+- **🎹 MIDI mapping editor:** give any incoming CC or Program Change a job, on the pedal's screen, in the app or in the
+  browser: a parameter on an expression pedal, a block on / off, presets, scenes, tuner, recording. Press the button on
+  your controller and the pedal fills in the message.
+- **🧰 More plugins, sorted:** next to the Melon Plugins, the pedal runs Guitarix, **GxPlugins** (42 pedal and amp models),
+  **ToobAmp** (27 plugins), TAP, Poly and others. Lists are grouped by **maker and type**, on the pedal, in the app and
+  in the browser.
+- **🎸 Synths played from the guitar:** Melon Monolithic Synthesis follows your notes and sends them as MIDI to a synth
+  block (mda JX10, DX10 FM, ePiano, Piano). Hear the synth alone or with the guitar. One note at a time, no chords.
+- **🎮 Games and a game controller:** small games on the pedal's screen, the optional Melon Arcade (NES, SNES, Genesis), and
+  a USB game controller that also drives the pedal's menus.
+
+<table>
+<tr>
+<td width="33%"><img src="docs/images/readme/lcd-plugins.webp" alt="Plugin list on the pedal: maker GxPlugins, type Fuzz, Gx Sun Face selected"></td>
+<td width="33%"><img src="docs/images/readme/lcd-midi-map.webp" alt="MIDI map on the pedal: five mappings, such as CC 20 for the next preset"></td>
+<td width="33%"><img src="docs/images/readme/lcd-midi-edit.webp" alt="Editing a mapping: Dirt, parameter Mix, from 0 to 80 percent"></td>
+</tr>
+<tr>
+<td align="center"><sub>Plugins by maker and type</sub></td>
+<td align="center"><sub>MIDI map</sub></td>
+<td align="center"><sub>A parameter on an expression pedal</sub></td>
+</tr>
+</table>
+
+> [!IMPORTANT]
+> **Where to get it:** the player block is on `main`. The rest is on its way there through
+> [PR #16](https://github.com/rmenes/melon_pedal/pull/16) (plugin makers, games, controller),
+> [#22](https://github.com/rmenes/melon_pedal/pull/22) (web interface, MIDI editor),
+> [#23](https://github.com/rmenes/melon_pedal/pull/23) (GxPlugins, ToobAmp, lists by type) and
+> [#24](https://github.com/rmenes/melon_pedal/pull/24) (synths). The new plugin packs and the synths haven't been tried on
+> the Pi yet.
 
 ## 🍉 What you get
 
@@ -167,13 +210,13 @@ Measured costs: [DSP budget](docs/dsp-budget.md).
 |---|---|
 | **Footswitch** tap | Bypass the whole pedal |
 | **Footswitch** hold | Tuner, output muted (tap to leave) |
-| **Footswitch 2** (two-footswitch lid) | Tap: next scene · hold: previous scene |
+| **Footswitch 2** (V2) | Tap: next scene · hold: previous scene |
 | **LED** | On = effect on, blinking = tuner, short flash = **clip** (the screen also shows CLIP IN / CLIP OUT) |
 | **4 knobs** (push encoders) | The four tiles on screen; push for menus, pages, chain editing and saving |
-| **USB MIDI controller** | Presets, blocks on/off and the knobs from your feet (tested with a Livtra NexFoot); Program Change loads a preset, a plugin preset or a scene |
+| **USB MIDI controller** | Presets, blocks on/off and the knobs from your feet (tested with a Livtra NexFoot); Program Change loads a preset, a plugin preset or a scene; other messages through the [MIDI map](#-new-in-december-2026) |
 
-One footswitch on purpose (two with the V2 two-footswitch lid, for scenes): blocks and presets change from the knobs,
-the app or MIDI.
+V1 has one footswitch on purpose, V2 has a second one for scenes: blocks and presets change from the knobs, the app or
+MIDI. Either footswitch can start and stop the player instead (**Setup › Footswitches** in the app).
 Screen design: [LCD design](docs/lcd-gui-design.md).
 
 ### 🎨 Nine melon themes
@@ -224,9 +267,9 @@ Source: [`software/android-app/`](software/android-app/).
 
 <table>
 <tr>
-<td width="33%" align="center"><img src="docs/images/readme/v1.webp" alt="V1 proof of concept"><br><b>V1 · Proof of concept</b><br><sub>Pi 4 + any USB interface · 2.0" screen<br>72 × 120 × 50 mm · USB-C power<br><b>working · cooling next</b></sub></td>
-<td width="33%" align="center"><img src="docs/images/readme/v2.webp" alt="V2 HiFiBerry wedge"><br><b>V2 · HiFiBerry wedge</b><br><sub>HiFiBerry DAC2 ADC Pro + own I/O board<br>2.8" screen · relay true bypass · MIDI<br>1 or 2 footswitches<br><b>design ready</b></sub></td>
-<td width="33%" align="center"><img src="docs/images/readme/v3.webp" alt="V3 floor unit"><br><b>V3 · Floor unit</b><br><sub>Pi 5 · 6 in / 8 out · 5" touch screen<br>4 footswitches · balanced XLR · battery<br><b>concept</b></sub></td>
+<td width="33%" align="center"><img src="docs/images/readme/v1.webp" alt="Render of V1: one footswitch, four knobs, 2-inch screen, USB audio interface beside it"><br><b>V1 · Proof of concept</b><br><sub>Pi 4 + any USB interface · 2.0" screen<br>72 × 120 × 50 mm · USB-C power<br><b>working · cooling next</b></sub></td>
+<td width="33%" align="center"><img src="docs/images/readme/v2.webp" alt="Render of V2: sloped box with two footswitches, four knobs and a 2.8-inch screen"><br><b>V2 · HiFiBerry wedge</b><br><sub>HiFiBerry DAC2 ADC Pro + own I/O board<br>2.8" screen · relay true bypass · MIDI<br>2 footswitches<br><b>design ready</b></sub></td>
+<td width="33%" align="center"><img src="docs/images/readme/v3.webp" alt="Render of V3: floor unit with four footswitches, 5-inch screen, four knobs and an output section"><br><b>V3 · Floor unit</b><br><sub>Pi 5 · 6 in / 8 out · 5" touch screen<br>4 footswitches · balanced XLR · battery<br><b>concept</b></sub></td>
 </tr>
 </table>
 
@@ -238,7 +281,7 @@ Source: [`software/android-app/`](software/android-app/).
 | Size | 72 × 120 × 50 mm | 100 × 135 mm, 40 → 65 mm high | ≈ 240 × 170 mm, 45 → 70 mm |
 | Audio | Any class-compliant USB interface (tested: Audient Sono, Momix) | HiFiBerry DAC2 ADC Pro + I/O board: Hi-Z buffers, relay true bypass, MIDI | 6 in / 8 out board: guitar, AUX (combo XLR/TRS), FX loop, amp outs, balanced XLR + TRS outs, headphones |
 | Screen | 2.0" ST7789 | 2.8" ILI9341 (320 × 240) | 5" touch (Pi Touch Display 2, 1280 × 720) |
-| Controls | 4 knobs + 1 footswitch | 4 knobs + 1 footswitch, or 2 (scenes) with the two-footswitch lid | 4 knobs + 4 footswitches, output section (volume, bass, mid, treble), 2 expression inputs |
+| Controls | 4 knobs + 1 footswitch | 4 knobs + 2 footswitches (bypass, scenes); a one-footswitch lid is also available | 4 knobs + 4 footswitches, output section (volume, bass, mid, treble), 2 expression inputs |
 | Power | USB-C | 9 V pedal supply | 9 V supply or battery (4 × 18650) |
 | CAD / renders | [usb-audio](hardware/enclosure/usb-audio/README.md) | [hifiberry-wedge](hardware/enclosure/hifiberry-wedge/README.md) (printable STLs) | [v3-floor](hardware/enclosure/v3-floor/README.md) (renders only) |
 
@@ -301,6 +344,8 @@ Settings: `/etc/default/melon-pedal` (interface, buffer, controller options such
 - [x] 0.6: scenes, seamless preset changes, trails, NAM gain staging, timing stats, clip indicator, MIDI Program Change,
   buffer per interface, TONE3000 in the app, presets on the USB stick, read-only system option (tested on the PoC)
 - [x] Screen themes: nine melons from the Melon branding, chosen in the app, with a melon boot animation
+- [x] Player / looper: a recorded take as a block of the chain, once or in a loop
+- [ ] Merge the December work: web interface, MIDI mapping editor, plugin makers and packs, synth blocks, games
 - [ ] **V1 cooling: taller case + heatsink** ← now
 - [ ] V2 breadboard prototypes (audio buffers, relays, MIDI, controls), KiCad schematics and PCBs
 - [ ] ILI9341 driver for the 2.8" screen; V2 enclosure final
@@ -337,6 +382,7 @@ Settings: `/etc/default/melon-pedal` (interface, buffer, controller options such
 | `hardware/kicad/` | Circuit boards: I/O board and control board (coming next) |
 | `software/melon-pedald/` | The controller: chain, presets, scenes, knobs, MIDI, remote API, TONE3000 downloads |
 | `software/melon-mix/` | Output stage (C): preset crossfades, scene level, clip meter |
+| `software/melon-player/` | Player / looper block (LV2 plugin, C) |
 | `software/melon-display/` | LCD service: screens, melon themes, boot animation |
 | `software/melon-ble/` | Bluetooth bridge for the app |
 | `software/android-app/` | Android app (Kotlin, Jetpack Compose) |
@@ -357,9 +403,11 @@ python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --preview   # V2 ST
 python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --footswitches 2   # V2 two-footswitch lid (*-2fs files)
 python3 hardware/enclosure/hifiberry-wedge/render_concept.py              # V2 renders (~1.5 min per view)
 python3 hardware/enclosure/v3-floor/render_v3.py                          # V3 renders (~4 min per view)
+python3 tools/make_readme_art.py --renders-only                           # crops of docs/images/renders/ for this page
 python3 tools/make_readme_art.py --studiofx ../melon-studiofx --fonts ../melon_plugins/branding/fonts   # this page
 ```
-Needs `numpy`, `scipy`, `matplotlib` and `Pillow`. The renders come from a small NumPy ray marcher (soft shadows,
+Needs `numpy`, `scipy`, `matplotlib` and `Pillow`. The pictures of V1, V2 and V3 at the top and under *Three versions* are
+product renders kept in `docs/images/renders/`; the CAD renders come from a small NumPy ray marcher (soft shadows,
 reflections, printed panel graphics, lit screen).
 
 </details>

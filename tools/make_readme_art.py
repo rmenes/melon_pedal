@@ -232,6 +232,15 @@ def framed_render(path, box, out_w):
     return im
 
 
+def product_renders():
+    """Hero and version pictures, cropped from the product renders in docs/images/renders/ (2000 x 1333)."""
+    src = os.path.join(ROOT, "docs", "images", "renders")
+    save(framed_render(os.path.join(src, "melon-v1.webp"), (190, 240, 2000, 1200), 1600), "hero-v1.webp")
+    save(framed_render(os.path.join(src, "melon-v1.webp"), (280, 180, 2000, 1327), 960), "v1.webp")
+    save(framed_render(os.path.join(src, "melon-v2.webp"), (0, 50, 1845, 1280), 960), "v2.webp")
+    save(framed_render(os.path.join(src, "melon-v3.webp"), (170, 175, 1790, 1255), 960), "v3.webp")
+
+
 def lcd(path, scale=3):
     shot = Image.open(path).convert("RGB")
     shot = shot.resize((shot.width * scale, shot.height * scale), Image.LANCZOS)
@@ -251,18 +260,18 @@ def main():
     ap.add_argument("--studiofx", default=os.path.join(os.path.dirname(ROOT), "melon-studiofx"))
     ap.add_argument("--fonts", default=os.path.join(os.path.dirname(ROOT), "melon_plugins", "branding", "fonts"))
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--renders-only", action="store_true", help="only the product render crops (no checkouts needed)")
     a = ap.parse_args()
     FONT_DIR = a.fonts if os.path.isdir(a.fonts) else None
     OUT = a.out
+    if a.renders_only:
+        product_renders()
+        return
     if not FONT_DIR:
         print("Melon fonts not found: using the closest installed fonts")
     save(banner(studiofx_banner(a.studiofx)), "banner.webp")
     save(chain_diagram(), "signal-chain.webp")
-    enc = os.path.join(ROOT, "hardware", "enclosure")
-    save(framed_render(os.path.join(enc, "usb-audio", "render-poc-hero.png"), (280, 150, 1600, 960), 1600), "hero-v1.webp")
-    save(framed_render(os.path.join(enc, "usb-audio", "render-poc-hero.png"), (290, 190, 1080, 754), 760), "v1.webp")
-    save(framed_render(os.path.join(enc, "hifiberry-wedge", "render-hero.png"), (130, 40, 1290, 869), 760), "v2.webp")
-    save(framed_render(os.path.join(enc, "v3-floor", "render-v3-hero.png"), (170, 90, 1370, 947), 760), "v3.webp")
+    product_renders()
     prev = os.path.join(ROOT, "software", "melon-display", "preview")
     for n in ("chain", "popup", "eq", "tuner-intune"):
         save(lcd(os.path.join(prev, n + ".png")), "lcd-%s.webp" % n.split("-")[0])
