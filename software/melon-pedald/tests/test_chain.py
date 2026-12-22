@@ -482,7 +482,9 @@ class AudioIoTest(unittest.TestCase):
         p.menu_press(3)                 # use Out 3 (mono)
         self.assertEqual(p.playback, ["system:playback_3"])
         self.assertEqual(p.mode, "browse")                        # stays in the list to pick more
-        p.menu_press(1)                 # audio -> games -> presets
+        p.menu_press(1)                 # audio -> midi -> games -> presets
+        self.assertEqual(p.tab, "midi")
+        p.menu_press(1)
         self.assertEqual(p.tab, "games")
         p.menu_press(1)
         self.assertEqual(p.tab, "presets")

@@ -15,6 +15,7 @@ Fixed mapping (docs/gamepad.md):
   Browser       D-pad up/down = move (held: repeats)   D-pad left/right = plugins tab: family, other tabs: 6 rows
                 A = choose (knob 4)   X = knob 3 action (add block / overwrite)   B = back   LB / RB = tab
   Save          D-pad left/right = cursor   up/down = character   LB / RB = slot   A = save   B = cancel
+  MIDI mapping  D-pad up/down = line   left/right = change it   A = save   X twice = delete   B = cancel
   File browser  D-pad up/down = move   A = open / choose   B = up a folder / back
   Games         D-pad or left stick = move / steer   A = start / launch (Tempest: zapper)
                 B / Start = pause   Select / Home = quit
@@ -290,6 +291,13 @@ class Gamepad:
                 p.menu_press(0)
             elif b in ("lb", "rb"):
                 p.switch_tab(-1 if b == "lb" else 1)
+        elif p.mode == "midi":
+            if b == "a":
+                p.menu_press(3)
+            elif b == "x":
+                p.menu_press(2)
+            elif b in ("b", "select"):
+                p.menu_press(0)
         elif p.mode == "files":
             if b == "a":
                 p.files_press(p.fb["k"])
@@ -321,6 +329,11 @@ class Gamepad:
                 p.step(0, dy)
             elif dx:
                 p.jump_rows(dx)
+        elif p.mode == "midi":
+            if dy:
+                p.step(0, dy)
+            elif dx:
+                p.step(3, dx)
         elif p.mode == "files":
             if dy:
                 p.step(p.fb["k"], dy)

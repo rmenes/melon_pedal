@@ -655,6 +655,7 @@ def list_screen(st):
     vis = 6
     start = max(0, min(sel - 2, len(rows) - vis))
     fn, fname, fm = font("barlow", 700, 15), font("fredoka", 500, 17), font("barlow", 600, 12)
+    fv = font("barlow", 700, 16)
     x, rw = 6, W - 6 - 13
     for i, r in enumerate(rows[start:start + vis]):
         y = 28 + i * 31
@@ -667,6 +668,12 @@ def list_screen(st):
         meta = str(r.get("meta", ""))
         mark = str(r.get("mark", ""))
         right = x + rw - (20 if mark else 8)
+        if L.get("big_meta"):                    # an editor: the value matters as much as its name
+            meta = c.fit(meta, fv, rw - 125)
+            mw = c.textw(meta, fv)
+            c.text(right, y + 20, meta, fv, GROUND if on else LIME, anchor="rs")
+            c.text(x + 8, y + 20.5, c.fit(str(r.get("name", "")), fname, right - mw - 18 - x), fname, sub)
+            continue
         mw = c.textw(meta, fm)
         if meta:
             c.text(right, y + 19.5, meta, fm, sub, anchor="rs")

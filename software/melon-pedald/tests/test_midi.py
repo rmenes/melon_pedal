@@ -181,6 +181,242 @@ class PedalMidiTest(unittest.TestCase):
                                {"src": "CHOCOLATE", "type": "pc", "ch": 16, "num": 4, "value": 0}])
 
 
+    # ---- functions beyond presets / scenes / bypass
+    def rules(self, *rules):
+        self.pedal.midi_map.set_rules([{"type": "cc", **r} for r in rules])
+
+    def test_parameter_follows_the_controller_in_its_range(self):
+        p = self.pedal
+        dirt = PLUGINS[IDX["Dirt"]]
+        gain = dirt.controls[0]                        # 0..10
+        self.rules({"num": 11, "action": "param", "plugin": dirt.uri, "param": gain.key, "lo": 20, "hi": 80})
+        p.midi(cc(1, 11, 0), "X")
+        self.assertAlmostEqual(p.values[gain.key], 2.0)
+        p.midi(cc(1, 11, 127), "X")
+        self.assertAlmostEqual(p.values[gain.key], 8.0)
+        self.assertIn(f"{gain.key} 8", p.engine.log[-1])
+        self.assertTrue(p.edited)
+        self.rules({"num": 11, "action": "param", "plugin": dirt.uri, "param": gain.key, "lo": 100, "hi": 0})
+        p.midi(cc(1, 11, 127), "X")
+        self.assertAlmostEqual(p.values[gain.key], 0.0)         # reversed
+
+    def test_parameter_of_another_block_and_of_a_plugin_not_in_the_chain(self):
+        p = self.pedal
+        dirt, chorus = PLUGINS[IDX["Dirt"]], PLUGINS[IDX["Chorus"]]
+        self.rules({"num": 11, "action": "param", "plugin": dirt.uri, "param": dirt.controls[0].key})
+        p.add_block(IDX["Chorus"])                      # the selected block is the chorus now
+        self.assertIs(p.plugin, chorus)
+        p.midi(cc(1, 11, 127), "X")
+        self.assertAlmostEqual(p.chain[0].values[dirt.controls[0].key], 10.0)
+        p.load_preset(5)                                # only a delay
+        before = list(p.engine.log)
+        p.midi(cc(1, 11, 0), "X")
+        self.assertEqual(p.engine.log, before)
+
+    def test_parameter_switch(self):
+        p = self.pedal
+        dirt = PLUGINS[IDX["Dirt"]]
+        k = dirt.controls[1].key                        # mix 0..100, at 50
+        self.rules({"num": 12, "action": "param_toggle", "plugin": dirt.uri, "param": k, "lo": 10, "hi": 90})
+        got = []
+        for _ in range(3):
+            p.midi(cc(1, 12, 127), "X")
+            p.midi(cc(1, 12, 0), "X")
+            got.append(round(p.values[k]))
+        self.assertEqual(got, [90, 10, 90])
+
+    def test_blocks_by_plugin_and_by_position(self):
+        p = self.pedal
+        p.add_block(IDX["Chorus"])
+        self.rules({"num": 1, "action": "block", "plugin": PLUGINS[IDX["Chorus"]].uri},
+                   {"num": 2, "action": "block_off", "slot": 0},
+                   {"num": 3, "action": "block_on", "slot": 0},
+                   {"num": 4, "action": "block", "slot": 7},
+                   {"num": 5, "action": "block_next"})
+        for n, want in ((1, [True, False]), (2, [False, False]), (3, [True, False]), (4, [True, False])):
+            p.midi(cc(1, n, 127), "X")
+            self.assertEqual([b.on for b in p.chain], want)
+        cur = p.cur
+        p.midi(cc(1, 5, 127), "X")
+        self.assertEqual(p.cur, 1 - cur)
+
+    def test_scene_steps_tuner_knob_and_record(self):
+        p = self.pedal
+        p.save_scene(0)
+        p.save_scene(2)
+        self.rules({"num": 1, "action": "scene_next"}, {"num": 2, "action": "tuner"},
+                   {"num": 3, "action": "knob", "slot": 0}, {"num": 4, "action": "rec"}, {"num": 6, "action": "page_next"})
+        p.midi(cc(1, 1, 127), "X")
+        self.assertEqual(p.scene, 0)
+        p.midi(cc(1, 2, 127), "X")                      # no tuner plugin here: a notice, nothing breaks
+        p.midi(cc(1, 4, 127), "X")                      # no recorder either
+        gain = p.page_controls()[0]
+        p.midi(cc(1, 3, 0), "X")
+        p.midi(cc(1, 3, 127), "X")                      # passed the value: picked up
+        self.assertAlmostEqual(p.values[gain.key], gain.maximum)
+        p.midi(cc(1, 6, 127), "X")
+
+    def test_new_rules_are_checked(self):
+        uri = PLUGINS[0].uri
+        for bad in ({"type": "pc", "num": 1, "action": "param", "plugin": uri, "param": "x"},
+                    {"type": "pc", "num": 1, "action": "knob"}, {"type": "cc", "action": "param", "plugin": uri},
+                    {"type": "cc", "action": "param", "param": "x"}, {"type": "cc", "action": "knob", "slot": 4},
+                    {"type": "cc", "action": "param", "plugin": uri, "param": "x", "hi": 101},
+                    {"type": "cc", "action": "param_toggle", "plugin": uri, "param": "x", "lo": 5, "hi": 5},
+                    {"type": "cc", "action": "block", "slot": 10}):
+            with self.assertRaises(ValueError):
+                midi_map.clean_rule(bad)
+
+    def test_put_delete_revision_and_shadowed(self):
+        m = self.pedal.midi_map
+        self.assertEqual(m.put(None, {"type": "cc", "num": 1, "action": "bypass"}), 0)
+        rev = m.rev
+        self.assertEqual(m.put(None, {"type": "cc", "num": 1, "ch": 3, "action": "tuner"}, rev), 1)
+        self.assertEqual([m.shadowed(0), m.shadowed(1)], [False, True])
+        with self.assertRaises(ValueError):
+            m.delete(0, rev)                            # an editor with the old list
+        with self.assertRaises(ValueError):
+            m.delete(None)
+        m.delete(0, m.rev)
+        self.assertEqual([r["action"] for r in m.rules], ["tuner"])
+        self.assertFalse(m.shadowed(0))
+
+
+class LcdEditorTest(unittest.TestCase):
+    """The MIDI tab of the pedal's browser."""
+
+    def setUp(self):
+        PedalMidiTest.setUp(self)
+        self.sent = []
+        self.pedal.display._send = self.sent.append
+
+    def open(self, row=0):
+        p = self.pedal
+        p.open_browser()
+        while p.tab != "midi":
+            p.menu_press(1)
+        p.sel = row
+        p.menu_press(3)
+        self.assertEqual(p.mode, "midi")
+
+    def line(self, key):
+        """Turn knob 1 to line `key`."""
+        e = self.pedal.midi_edit
+        want = [k for k, _ in e.lines()].index(key)
+        while e.row != want:
+            self.pedal.step(0, 1 if want > e.row else -1)
+
+    def choose(self, key, text):
+        self.line(key)
+        e = self.pedal.midi_edit
+        self.pedal.step(3, -200, 1)
+        for _ in range(200):
+            if e.value_text(key) == text:
+                return
+            self.pedal.step(3, 1)
+        self.fail(f"no {text!r} on line {key}")
+
+    def test_learn_choose_save(self):
+        p = self.pedal
+        self.open()
+        p.midi(cc(2, 33, 127), "CHOCOLATE")
+        p.midi(cc(2, 33, 0), "CHOCOLATE")
+        self.choose("action", "Load preset")
+        self.choose("slot", "1-06 Echo")
+        self.assertEqual(p.slot, 0)                     # nothing happened on the pedal while editing
+        p.menu_press(3)
+        self.assertEqual((p.mode, p.tab, p.sel), ("browse", "midi", 1))
+        self.assertEqual(p.midi_map.rules, [{"type": "cc", "ch": 0, "num": 33, "when": "press", "action": "preset",
+                                             "slot": 5, "src": ""}])
+        rows = self.sent[-1]["list"]["rows"]
+        self.assertEqual((rows[1]["name"], rows[1]["meta"]), ("Load preset 1-06 Echo", "CC 33 press"))
+        p.midi(cc(2, 33, 127), "CHOCOLATE")
+        self.assertEqual(p.slot, 5)
+
+    def test_expression_pedal_on_a_parameter(self):
+        p = self.pedal
+        self.open()
+        p.midi(cc(1, 11, 20), "EXP")
+        self.choose("action", "Control a parameter")
+        self.assertEqual(p.midi_edit.value_text("plugin"), "Dirt")
+        self.choose("param", "Mix")
+        self.choose("hi", "50%")
+        self.assertNotIn("when", [k for k, _ in p.midi_edit.lines()])
+        p.menu_press(3)
+        self.assertEqual(p.midi_text(p.midi_map.rules[0]), "Dirt: Mix 0-50%")
+        p.midi(cc(1, 11, 127), "EXP")
+        self.assertAlmostEqual(p.values[PLUGINS[IDX["Dirt"]].controls[1].key], 50.0)
+
+    def test_every_function_can_be_chosen_and_saved(self):
+        for action, text in midi_map.ACTIONS.items():
+            self.open()
+            self.choose("action", text)
+            self.pedal.menu_press(3)
+            self.assertEqual(self.pedal.midi_map.rules[-1]["action"], action)
+
+    def test_delete_needs_two_presses_and_cancel_keeps(self):
+        p = self.pedal
+        p.midi_map.set_rules([{"type": "pc", "num": 1, "action": "bypass"}])
+        self.open(1)
+        p.menu_press(2)
+        self.assertEqual(len(p.midi_map.rules), 1)
+        p.step(0, 1)                                    # moved on: the first press is forgotten
+        p.menu_press(2)
+        self.choose("num", "7")
+        p.menu_press(0)                                 # cancel
+        self.assertEqual(p.midi_map.rules[0]["num"], 1)
+        self.open(1)
+        p.menu_press(2)
+        p.menu_press(2)
+        self.assertEqual(p.midi_map.rules, [])
+        self.assertEqual(p.mode, "browse")
+
+    def test_program_change_can_not_follow_a_value(self):
+        p = self.pedal
+        self.open()
+        self.choose("action", "Turn a pedal knob")
+        p.midi(pc(1, 9), "X")
+        self.assertEqual(p.midi_edit.rule["action"], "preset_next")
+        self.choose("type", "Control Change")
+        self.assertEqual(p.midi_edit.rule["when"], "press")
+
+    def test_changed_in_the_app_meanwhile(self):
+        p = self.pedal
+        p.midi_map.set_rules([{"type": "pc", "num": 1, "action": "bypass"}])
+        self.open(1)
+        p.midi_map.reset()
+        p.menu_press(3)
+        self.assertEqual((p.midi_map.rules, p.mode), ([], "browse"))
+
+    def test_a_preset_from_the_app_closes_the_editor(self):
+        p = self.pedal
+        self.open()
+        p.load_preset(2)
+        self.assertEqual((p.mode, p.midi_edit), ("play", None))
+        p.midi(pc(1, 5), "X")                           # MIDI acts again
+        self.assertEqual(p.slot, 5)
+
+    def test_absolute_knobs(self):
+        p = self.pedal
+        self.open()
+        p.turn(0, 127)
+        self.assertEqual(p.midi_edit.row, len(p.midi_edit.lines()) - 1)
+        p.turn(0, 30)
+        p.turn(3, 127)
+        self.assertEqual(p.midi_edit.rule["num"], 127)
+
+    def test_gamepad(self):
+        from melon_pedald import gamepad
+        p = self.pedal
+        pad = gamepad.Gamepad(p)
+        self.open()
+        pad.direction(0, 1)
+        pad.direction(1, 0)
+        self.assertEqual(p.midi_edit.rule["num"], 1)
+        pad.button("a")
+        self.assertEqual(p.midi_map.rules[0]["num"], 1)
+
+
 class RemoteMidiTest(unittest.TestCase):
     def test_midi_ops_over_tcp(self):
         import socket
@@ -232,6 +468,39 @@ class RemoteMidiTest(unittest.TestCase):
         ev = until(lambda m: m.get("ev") == "midi_in", "midi_in")
         self.assertEqual((ev["src"], ev["type"], ev["num"], ev["value"]), ("CHOCOLATE", "cc", 20, 127))
         until(lambda m: m.get("ev") == "bypass" and m["on"], "bypass from the map")
+
+        uri = PLUGINS[IDX["Dirt"]].uri                      # one rule at a time, with the map's revision
+        send({"op": "midi_params", "plugin": uri})
+        m = until(lambda m: m.get("ev") == "midi_params", "midi_params")
+        self.assertEqual([x["l"] for x in m["params"]], ["Gain", "Mix"])
+        rev = pedal.midi_map.rev
+        send({"op": "midi_rule_set", "rev": rev, "rule": {"type": "cc", "num": 11, "action": "param", "plugin": uri,
+                                                          "param": m["params"][1]["key"]}})
+        m = until(lambda m: m.get("ev") == "midi" and len(m["rules"]) == 2, "midi after rule_set")
+        self.assertEqual((m["rules"][1]["text"], m["rules"][1]["unused"]), ("Dirt: Mix 0-100%", False))
+        self.assertTrue(m["action_info"]["param"]["cc_only"])
+        send({"op": "midi_rule_delete", "i": 0, "rev": rev})
+        until(lambda m: m.get("ev") == "error" and "changed somewhere else" in m["msg"], "old revision")
+        send({"op": "midi_map_set", "rules": m["rules"]})   # what the pedal sent can be sent back
+        m = until(lambda m: m.get("ev") == "midi", "midi after sending it back")
+        self.assertNotIn("text", pedal.midi_map.rules[1])
+        send({"op": "midi_rule_delete", "i": 1, "rev": m["rev"]})
+        until(lambda m: m.get("ev") == "midi" and len(m["rules"]) == 1, "midi after delete")
+
+        send({"op": "midi_watch", "on": True, "learn": True})
+        send({"op": "get", "what": "midi"})
+        until(lambda m: m.get("ev") == "midi", "midi")
+        was = pedal.bypassed
+        pedal.midi(cc(1, 20, 0), "CHOCOLATE")
+        pedal.midi(cc(1, 20, 127), "CHOCOLATE")
+        until(lambda m: m.get("ev") == "midi_in" and m["value"] == 127, "midi_in while learning")
+        self.assertEqual(pedal.bypassed, was)
+        send({"op": "midi_watch", "on": True})              # learning over
+        send({"op": "get", "what": "midi"})
+        until(lambda m: m.get("ev") == "midi", "midi")
+        pedal.midi(cc(1, 20, 0), "CHOCOLATE")
+        pedal.midi(cc(1, 20, 127), "CHOCOLATE")
+        self.assertNotEqual(pedal.bypassed, was)
 
         send({"op": "midi_map_reset"})
         m = until(lambda m: m.get("ev") == "midi", "midi after reset")
