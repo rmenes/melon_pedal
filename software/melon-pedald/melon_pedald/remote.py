@@ -75,8 +75,16 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     midi_forget  {"op":"midi_forget","mac":"AA:BB:.."}
     midi_map_set {"op":"midi_map_set","rules":[{"type":"cc","ch":0,"num":20,"when":"press",
                   "action":"preset_next","slot":0,"src":""},...]}   replace the MIDI map (midi_map.py)
+                  more fields for some actions: "plugin", "param", "lo", "hi" (midi_map.py)
+    midi_rule_set {"op":"midi_rule_set","i":2,"rule":{...},"rev":7}   replace one rule (i null / missing = add it);
+                                                             rev (optional) = the "rev" of the map the app shows:
+                                                             refused when the map changed since
+    midi_rule_delete {"op":"midi_rule_delete","i":2,"rev":7}
+    midi_params  {"op":"midi_params","plugin":"https://..."} -> ev "midi_params": what a rule can move in a plugin
     midi_map_reset {"op":"midi_map_reset"}                   remove all rules (PCs follow the hw "pc" setting)
     midi_watch   {"op":"midi_watch","on":true}               send ev "midi_in" for every PC / CC for 2 minutes
+                 {"op":"midi_watch","on":true,"learn":true}   and for 20 s (send again to go on) the messages only
+                                                             report, they don't act: learning a button
     level_watch  {"op":"level_watch","on":true}              send ev "levels" (live meter) for 2 minutes
     level_check  {"op":"level_check","seconds":10}           measure while the guitarist plays hard -> ev "level_check"
     level_cancel {"op":"level_cancel"}
@@ -139,9 +147,18 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "files":["JCM800.nam",...],"current":"Marshall/JCM800.nam"|null,"total":24}
     midi         {"ev":"midi","ports":[{"addr":"20:0","name":"Nexfoot MIDI","bt":false}],
                   "rules":[...as in midi_map_set],"actions":[["preset_next","Next preset"],...],"slots":24,
+                  "builtin":[{"type":"cc","num":57,"trigger":"CC 57","text":"Turn knob 1","src":"NexFoot"},...],
+                  "rev":7,"action_info":{"param":{"args":[{"key":"plugin","kind":"plugin","label":"Plugin"},...],
+                  "cc_only":true},...},
                   "saved":[...],"found":[...],"bt":{...},"busy":...,"result":...}
                  ports / rules / actions come with every full message (hello, get, changes); the Bluetooth
                  fields only when they change (see bt_midi.py)
+                 each rule also has "text" ("Delay 2290: Mix 0-100%") and "unused" (true = an earlier rule takes
+                 the same message); both are ignored when sent back. action_info = the rule fields each action needs
+                 and what to choose from (midi_map.ACTION_ARGS). builtin = what MIDI does without a rule (to show,
+                 not to edit): the NexFoot's knobs, and Program Changes no rule takes (num -1, the hw "pc" setting)
+    midi_params  {"ev":"midi_params","plugin":"https://...","name":"Melon Delay 2290",
+                  "params":[{"key":"https://...:mix","l":"Mix"},...]}
     level        {"ev":"level","level":-3.5,"available":true,"why":"","lcd":false,"checking":false,
                   "target":[-12,-6],"nam_calibrated":true}   preset level, level meter state (level_meter.py)
     levels       {"ev":"levels","in_peak":-9.1,"out_peak":-4.0,"in_rms":-24.3,"out_rms":-20.0,"checking":6.5|null}
@@ -182,15 +199,16 @@ from .wifi import Wifi
 WIFI_OPS = ("wifi_status", "wifi_scan", "wifi_connect", "wifi_forget")
 BT_MIDI_OPS = ("midi_status", "midi_scan", "midi_add", "midi_forget")
 # reads and watches from the app: they don't count as input for the screen saver
-PASSIVE_OPS = ("hello", "get", "lib_list", "split_lib", "rec_list", "hw_watch", "midi_watch", "level_watch",
+PASSIVE_OPS = ("hello", "get", "lib_list", "split_lib", "rec_list", "hw_watch", "midi_watch", "midi_params", "level_watch",
                "dsp_reset")
 MIDI_WATCH_SECONDS = 120
+MIDI_LEARN_SECONDS = 20          # short: an app that goes away while learning must not leave MIDI dead
 
 PROTO = 1
 VERSION = "0.6"
 FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec", "rec_download", "rec_delete",
             "scenes", "timing", "clip", "pc", "trails", "buffer", "t3k", "seamless", "midi", "levels",
-            "player"]
+            "player", "midi_edit"]
 HW_WATCH_SECONDS = 120
 
 
@@ -448,7 +466,9 @@ class RemoteHub:
         saved_ports = {d["port"] for d in (bt.saved if bt else []) if d.get("port")}
         d = {"ev": "midi",
              "ports": [{"addr": a, "name": n, "bt": n in saved_ports} for a, n in sorted(p.midi_ports.items())],
-             "rules": p.midi_map.to_list(), "actions": [[k, v] for k, v in midi_map.ACTIONS.items()],
+             "rules": [{**r, "text": p.midi_text(r), "unused": p.midi_map.shadowed(i)}
+                       for i, r in enumerate(p.midi_map.to_list())],
+             "builtin": p.midi_builtin(), "rev": p.midi_map.rev, "action_info": midi_map.action_info(), "actions": [[k, v] for k, v in midi_map.ACTIONS.items()],
              "slots": SLOTS}
         if bt:
             d.update(saved=bt.saved, bt=bt.bt)
@@ -557,6 +577,8 @@ class RemoteHub:
             else:
                 p.show_menu()
         self.broadcast(self.msg_hw())
+        if "pc" in msg or msg.get("reset"):
+            p.midi_map_changed()                  # the MIDI lists show what Program Changes do
 
     def _player_set(self, msg):
         from . import player
@@ -612,7 +634,7 @@ class RemoteHub:
         self._mode_sent = p.mode
         return {"ev": "state", "gen": self.gen, "slot": p.slot, "edited": p.edited,
                 "bypass": p.bypassed, "page": p.page, "pages": p.pages,
-                "mode": "browse" if p.mode == "files" else p.mode,
+                "mode": "browse" if p.mode in ("files", "midi") else p.mode,
                 "values": [p.values.get(c.key, c.default) for c in p.plugin.controls],
                 "files": [p.files.get(c.key) for c in p.plugin.controls],
                 **self._layout(),
@@ -825,11 +847,25 @@ class RemoteHub:
                 elif op == "midi_map_set":
                     p.midi_map.set_rules(msg.get("rules"))
                     print(f"  MIDI map: {len(p.midi_map.rules)} rule(s) (app)")
-                    self.broadcast(self.msg_midi())
+                    p.midi_map_changed()
+                elif op == "midi_rule_set":
+                    i = p.midi_map.put(msg.get("i"), msg.get("rule"), msg.get("rev"))
+                    print(f"  MIDI map: {midi_map.describe(p.midi_map.rules[i])} (app)")
+                    p.midi_map_changed()
+                elif op == "midi_rule_delete":
+                    p.midi_map.delete(msg.get("i"), msg.get("rev"))
+                    print("  MIDI map: a rule deleted (app)")
+                    p.midi_map_changed()
+                elif op == "midi_params":
+                    pl = p.plugin_by_uri(str(msg.get("plugin", "")))
+                    if pl is None:
+                        raise ValueError("that plugin is not on the pedal")
+                    client.send({"ev": "midi_params", "plugin": pl.uri, "name": pl.name,
+                                 "params": [{"key": c.key, "l": c.label} for c in p.midi_params(pl)]})
                 elif op == "midi_map_reset":
                     p.midi_map.reset()
                     print("  MIDI map: all rules removed (app)")
-                    self.broadcast(self.msg_midi())
+                    p.midi_map_changed()
                 elif op in ("level_watch", "level_check", "level_cancel", "level_lcd"):
                     m = p.level_meter
                     if m is None:
@@ -851,6 +887,7 @@ class RemoteHub:
                 elif op == "midi_watch":
                     on = bool(msg.get("on", True))
                     self.midi_watch_until = time.monotonic() + MIDI_WATCH_SECONDS if on else 0.0
+                    p.midi_learn_until = (time.monotonic() + MIDI_LEARN_SECONDS if on and msg.get("learn") else 0.0)
                 elif op == "audio_set":
                     p.set_io(msg.get("in"), msg.get("out"))
                     if p.mode == "browse" and p.tab == "audio":
@@ -1028,6 +1065,16 @@ class _HubDisplay:
     def save(self, pedal, where):
         self._d.save(pedal, where)
         self._hub.mode_changed()
+
+    def midi_rule(self, edit):
+        self._d.midi_rule(edit)
+        self._hub.mode_changed()
+
+    def midi_map(self, pedal):
+        self._hub.broadcast(self._hub.msg_midi())
+
+    def param(self, control, value):
+        self._hub.param_changed(control, value)
 
     def files(self, pedal):
         self._d.files(pedal)

@@ -29,6 +29,8 @@ Raspberry Pi OS): nothing to install.
 | | D-pad ← / → | plugins tab: previous / next family; other tabs: 6 rows |
 | | A | choose (like knob 4) · X = knob 3's action (add block, overwrite) |
 | | B / Select | back · LB / RB = previous / next tab |
+| MIDI mapping | D-pad ↑ / ↓ · ← / → | line · change it |
+| | A · X twice · B | save · delete · cancel |
 | Save | D-pad ← / → · ↑ / ↓ · LB / RB | cursor · character · slot; A = save, B = cancel |
 | File browser (NAM / IR) | D-pad ↑ / ↓ · A · B | move · open / choose · up a folder / back |
 | Games | D-pad or left stick | move / steer (Snake: press the direction you want) |
