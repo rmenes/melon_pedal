@@ -26,7 +26,7 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/readme/hero-v1.webp" alt="Render of Melon Pedal V1: the green proof-of-concept box with four knobs, a 2-inch screen and a footswitch, next to its USB audio interface" width="88%">
+  <img src="docs/images/readme/render-hero-v1.webp" alt="Render of Melon Pedal V1: the green proof-of-concept box with four knobs, a 2-inch screen and a footswitch, next to its USB audio interface" width="88%">
 </p>
 
 > [!NOTE]
@@ -267,9 +267,9 @@ Source: [`software/android-app/`](software/android-app/).
 
 <table>
 <tr>
-<td width="33%" align="center"><img src="docs/images/readme/v1.webp" alt="Render of V1: one footswitch, four knobs, 2-inch screen, USB audio interface beside it"><br><b>V1 · Proof of concept</b><br><sub>Pi 4 + any USB interface · 2.0" screen<br>72 × 120 × 50 mm · USB-C power<br><b>working · cooling next</b></sub></td>
-<td width="33%" align="center"><img src="docs/images/readme/v2.webp" alt="Render of V2: sloped box with two footswitches, four knobs and a 2.8-inch screen"><br><b>V2 · HiFiBerry wedge</b><br><sub>HiFiBerry DAC2 ADC Pro + own I/O board<br>2.8" screen · relay true bypass · MIDI<br>2 footswitches<br><b>design ready</b></sub></td>
-<td width="33%" align="center"><img src="docs/images/readme/v3.webp" alt="Render of V3: floor unit with four footswitches, 5-inch screen, four knobs and an output section"><br><b>V3 · Floor unit</b><br><sub>Pi 5 · 6 in / 8 out · 5" touch screen<br>4 footswitches · balanced XLR · battery<br><b>concept</b></sub></td>
+<td width="33%" align="center"><img src="docs/images/readme/render-v1.webp" alt="Render of V1: one footswitch, four knobs, 2-inch screen, USB audio interface beside it"><br><b>V1 · Proof of concept</b><br><sub>Pi 4 + any USB interface · 2.0" screen<br>72 × 120 × 50 mm · USB-C power<br><b>working · cooling next</b></sub></td>
+<td width="33%" align="center"><img src="docs/images/readme/render-v2.webp" alt="Render of V2: sloped box with two footswitches, four knobs and a 2.8-inch screen"><br><b>V2 · HiFiBerry wedge</b><br><sub>HiFiBerry DAC2 ADC Pro + own I/O board<br>2.8" screen · relay true bypass · MIDI<br>2 footswitches<br><b>design ready</b></sub></td>
+<td width="33%" align="center"><img src="docs/images/readme/render-v3.webp" alt="Render of V3: floor unit with four footswitches, 5-inch screen, four knobs and an output section"><br><b>V3 · Floor unit</b><br><sub>Pi 5 · 6 in / 8 out · 5" touch screen<br>4 footswitches · balanced XLR · battery<br><b>concept</b></sub></td>
 </tr>
 </table>
 

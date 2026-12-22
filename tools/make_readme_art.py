@@ -235,10 +235,10 @@ def framed_render(path, box, out_w):
 def product_renders():
     """Hero and version pictures, cropped from the product renders in docs/images/renders/ (2000 x 1333)."""
     src = os.path.join(ROOT, "docs", "images", "renders")
-    save(framed_render(os.path.join(src, "melon-v1.webp"), (190, 240, 2000, 1200), 1600), "hero-v1.webp")
-    save(framed_render(os.path.join(src, "melon-v1.webp"), (280, 180, 2000, 1327), 960), "v1.webp")
-    save(framed_render(os.path.join(src, "melon-v2.webp"), (0, 50, 1845, 1280), 960), "v2.webp")
-    save(framed_render(os.path.join(src, "melon-v3.webp"), (170, 175, 1790, 1255), 960), "v3.webp")
+    save(framed_render(os.path.join(src, "melon-v1.webp"), (190, 240, 2000, 1200), 1600), "render-hero-v1.webp")
+    save(framed_render(os.path.join(src, "melon-v1.webp"), (280, 180, 2000, 1327), 960), "render-v1.webp")
+    save(framed_render(os.path.join(src, "melon-v2.webp"), (0, 50, 1845, 1280), 960), "render-v2.webp")
+    save(framed_render(os.path.join(src, "melon-v3.webp"), (170, 175, 1790, 1255), 960), "render-v3.webp")
 
 
 def lcd(path, scale=3):
