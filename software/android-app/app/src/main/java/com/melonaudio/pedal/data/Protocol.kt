@@ -372,6 +372,9 @@ data class MidiRule(
     val unused: Boolean = false,
 )
 
+/** What MIDI does without a rule (shown, not edited), e.g. [trigger] "CC 57", [text] "Turn knob 1", [src] "NexFoot". */
+data class MidiBuiltin(val trigger: String, val text: String, val src: String)
+
 /** A field of a MIDI rule an action needs: [key] = the field, [kind] = preset, scene, knob, block, plugin, param, percent. */
 data class MidiArg(val key: String, val kind: String, val label: String)
 
@@ -383,6 +386,7 @@ data class MidiState(
     val ports: List<MidiPort> = emptyList(),
     val rules: List<MidiRule> = emptyList(),
     val actions: List<Pair<String, String>> = emptyList(),   // id -> label
+    val builtin: List<MidiBuiltin> = emptyList(),
     val rev: Int? = null,                     // revision of the map (null = older pedal: whole-map writes, no learn)
     val actionArgs: Map<String, List<MidiArg>> = emptyMap(),
     val ccOnly: Set<String> = emptySet(),     // actions that follow a CC's value
@@ -615,6 +619,11 @@ object Protocol {
         }
         o.optJSONArray("actions")?.let { arr ->
             n = n.copy(actions = (0 until arr.length()).map { arr.getJSONArray(it).let { a -> a.optString(0) to a.optString(1) } })
+        }
+        o.optJSONArray("builtin")?.let { arr ->
+            n = n.copy(builtin = (0 until arr.length()).map {
+                arr.getJSONObject(it).let { b -> MidiBuiltin(b.optString("trigger"), b.optString("text"), b.optString("src")) }
+            })
         }
         if (o.has("rev")) n = n.copy(rev = o.optInt("rev"))
         o.optJSONObject("action_info")?.let { info ->

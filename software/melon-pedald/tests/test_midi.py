@@ -333,6 +333,25 @@ class LcdEditorTest(unittest.TestCase):
         p.midi(cc(2, 33, 127), "CHOCOLATE")
         self.assertEqual(p.slot, 5)
 
+    def test_built_in_assignments_are_shown_but_not_edited(self):
+        p = self.pedal
+        p.midi_map.set_rules([{"type": "pc", "num": 1, "action": "bypass"}])
+        p.open_browser()
+        while p.tab != "midi":
+            p.menu_press(1)
+        rows = self.sent[-1]["list"]["rows"]
+        self.assertEqual(len(rows), 2 + 4 + 7 + 1)
+        self.assertIn({"n": "•", "name": "Open browser", "meta": "NexFoot CC 27 hold"}, rows)
+        self.assertEqual((rows[2]["name"], rows[2]["meta"]), ("Turn knob 1", "NexFoot CC 57"))
+        self.assertEqual(rows[-1]["name"], "Load preset (0-23)")
+        p.sel = 2
+        p.show_menu()
+        self.assertEqual(self.sent[-1]["list"]["right"], "built in")
+        p.menu_press(3)
+        self.assertEqual(p.mode, "browse")
+        p.hw.set_pc("scene")
+        self.assertEqual(p.midi_builtin()[-1]["text"], "Scene A-D")
+
     def test_expression_pedal_on_a_parameter(self):
         p = self.pedal
         self.open()
@@ -453,6 +472,11 @@ class RemoteMidiTest(unittest.TestCase):
         self.assertEqual(m["rules"], midi_map.default_rules())
         self.assertIn(["preset_next", "Next preset"], m["actions"])
         self.assertEqual(m["slots"], 24)
+        self.assertEqual(m["builtin"][0], {"type": "cc", "num": 57, "trigger": "CC 57", "text": "Turn knob 1",
+                                           "src": "NexFoot"})
+        send({"op": "hw_set", "pc": "off"})
+        m = until(lambda m: m.get("ev") == "midi", "midi after the Program Change setting")
+        self.assertEqual(m["builtin"][-1]["text"], "Nothing (off)")
 
         send({"op": "midi_map_set", "rules": [{"type": "cc", "num": 20, "action": "bypass"}]})
         m = until(lambda m: m.get("ev") == "midi", "midi after set")

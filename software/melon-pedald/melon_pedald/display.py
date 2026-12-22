@@ -202,8 +202,12 @@ class Display:
             rows += [{"n": f"{i + 1:02d}", "name": pedal.midi_text(r), "empty": pedal.midi_map.shadowed(i),
                       "meta": "not used" if pedal.midi_map.shadowed(i) else midi_map.trigger_text(r)}
                      for i, r in enumerate(rules)]
-            lst = {"title": "MIDI map", "right": f"{len(rules)} mapping{'' if len(rules) == 1 else 's'}",
-                   "hints": [["1", "move · back"], ["2", "games"],
+            rows += [{"n": "•", "name": b["text"], "meta": f"{b['src']} {b['trigger']}".strip()}
+                     for b in pedal.midi_builtin()]
+            fixed = pedal.sel > len(rules)
+            lst = {"title": "MIDI map", "right": "built in" if fixed else f"{len(rules)} mapping{'' if len(rules) == 1 else 's'}",
+                   "hints": [["1", "move · back"], ["2", "games"]] if fixed else
+                            [["1", "move · back"], ["2", "games"],
                              ["4", "push: edit" if pedal.sel else "push: add", True]]}
         else:
             # one family at a time (families.py): knob 2 turns through Melon, Guitarix, TAP, Poly, ...

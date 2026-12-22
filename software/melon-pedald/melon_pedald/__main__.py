@@ -1747,7 +1747,7 @@ class Pedal:
         if self.tab == "audio":
             return self.io_rows
         if self.tab == "midi":
-            return [None] + self.midi_map.rules        # row 0: add a mapping
+            return [None] + self.midi_map.rules + self.midi_builtin()    # row 0: add a mapping
         if self.tab == "games":
             return GAMES + ([arcade.GAME] if arcade.installed() else [])
         return self.plugins
@@ -1884,7 +1884,7 @@ class Pedal:
                 rows = self.browser_rows()
                 self.sel = min(self.sel, len(rows) - 1)
                 r = rows[self.sel]
-                print(f"  > {'+ new mapping' if r is None else midi_map.trigger_text(r) + ' -> ' + self.midi_text(r)}")
+                print(f"  > {'+ new mapping' if r is None else r['trigger'] + ' -> ' + r['text'] + ' (built in)' if 'trigger' in r else midi_map.trigger_text(r) + ' -> ' + self.midi_text(r)}")
             elif self.tab == "pp":
                 rows = self.browser_rows()
                 self.sel = min(self.sel, len(rows) - 1)
@@ -2015,7 +2015,7 @@ class Pedal:
                 if k == 3:
                     self.enter_game(self.browser_rows()[self.sel][0])
             elif self.tab == "midi":
-                if k == 3:
+                if k == 3 and self.sel <= len(self.midi_map.rules):     # the built-in ones below are only shown
                     self.open_midi_edit(self.sel - 1 if self.sel else None)
             elif k == 2 and self.tab == "audio":
                 return
@@ -2092,6 +2092,22 @@ class Pedal:
         """The controls a MIDI rule may move: not library files, the pedal's own gain staging or Player's Play."""
         return [c for c in plugin.controls if self.lib_of(c) is None and not levels.managed(plugin, c)
                 and not player.is_transport(plugin, c)]
+
+    def midi_builtin(self):
+        """What MIDI does without any rule, for the lists on the LCD and in the apps (shown, not edited):
+        the NexFoot's knobs, and Program Changes no rule takes (the Program Change setting)."""
+        names = [n for n in KNOB_CONTROLLERS if not any(o != n and o in n for o in KNOB_CONTROLLERS)]
+        src = ", ".join("NexFoot" if n == "nexfoot" else n for n in names)
+        push = [("Bypass on / off",), ("Next knob page", "Select next block"), ("Block on / off", "Save preset"),
+                ("Next plugin", "Open browser")]       # press, hold (short_press, _hold)
+        rows = [("cc", cc, f"Turn knob {i + 1}", src) for i, cc in enumerate(TURN_CC)]
+        rows += [("cc", cc, text, src, how) for cc, does in zip(PRESS_CC, push)
+                 for text, how in zip(does, (" press", " hold"))]
+        rows.append(("pc", -1, {"chain": f"Load preset (0-{SLOTS - 1})", "plugin": "Load plugin preset",
+                                "scene": "Scene A-D", "off": "Nothing (off)"}[self.hw.pc], ""))
+        return [{"type": typ, "num": num, "text": text, "src": who,
+                 "trigger": f"CC {num}{''.join(how)}" if typ == "cc" else "Other PCs"}
+                for typ, num, text, who, *how in rows]
 
     def midi_text(self, rule):
         """What a rule does, with the names on the pedal: 'Delay 2290: Mix 0-100%'."""

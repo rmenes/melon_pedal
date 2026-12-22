@@ -86,6 +86,8 @@ last (category PLAY), has its on/off, is saved in presets and scenes. See `softw
 - **On the pedal:** browser (hold D) → press B until **MIDI map**: turn A = move, press D = edit or add. In the editor
   press a button on the controller to fill in the message (it does nothing else meanwhile), turn A = line, turn D =
   change it, press D = save, press C twice = delete, press A = cancel (`midi_edit.py`). The app shows the same map.
+- The list (pedal and app) ends with the **built-in** assignments, shown but not editable: the NexFoot's knobs and what
+  Program Changes without a rule do.
 - When two rules take the same message the first one in the list wins; the other is shown as "not used".
 - **Last message** on the app's MIDI screen shows what a button sends (type, number, value, channel, controller).
 
