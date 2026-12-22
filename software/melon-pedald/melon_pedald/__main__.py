@@ -13,7 +13,7 @@ Footswitch-knobs A-D (play screen):
   hold C     -> save preset
   hold D     -> preset / plugin browser
 
-Browser:  turn A = move · press A = back · press B = next tab (presets > plugin presets > plugins > audio > games)
+Browser:  turn A = move · press A = back · press B = next tab (presets > plugin presets > plugins > audio > midi > games)
           presets tab: press D = load · press C = plugins tab
           plugin presets tab (presets of the selected block's plugin, like the plugin's preset row on
           the computer): press D = load (first row: save the block's sound as a new preset)
@@ -26,6 +26,9 @@ Game:     (drawn by melon-display) turn any knob = move / steer · press B/C/D =
 Files:    (turning the Library Model / Library IR knob of Melon NAM / Melon Cab opens it)
           that knob: turn = one by one, press = open folder / choose file
           press A = up a folder / back, turn A = jump  (B and C instead when it was opened with A)
+MIDI:     (browser, MIDI tab) press D = edit the mapping / add one. In the editor a button pressed on a MIDI
+          controller fills in the message; turn A = line · turn D = change it · press D = save
+          · press C twice = delete · press A = cancel
 Save:     turn A = cursor · turn B = character · turn C = slot · press D = save · press A = cancel
 
 GPIO (the pedal's own controls, gpio_input.py): encoders 1-4 = knobs A-D (same turn / press / hold),
@@ -36,8 +39,9 @@ Game controller (gamepad.py): an X-input pad (8BitDo Ultimate C dongle) drives t
 plugged in at any time; mapping in gamepad.py and docs/gamepad.md.
 
 MIDI (midi_input.py, midi_map.py, bt_midi.py): every MIDI input is read at once, USB and Bluetooth LE MIDI
-controllers (set up in the app). The NexFoot's knob CCs are knobs A-D; every other Program / Control Change goes
-through the MIDI map (app -> Setup -> MIDI controllers): presets next / previous / by number, bypass.
+controllers (paired in the app). The NexFoot's knob CCs are knobs A-D; every other Program / Control Change goes
+through the MIDI map (browser -> MIDI tab, or app -> Setup -> MIDI controllers): presets, scenes, bypass, blocks,
+parameters, tuner, recording...
 
 NexFoot knobs send absolute values (0-127), so on the play screen a knob only "picks up"
 a parameter once it passes the parameter's current position. Until then the
@@ -55,9 +59,9 @@ import sys
 import threading
 import time
 
-from . import (arcade, audio_io, bt_midi, catalog, families, gamepad, gpio_input, hardware, level_meter, levels, library, midi_input,
-               midi_map, player, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views, web_auth,
-               web_server)
+from . import (arcade, audio_io, bt_midi, catalog, families, gamepad, gpio_input, hardware, level_meter, levels, library, midi_edit,
+               midi_input, midi_map, player, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views,
+               web_auth, web_server)
 from .mixer import FADE_MS, ClipWatch, Mixer
 from .temp import cpu_temp
 from .chain import (CHAIN_FACTOR, CHAIN_INSTS, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block,
@@ -84,7 +88,7 @@ WATCH_SECONDS = 1.5            # after adding a block: watch the live DSP load t
 TRAIL_SECONDS = 8.0            # a delay / reverb switched off with trails rings this long, then is bypassed
 TRAIL_CATEGORIES = ("delay", "reverb")
 # browser games tab: (id, name, what knob turns do). Played on melon-display (melon_display/<id>.py)
-TABS = ["presets", "pp", "plugins", "audio", "games"]      # browser tabs, in order
+TABS = ["presets", "pp", "plugins", "audio", "midi", "games"]      # browser tabs, in order
 GAMES = [("breakout", "Melon Breakout", "turn = paddle"), ("tempest", "Melon Tempest", "turn = ride the rind"),
          ("kaboom", "Melon Kaboom", "turn = catch"), ("snake", "Melon Snake", "turn = steer")]
 SETTLE_FILES = 0.6             # preset crossfade: time for NAM models / IRs of the new chain to load first
@@ -182,6 +186,8 @@ class Pedal:
         self.midi_map = midi_map.MidiMap(path=None)   # PC / CC -> action (main() loads the saved file)
         self.midi_listener = None        # remote API: every MIDI message, for the app's MIDI screen
         self.midi_ports = {}             # MIDI inputs being read now: {"20:0": "Nexfoot MIDI", ...}
+        self.midi_learn_until = 0.0      # an app is learning a button: messages only report until then
+        self.midi_edit = None            # midi_edit.MidiEdit: the mapping being edited on the LCD (mode "midi")
         self.midi_input = None           # midi_input.MidiInput (main() makes it)
 
     # --- the selected block ---
@@ -1255,6 +1261,8 @@ class Pedal:
                 self.sel = sel
                 self.show_menu()
             return
+        if self.mode == "midi":
+            return self.midi_edit.step(k, delta, accel)
         if self.mode == "browse":
             if k == 0:
                 sel = max(0, min(len(self.browser_rows()) - 1, self.sel + delta))
@@ -1738,6 +1746,8 @@ class Pedal:
             return [None] + self.pp_entries()          # row 0: save as a new preset
         if self.tab == "audio":
             return self.io_rows
+        if self.tab == "midi":
+            return [None] + self.midi_map.rules        # row 0: add a mapping
         if self.tab == "games":
             return GAMES + ([arcade.GAME] if arcade.installed() else [])
         return self.plugins
@@ -1870,6 +1880,11 @@ class Pedal:
                 print(f"  > {o['label']}")
             elif self.tab == "games":
                 print(f"  > {self.browser_rows()[self.sel][1]}")
+            elif self.tab == "midi":
+                rows = self.browser_rows()
+                self.sel = min(self.sel, len(rows) - 1)
+                r = rows[self.sel]
+                print(f"  > {'+ new mapping' if r is None else midi_map.trigger_text(r) + ' -> ' + self.midi_text(r)}")
             elif self.tab == "pp":
                 rows = self.browser_rows()
                 self.sel = min(self.sel, len(rows) - 1)
@@ -1885,6 +1900,8 @@ class Pedal:
             shown = {"none": "- none -", "dir": f"[{name}]"}.get(kind, name)
             print(f"  > {where}: {shown}")
             self.display.files(self)
+        elif self.mode == "midi":
+            self.midi_edit.show()
         elif self.mode == "save" and self.save_kind == "pp":
             name = "".join(self.save_name).strip()
             legal = plugin_presets.legal_name(name).lower()
@@ -1905,6 +1922,8 @@ class Pedal:
         if self.mode == "game":                       # NexFoot: the knob's position is the paddle's
             return self.display.game("turn", abs=round(v / 127, 4))
         n = v / 128
+        if self.mode == "midi":
+            return self.midi_edit.turn(k, n)
         if self.mode == "files":
             prev, self.last_cc[k] = self.last_cc[k], v
             rows = self.fb["rows"]
@@ -1959,12 +1978,14 @@ class Pedal:
             return self.leave_game() if k == 0 else self.display.game("press", k=k)
         if self.mode == "files":
             return self.files_press(k)
+        if self.mode == "midi":
+            return self.midi_edit.press(k)
         if self.mode == "browse":
             if k == 0:
                 self.back()
             elif k == 1 or (k == 2 and self.tab == "presets"):
-                self.tab = {"presets": "pp", "pp": "plugins", "plugins": "audio", "audio": "games",
-                            "games": "presets"}[self.tab]
+                self.tab = {"presets": "pp", "pp": "plugins", "plugins": "audio", "audio": "midi",
+                            "midi": "games", "games": "presets"}[self.tab]
                 if k == 2 or (self.tab == "pp" and not self.chain):
                     self.tab = "plugins"
                 if self.tab == "pp":
@@ -1977,7 +1998,7 @@ class Pedal:
                     self.io_rows = [("in", o) for o in ins] + [("out", o) for o in outs]
                     cur_in, _ = self.io_current()
                     self.sel = next((n for n, (_, o) in enumerate(self.io_rows) if o["id"] == cur_in), 0)
-                elif self.tab == "games":
+                elif self.tab in ("midi", "games"):
                     self.sel = 0
                 else:
                     self.sel = self.slot or 0
@@ -1986,12 +2007,16 @@ class Pedal:
                                              "pp": f"  {self.plugin.name}: press D = load · "
                                                    "press C = overwrite a user preset",
                                              "audio": "  turn A = move · press D = use this input / output",
+                                             "midi": "  turn A = move · press D = edit / add a mapping",
                                              "games": "  press D = play"
                                              }.get(self.tab, ""))
                 self.show_menu()
             elif self.tab == "games":
                 if k == 3:
                     self.enter_game(self.browser_rows()[self.sel][0])
+            elif self.tab == "midi":
+                if k == 3:
+                    self.open_midi_edit(self.sel - 1 if self.sel else None)
             elif k == 2 and self.tab == "audio":
                 return
             elif k == 2 and self.tab == "pp":              # overwrite the selected user preset
@@ -2039,6 +2064,90 @@ class Pedal:
                 except ChainError as e:
                     self.notice(str(e))
                 self.back()
+
+    # --- MIDI map on the LCD (browser, MIDI tab) ---
+    def open_midi_edit(self, i=None):
+        """Edit rule i of the MIDI map, or a new one (None)."""
+        self.mode, self.midi_edit = "midi", midi_edit.MidiEdit(self, i)
+        print("\n[ MIDI mapping ]  press a button on the controller, or turn A = line · turn D = change · "
+              "press D = save · press C twice = delete · press A = cancel")
+        self.show_menu()
+
+    def close_midi_edit(self, sel=None):
+        """Back to the list of mappings (sel = the row to stand on)."""
+        self.mode, self.tab, self.midi_edit = "browse", "midi", None
+        self.sel = max(0, min(len(self.midi_map.rules), self.sel if sel is None else sel))
+        self.show_menu()
+
+    def midi_map_changed(self):
+        """The map changed (LCD or app): apps get the new one, an open list on the LCD is redrawn."""
+        self.display.midi_map(self)
+        if self.mode == "browse" and self.tab == "midi":
+            self.show_menu()
+
+    def plugin_by_uri(self, uri):
+        return next((pl for pl in self.plugins if pl.uri == uri), None)
+
+    def midi_params(self, plugin):
+        """The controls a MIDI rule may move: not library files, the pedal's own gain staging or Player's Play."""
+        return [c for c in plugin.controls if self.lib_of(c) is None and not levels.managed(plugin, c)
+                and not player.is_transport(plugin, c)]
+
+    def midi_text(self, rule):
+        """What a rule does, with the names on the pedal: 'Delay 2290: Mix 0-100%'."""
+        def slot_text(i):
+            p = self.presets.get(i)
+            return f"{label(i)} {p['name']}" if p else f"{label(i)} (empty)"
+
+        def plugin_text(uri):
+            pl = self.plugin_by_uri(uri)
+            return pl.name.replace("Melon ", "") if pl else midi_map.plugin_name(uri)
+
+        def param_text(uri, key):
+            pl = self.plugin_by_uri(uri)
+            c = next((c for c in pl.controls if c.key == key), None) if pl else None
+            return c.label if c else key.rsplit(":", 1)[-1].rsplit("#", 1)[-1]
+        return midi_map.action_text(rule, slot_text, plugin_text, param_text)
+
+    def _midi_block(self, rule):
+        """The block a rule means: the first one with its plugin, or the one at its position. None = not there."""
+        if rule.get("plugin"):
+            return next((b for b in self.chain if b.plugin.uri == rule["plugin"]), None)
+        return self.chain[rule["slot"]] if rule["slot"] < len(self.chain) else None
+
+    def midi_param(self, rule, value):
+        """Rule "param" (CC value 0-127 -> lo-hi) or "param_toggle" (each press: the other end)."""
+        b = self._midi_block(rule)
+        c = next((c for c in self.midi_params(b.plugin) if c.key == rule["param"]), None) if b else None
+        if c is None:                               # not in this preset: a pedal being moved stays quiet
+            if rule["action"] == "param_toggle":
+                self.notice(f"{self.midi_text(rule)}: not in this chain")
+            return
+        lo, hi = rule["lo"] / 100, rule["hi"] / 100
+        if rule["action"] == "param":
+            n = lo + (hi - lo) * value / 127
+        else:
+            now = c.to_norm(b.values.get(c.key, c.default))
+            n = lo if abs(now - hi) < abs(now - lo) else hi
+        v = c.from_norm(n)
+        if abs(v - b.values.get(c.key, c.default)) < 1e-9:
+            return
+        was_edited = self.edited
+        live = self.mode == "play" and self.tuner_block is None
+        before = self.layout() if b is self.block else None
+        b.values[c.key] = v
+        self.send(c, v, b)
+        if b is self.block:
+            if live and self.relayout(before, c):
+                return
+            page = self.page_controls()
+            if live and c in page:
+                self.picked[page.index(c)] = False  # the knob must pick the new value up again
+                self.display.value(page.index(c), c, v)
+            else:
+                self.display.param(c, v)
+        if live and self.edited != was_edited:
+            self.display.page(self, popup=False)
 
     # --- file browser (Melon NAM models, Melon Cab IRs) ---
     def open_files(self, k, c):
@@ -2160,8 +2269,9 @@ class Pedal:
             try:
                 if m:
                     ch, cc, value = map(int, m.groups())
+                    event = {"src": src, "type": "cc", "ch": ch + 1, "num": cc, "value": value}
                     if self.midi_listener:
-                        self.midi_listener({"src": src, "type": "cc", "ch": ch + 1, "num": cc, "value": value})
+                        self.midi_listener(event)
                     if self._knob_source(src) and (cc in TURN_CC or cc in PRESS_CC):
                         if cc in TURN_CC:
                             self.turn(TURN_CC.index(cc), value)
@@ -2174,20 +2284,33 @@ class Pedal:
                                 self.press_up(k)
                         return
                     rule = self.midi_map.match("cc", ch + 1, cc, value, src)
+                    if self._midi_learning(event):
+                        return
                     program = None
                 else:
                     ch, program = map(int, pc.groups())
+                    event = {"src": src, "type": "pc", "ch": ch + 1, "num": program, "value": 0}
                     if self.midi_listener:
-                        self.midi_listener({"src": src, "type": "pc", "ch": ch + 1, "num": program, "value": 0})
+                        self.midi_listener(event)
+                    if self._midi_learning(event):
+                        return
                     rule = self.midi_map.match("pc", ch + 1, program, 0, src)
                     if rule is None:                  # no rule for it: the Program Change setting (Setup)
                         return self.program_change(program)
                 if rule:
-                    self.midi_action(rule, program, src)
+                    self.midi_action(rule, program, src, event["value"])
             except ChainError as e:
                 self.mode = "play"
                 self.notice(str(e))
                 self.show_page()
+
+    def _midi_learning(self, event):
+        """A mapping is being edited: the message only fills it in, it does nothing on the pedal."""
+        if self.mode == "midi" and self.midi_edit is not None:
+            self.wake()
+            self.midi_edit.learn(event)
+            return True
+        return time.monotonic() < self.midi_learn_until
 
     @staticmethod
     def _knob_source(src):
@@ -2195,10 +2318,14 @@ class Pedal:
         s = (src or "").lower()
         return not s or any(k in s for k in KNOB_CONTROLLERS)
 
-    def midi_action(self, rule, program=None, src=""):
-        """Do what a MIDI map rule says (under the pedal lock)."""
+    def midi_action(self, rule, program=None, src="", value=127):
+        """Do what a MIDI map rule says (under the pedal lock). value = the CC's value (parameters, knobs)."""
         self.wake()
         act = rule["action"]
+        if act == "knob":
+            return self.turn(rule["slot"], value)
+        if act == "param":                          # an expression pedal: no log line per message
+            return self.midi_param(rule, value)
         who = f" ({src})" if src else ""
         if act in ("bypass", "bypass_on", "bypass_off"):
             if self.tuner_block is not None:
@@ -2218,6 +2345,10 @@ class Pedal:
             else:                                   # player_once / player_loop: from the top in that mode
                 self.player_play("once" if act == "player_once" else "loop")
             return
+        if act in ("block", "block_on", "block_off", "param_toggle", "scene_next", "scene_prev", "page_next",
+                   "block_next", "tuner", "rec"):
+            print(f"MIDI{who}: {midi_map.describe(rule)}")
+            return self._midi_function(act, rule)
         if act == "scene":
             print(f"MIDI{who}: {midi_map.describe(rule)}")
             if self.tuner_block is not None:
@@ -2239,6 +2370,35 @@ class Pedal:
         self.mode = "play"
         if not self.load_preset(slot):
             self.notice("A plugin of this preset is not installed")
+
+    def _midi_function(self, act, rule):
+        if act == "param_toggle":
+            return self.midi_param(rule, 127)
+        if act == "rec":
+            if self.recorder is None:
+                return self.notice("recording is not available")
+            return self.set_rec(not (self.recorder and self.recorder.on))
+        if self.tuner_block is not None:
+            self.exit_tuner()
+            if act == "tuner":
+                return
+        elif act == "tuner":
+            return self.enter_tuner()
+        self.mode = "play"
+        if act in ("scene_next", "scene_prev"):
+            self.step_scene(1 if act == "scene_next" else -1)
+        elif act == "page_next":
+            self.page = (self.page + 1) % self.pages
+            self.release_knobs()
+            self.show_page()
+        elif act == "block_next":
+            if self.chain:
+                self.select_block((self.cur + 1) % len(self.chain))
+        else:
+            b = self._midi_block(rule)
+            if b is None:
+                return self.notice(f"{self.midi_text(rule)}: not in this chain")
+            self.block_on(self.chain.index(b), {"block": None, "block_on": True, "block_off": False}[act])
 
     def _next_preset(self, step):
         """The next / previous saved preset from the current one (wraps; empty slots are skipped)."""

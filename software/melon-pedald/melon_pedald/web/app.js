@@ -568,13 +568,9 @@ function drawPresets() {
 /* ------------------------------------------------------------------------ MIDI */
 const WHENS = [["press", "Press"], ["release", "Release"], ["any", "Every message"]];
 const midiText = (m) => (m.type === "pc" ? `Program Change ${m.num}` : `CC ${m.num}`);
-const trigger = (r) => [r.type === "pc" ? `Program Change ${r.num < 0 ? "(any)" : r.num}` : `CC ${r.num}, ${WHENS.find((w) => w[0] === r.when)?.[1].toLowerCase()}`,
+const trigger = (r) => [r.type === "pc" ? `Program Change ${r.num < 0 ? "(any)" : r.num}`
+  : `CC ${r.num}${S.midi.action_info[r.action]?.cc_only ? "" : `, ${WHENS.find((w) => w[0] === r.when)?.[1].toLowerCase()}`}`,
   r.ch ? `channel ${r.ch}` : "", r.src ? `from ${r.src}` : ""].filter(Boolean).join(", ");
-function actionText(r) {
-  const label = S.midi.actions.find((a) => a[0] === r.action)?.[1] || r.action;
-  if (r.action === "preset") return `${label} ${slotName(r.slot)} ${S.presets?.slots[r.slot]?.name || "(empty)"}`;
-  return r.action === "scene" ? `${label} ${"ABCD"[r.slot]}` : label;
-}
 
 function drawMidi() {
   const m = S.midi, last = S.midi_in;
@@ -582,15 +578,16 @@ function drawMidi() {
   paint("midi-last", last, () => h("div", null, h("div.hint", null, "Last MIDI message"),
     last ? h("div.big.num", null, `${midiText(last)}${last.type === "cc" ? ` = ${last.value}` : ""}, channel ${last.ch}${last.src ? `, ${last.src}` : ""}`)
       : h("div", null, "Press a button or move a pedal on your controller. What it sends shows here.")));
-  paint("midi-rules", [m.rules, m.actions, S.presets?.slots.map((p) => p?.name)], () => {
-    const put = (rules) => op("midi_map_set", { rules });
+  paint("midi-rules", [m.rules, m.rev, m.actions], () => {
+    const rev = m.rev;               // the pedal refuses a change made on an older list (LCD and app edit it too)
     return h("div.card", null, h("div.row", null, h("h2.grow", null, "What the messages do"),
       m.rules.length > 0 && h("button.quiet", { onclick: () => ask("Remove every rule?", "Program Changes then follow the setting on the Setup page.", "Remove all", () => op("midi_map_reset")) }, "Remove all"),
-      h("button.primary", { "data-k": "new", onclick: () => editRule(null, (r) => put([...m.rules, r])) }, "Add rule")),
+      h("button.primary", { "data-k": "new", onclick: () => editRule(null, (rule) => op("midi_rule_set", { i: null, rule, rev })) }, "Add rule")),
     m.rules.length ? h("div.list", null, m.rules.map((r, i) => h("div.item", null,
-      h("div.grow", null, h("b", null, actionText(r)), h("span.hint", null, trigger(r))),
-      h("button.quiet", { "data-k": "e" + i, onclick: () => editRule(r, (n) => put(m.rules.map((x, j) => (j === i ? n : x)))) }, "Edit"),
-      h("button.quiet", { "data-k": "d" + i, onclick: () => put(m.rules.filter((_, j) => j !== i)) }, "Delete"))))
+      h("div.grow", null, h("b", null, r.text), h("span.hint", null, trigger(r)),
+        r.unused && h("span.warn", null, "Never used: a rule above takes the same message.")),
+      h("button.quiet", { "data-k": "e" + i, onclick: () => editRule(r, (rule) => op("midi_rule_set", { i, rule, rev })) }, "Edit"),
+      h("button.quiet", { "data-k": "d" + i, onclick: () => op("midi_rule_delete", { i, rev }) }, "Delete"))))
       : h("p.hint", null, "No rules yet. Program Changes follow the setting on the Setup page."));
   });
   paint("midi-ports", m.ports, () => h("div.card", null, h("h2", null, "Connected controllers"),
@@ -607,41 +604,105 @@ function drawMidi() {
     !m.saved?.length && !m.found?.length && !m.busy && h("p.hint", null, "Switch the controller on in Bluetooth mode, keep it near the pedal and scan.")));
 }
 
+/** Form of one rule. Which fields an action needs, and what to choose from, comes from the pedal (action_info). */
 function editRule(rule, save) {
   const last = S.midi_in, m = S.midi;
-  let r = rule ? { ...rule } : { type: last?.type || "cc", ch: 0, num: last?.num ?? 20, when: "press", action: "preset_next", slot: 0, src: "" };
-  let learning = false;
+  let r = rule ? { ...rule } : { type: last?.type || "cc", ch: 0, num: last?.num ?? 20, when: last?.type === "pc" ? "any" : "press", action: "preset_next", slot: 0, src: "" };
+  let learning = 0, params = null;                      // learning = timer that keeps the pedal's learn mode on
+  const args = () => m.action_info[r.action]?.args || [];
+  const follows = () => m.action_info[r.action]?.cc_only;
   dialog("", (close, d) => {
     const form = h("form", { onsubmit: (e) => { e.preventDefault(); close(); save(r); } });
+    const learn = (on) => {
+      clearInterval(learning);
+      const send = () => op("midi_watch", { on: true, learn: on });
+      learning = on ? setInterval(send, 10000) : 0;     // the pedal ends it after 20 s when this page goes away
+      send();
+    };
     const pick = (label, value, options, set) => {
-      const s = h("select", { onchange: () => { set(s.value); fill(); } }, options.map(([v, l]) => h("option", { value: v }, l)));
+      const s = h("select", { "data-k": label, onchange: () => { set(s.value); fill(); } }, options.map(([v, l]) => h("option", { value: v }, l)));
       s.value = value;
       return h("label", null, label, s);
     };
+    const slot = (a, options) => pick(a.label, r.slot, options, (v) => { r.slot = Number(v); });
+    const number = (label, value, max, set, off) => {
+      const i = h("input", { type: "number", min: 0, max, required: true, value, disabled: off, oninput: () => set(clamp(parseInt(i.value, 10) || 0, 0, max)) });
+      return h("label", null, label, i);
+    };
+    const askParams = () => {
+      params = null;
+      if (r.plugin && args().some((a) => a.kind === "param")) op("midi_params", { plugin: r.plugin });
+    };
+    const plugins = () => {                             // the ones in the chain first
+      const here = new Set(S.state.chain.map((b) => b.uri)), all = S.plugins.list.map((p) => [p.uri, p.name]);
+      const gone = r.plugin && !all.some(([u]) => u === r.plugin) ? [[r.plugin, "A plugin that is not installed"]] : [];
+      return [...gone, ...all.filter(([u]) => here.has(u)), ...all.filter(([u]) => !here.has(u))];
+    };
+    const setAction = (action) => {
+      const { type, ch, num, src } = r, old = follows();
+      r = { type, ch, num, src, when: r.when, action, slot: 0 };
+      if (follows()) Object.assign(r, { type: "cc", when: "any", num: Math.max(0, num) });
+      else if (old) r.when = "press";
+      for (const a of args()) {
+        if (a.kind === "block") r.plugin = "";
+        if (a.kind === "plugin") r.plugin = S.state.chain[S.state.cur]?.uri || S.plugins.list[0].uri;
+        if (a.kind === "percent") r[a.key] = a.key === "hi" ? 100 : 0;
+      }
+      askParams();
+    };
+    const arg = (a) => {
+      switch (a.kind) {
+        case "preset": return slot(a, (S.presets?.slots || []).map((p, i) => [i, `${slotName(i)}  ${p ? p.name : "(empty)"}`]));
+        case "scene": return slot(a, [..."ABCD"].map((x, i) => [i, x]));
+        case "knob": return slot(a, [0, 1, 2, 3].map((i) => [i, i + 1]));
+        case "percent": return number(`${a.label} (%)`, r[a.key], 100, (v) => { r[a.key] = v; });
+        case "plugin": return pick(a.label, r.plugin, plugins(), (v) => { r.plugin = v; delete r.param; askParams(); });
+        case "block": {
+          const places = Array.from({ length: 10 }, (_, i) => [`#${i}`, `Position ${i + 1}${S.state.chain[i] ? ` (now ${S.state.chain[i].name})` : ""}`]);
+          return pick(a.label, r.plugin || `#${r.slot}`, [...places, ...plugins()],
+            (v) => Object.assign(r, v[0] === "#" ? { plugin: "", slot: Number(v.slice(1)) } : { plugin: v, slot: 0 }));
+        }
+        case "param":
+          if (!params) return h("p.hint", null, "Reading the parameters…");
+          if (!params.length) return h("p.warn", null, "This plugin has nothing to control.");
+          if (!params.some((p) => p.key === r.param)) r.param = params[0].key;
+          return pick(a.label, r.param, params.map((p) => [p.key, p.l]), (v) => { r.param = v; });
+        default: return h("p.warn", null, `${a.label}: reload this page to edit it.`);
+      }
+    };
     const fill = () => {
+      const focus = form.contains(document.activeElement) ? document.activeElement.getAttribute("data-k") : null;
+      const list = args(), pct = list.filter((a) => a.kind === "percent"), rest = list.filter((a) => a.kind !== "percent");
       const srcs = [...new Set([...m.ports.map((p) => p.name), ...(m.saved || []).map((p) => p.name), r.src])].filter(Boolean);
-      const num = h("input", { type: "number", min: 0, max: 127, required: true, value: Math.max(0, r.num), disabled: r.num < 0, oninput: () => { r.num = clamp(parseInt(num.value, 10) || 0, 0, 127); } });
-      form.replaceChildren(h("h2", null, rule ? "Edit rule" : "New rule"),
-        h("button", { type: "button", "aria-pressed": String(learning), onclick: () => { learning = !learning; fill(); } }, learning ? "Waiting for a message… (cancel)" : "Learn from the controller"),
-        h("div.two", null, pick("Message", r.type, [["cc", "Control Change"], ["pc", "Program Change"]], (v) => { r.type = v; r.when = v === "pc" ? "any" : "press"; r.num = Math.max(0, r.num); }),
-          h("label", null, r.type === "cc" ? "CC number" : "Program", num)),
-        r.type === "pc" && h("label.check", null, h("input", { type: "checkbox", checked: r.num < 0, onchange: (e) => { r.num = e.target.checked ? -1 : 0; fill(); } }), "Any program"),
-        h("div.two", null, r.type === "cc" && pick("When", r.when, WHENS, (v) => { r.when = v; }),
+      const types = [["cc", "Control Change"], ["pc", "Program Change"]].slice(0, follows() ? 1 : 2);
+      const parts = [h("h2", null, rule ? "Edit rule" : "New rule"),
+        pick("What it does", r.action, m.actions, setAction),
+        rest.map(arg), pct.length > 0 && h("div.two", null, pct.map(arg)),
+        h("button", { type: "button", "data-k": "learn", onclick: () => { learn(!learning); fill(); } }, learning ? "Press or move it now… (cancel)" : "Learn from the controller"),
+        h("div.two", null,
+          pick("Message", r.type, types, (v) => Object.assign(r, { type: v, when: v === "pc" ? "any" : "press", num: Math.max(0, r.num) })),
+          number(r.type === "cc" ? "CC number" : "Program", Math.max(0, r.num), 127, (v) => { r.num = v; }, r.num < 0)),
+        r.type === "pc" && h("label.check", null, h("input", { type: "checkbox", checked: r.num < 0, "data-k": "any", onchange: (e) => { r.num = e.target.checked ? -1 : 0; fill(); } }), "Any program"),
+        h("div.two", null, r.type === "cc" && !follows() && pick("When", r.when, WHENS, (v) => { r.when = v; }),
           pick("Channel", r.ch, [[0, "Any"], ...Array.from({ length: 16 }, (_, i) => [i + 1, i + 1])], (v) => { r.ch = Number(v); })),
         pick("Controller", r.src, [["", "Any"], ...srcs.map((s) => [s, s])], (v) => { r.src = v; }),
-        pick("Does", r.action, m.actions, (v) => { r.action = v; r.slot = 0; }),
-        r.action === "preset" && pick("Preset", r.slot, (S.presets?.slots || []).map((p, i) => [i, `${slotName(i)}  ${p ? p.name : "(empty)"}`]), (v) => { r.slot = Number(v); }),
-        r.action === "scene" && pick("Scene", r.slot, [..."ABCD"].map((x, i) => [i, x]), (v) => { r.slot = Number(v); }),
-        h("div.foot", null, h("button.quiet", { type: "button", onclick: close }, "Cancel"), h("button.primary", null, "Save")));
+        h("div.foot", null, h("button.quiet", { type: "button", onclick: close }, "Cancel"),
+          h("button.primary", { disabled: rest.some((a) => a.kind === "param") && !params?.length }, "Save"))];
+      form.replaceChildren(...parts.flat().filter(Boolean));
+      if (focus) [...form.querySelectorAll("[data-k]")].find((e) => e.getAttribute("data-k") === focus)?.focus();
     };
     const on = (x) => {
+      if (x.ev === "midi_params" && x.plugin === r.plugin) { params = x.params; fill(); }
       if (x.ev !== "midi_in" || !learning) return;
-      learning = false;
-      r = { ...r, type: x.type, num: x.num, ch: x.ch, src: x.src || "", when: x.type === "pc" ? "any" : r.type === "cc" ? r.when : "press" };
+      if (follows() && x.type !== "cc") return toast("This needs a Control Change (a knob, fader or pedal).");
+      learn(false);
+      const when = x.type === "pc" || follows() ? "any" : r.type === "cc" ? r.when : "press";
+      Object.assign(r, { type: x.type, num: x.num, ch: x.ch, src: x.src || "", when });
       fill();
     };
     listeners.add(on);
-    d.cleanup = () => listeners.delete(on);
+    d.cleanup = () => { listeners.delete(on); if (learning) learn(false); };
+    askParams();
     fill();
     return form;
   });
@@ -833,9 +894,10 @@ let page = "sound", watching = null;
 
 /** The pedal reports MIDI / levels for two minutes at a time, and only while such a page is in front. */
 function watch() {
-  const want = online && !document.hidden ? PAGES[page].watch || null : null;
+  let want = online && !document.hidden ? PAGES[page].watch || null : null;
+  if (want === "level_watch" && !S.level?.available) want = null;
   if (watching && watching !== want) op(watching, { on: false });
-  if (want && (want !== "level_watch" || S.level?.available)) op(want, { on: true });
+  if (want) op(want, { on: true });
   watching = want;
 }
 function enterPage() {
