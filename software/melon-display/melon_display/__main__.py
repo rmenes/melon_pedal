@@ -401,8 +401,8 @@ class Screen:
         if self.st.get("meter_result") and now >= self.result_until:
             self.st.pop("meter_result", None)
             self.dirty = True
-        since = self.st.get("rec_since")
-        if since and self.st.get("screen") in ("play", "tuner"):     # REC m:ss in the header: once a second
+        since = self.st.get("rec_since") or (self.st.get("play") or {}).get("since")
+        if since and self.st.get("screen") in ("play", "tuner"):     # REC / PLAY m:ss in the header: once a second
             sec = int(time.time() - since)
             if sec != self.rec_sec:
                 self.rec_sec, self.dirty = sec, True
@@ -459,7 +459,7 @@ class Screen:
             t = min(t, max(0.0, self.clip_until - now))
         if self.st.get("meter_result"):
             t = min(t, max(0.0, self.result_until - now))
-        since = self.st.get("rec_since")
+        since = self.st.get("rec_since") or (self.st.get("play") or {}).get("since")
         if since:
             t = min(t, 1.0 - ((time.time() - since) % 1.0) + 0.01)
         return max(0.005, t)

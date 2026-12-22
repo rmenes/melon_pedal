@@ -38,6 +38,10 @@ ACTIONS = {
     "bypass": "Bypass on / off",
     "bypass_on": "Bypass on",
     "bypass_off": "Effect on",
+    "player": "Player play / stop",
+    "player_once": "Player: play once",
+    "player_loop": "Player: play loop",
+    "player_stop": "Player stop",
 }
 TYPES = ("pc", "cc")
 WHENS = ("press", "release", "any")

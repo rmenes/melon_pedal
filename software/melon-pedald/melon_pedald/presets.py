@@ -19,6 +19,8 @@ import json
 import os
 import time
 
+from . import player
+
 DEFAULT_PATH = os.path.expanduser("~/.config/melon-pedald/presets.json")
 BANK_SIZE = 6
 BANKS = 4
@@ -85,8 +87,12 @@ def chain_entries(blocks):
     """Blocks (list of chain.Block) -> the "chain" list stored in presets and in the live state."""
     chain = []
     for b in blocks:
+        values = dict(b.values)
+        for c in b.plugin.controls:
+            if player.is_transport(b.plugin, c):
+                values[c.key] = 0.0           # Melon Player's Play: a preset never starts a take by itself
         entry = {"plugin": b.plugin.uri, "plugin_name": b.plugin.name,
-                 "values": dict(b.values), "on": bool(b.on)}
+                 "values": values, "on": bool(b.on)}
         files = {k: v for k, v in b.files.items() if v}
         if files:
             entry["files"] = files

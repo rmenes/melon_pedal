@@ -1,5 +1,6 @@
 # Melon Pedal software checks, on every push and pull request:
-#   melon-pedald tests (fake mod-host, no Pi needed), melon-mix DSP test + build against JACK,
+#   melon-pedald tests (fake mod-host, no Pi needed), melon-mix DSP test + build against JACK, melon-player
+#   (LV2 block) build + test host,
 #   melon-display imports, shell syntax of the system scripts.
 name: Pedal software
 
@@ -20,7 +21,13 @@ jobs:
       - name: melon-pedald tests
         working-directory: software/melon-pedald
         run: |
-          pip install -q numpy          # the recorder worker (python3-numpy on the Pi)
+          pip install -q numpy pillow   # recorder worker; the games/arcade/saver tests draw with melon-display
+          F=../melon-display/melon_display/fonts; mkdir -p $F    # same fonts as melon-display/install.sh
+          GF=https://raw.githubusercontent.com/google/fonts/main/ofl
+          curl -fsSL "$GF/fredoka/Fredoka%5Bwdth%2Cwght%5D.ttf" -o $F/Fredoka-Variable.ttf
+          for w in Medium SemiBold Bold; do
+            curl -fsSL "$GF/barlowsemicondensed/BarlowSemiCondensed-$w.ttf" -o $F/BarlowSemiCondensed-$w.ttf
+          done
           python -W ignore -m unittest discover -s tests -v
       - name: melon-mix
         run: |
@@ -28,6 +35,11 @@ jobs:
           cd software/melon-mix
           gcc -O2 -Wall -Werror -I. tests/test_mix.c -o test_mix -lm && ./test_mix
           gcc -O2 -Wall -Werror -o melon-mix melon-mix.c -ljack -lm -lpthread
+      - name: melon-player
+        run: |
+          sudo apt-get install -y -qq lv2-dev
+          cd software/melon-player
+          make CFLAGS="-O2 -Wall -Wextra -Wno-format-truncation -Werror" test
       - name: melon-display
         working-directory: software/melon-display
         run: |

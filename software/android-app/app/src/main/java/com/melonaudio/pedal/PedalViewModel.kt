@@ -292,6 +292,27 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     /** Start / stop a take of the pedal's outputs (WAV on the pedal). The pedal's ev "rec" confirms it. */
     fun setRec(on: Boolean) = ble.send(Protocol.rec(on))
 
+    // ------------------------------------------------------- player / looper
+    /** Play / stop the chosen take ([on] null = toggle; [mode] "once" / "loop", null = the setting). */
+    fun player(on: Boolean?, mode: String? = null) = ble.send(Protocol.player(on, mode))
+    /** Choose the take the footswitch plays (null = none); the pedal loads it at once. */
+    fun playerFile(name: String?) {
+        _state.update { st -> st.copy(player = st.player?.copy(file = name, seconds = null)) }
+        ble.send(Protocol.playerFile(name))
+    }
+    fun playerMode(mode: String) {
+        _state.update { st -> st.copy(player = st.player?.copy(mode = mode)) }
+        ble.send(Protocol.playerMode(mode))
+    }
+    fun playerLevel(db: Float) = ble.send(Protocol.playerLevel(db))
+    /** What footswitch [n] (1 / 2) does: 1 = "bypass" | "player", 2 = "scenes" | "player". */
+    fun setFootswitch(n: Int, mode: String) {
+        _state.update { st ->
+            st.copy(hardware = st.hardware?.let { if (n == 1) it.copy(fs1 = mode) else it.copy(fs2 = mode) })
+        }
+        ble.send(Protocol.hwFootswitch(n, mode))
+    }
+
     // ------------------------------------------ recordings: list + Wi-Fi download
     /** One download of a take: progress 0..1, then done (with a shareable content Uri) or an error. */
     data class TakeDownload(

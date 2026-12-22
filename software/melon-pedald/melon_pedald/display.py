@@ -23,6 +23,7 @@ class Display:
         self.rec_since = None      # recording: time.time() at the start (LCD header: REC mm:ss)
         self.pad_on = False        # game controller connected (LCD header: PAD)
         self.shift = True          # move the picture a pixel every few minutes (hardware setting)
+        self.play = None           # player: {"mode": "once"|"loop", "since": time.time() at the top, "secs"} or None
 
     def rec(self, since):
         self.rec_since = since
@@ -39,6 +40,14 @@ class Display:
     def pad(self, on):
         self.pad_on = bool(on)
         self._send({"op": "update", "pad": self.pad_on})
+    def player(self, pl):
+        """The Melon Player block's state (player.PlayState) for the LCD header (PLAY / LOOP m:ss)."""
+        import time
+        if pl is not None and pl.playing:
+            self.play = {"mode": pl.play_mode, "since": time.time() - pl.position(), "secs": pl.seconds}
+        else:
+            self.play = None
+        self._send({"op": "update", "play": self.play})
 
     def set_flip(self, on):
         self.flip = bool(on)
@@ -69,6 +78,7 @@ class Display:
             msg.setdefault("rec_since", self.rec_since)
             msg.setdefault("pad", self.pad_on)
             msg.setdefault("shift", self.shift)
+            msg.setdefault("play", self.play)
         try:
             self.sock.sendto(json.dumps(msg).encode(), self.addr)
         except OSError:
