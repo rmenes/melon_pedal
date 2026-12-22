@@ -150,7 +150,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertIn(b"Melon Pedal", body)
         self.assertIn("script-src 'self'", headers["Content-Security-Policy"])
-        for path in ("/app.js", "/app.css", "/icon.svg"):
+        for path in ("/app.js", "/app.css", "/icon.svg", "/manifest.webmanifest", "/icon-180.png"):
             self.assertEqual(self.req("GET", path)[0], 200, path)
         for path in ("/web_auth.py", "/../web_auth.py", "/api/nope", "/fonts/../../web.json"):
             self.assertEqual(self.req("GET", path)[0], 404, path)

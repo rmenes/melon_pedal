@@ -211,6 +211,8 @@ function theme() {
   themed = key;
   const root = document.documentElement.style, p = PALETTES[key];
   VARS.forEach((v) => root.removeProperty("--" + v));      // Watermelon = the values in app.css
+  const bar = document.querySelector("meta[name=theme-color]");
+  bar.content = "#0D1610";
   if (!p) return;
   const [ink, acc, txt, flesh] = p, ground = mix(ink, "#000000", 0.55);
   const lift = rgb(ink).reduce((a, b) => a + b) / 3 < 30 ? 0.13 : 0.09;
@@ -219,6 +221,7 @@ function theme() {
     rind: ink, cream: txt, sage: mix(mix(ground, txt, 0.62), acc, 0.18), lime: acc, flesh, ...OVERRIDES[key],
   };
   for (const [k, v] of Object.entries(t)) root.setProperty("--" + k, v);
+  bar.content = t.ground;
 }
 
 /* --------------------------------------------------------------------- dialogs */
@@ -230,6 +233,7 @@ function dialog(cls, build) {
   d.onpointerdown = (e) => { if (e.target === d) d.close(); };      // a press outside
   document.body.append(d);
   d.showModal();
+  if (cls === ".big" && matchMedia("(pointer: coarse)").matches) document.activeElement.blur();     // no keyboard over the list
   return d;
 }
 
@@ -922,7 +926,13 @@ function route() {
   draw();
 }
 setInterval(watch, 60000);
-document.addEventListener("visibilitychange", watch);
+let hiddenAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) hiddenAt = Date.now();
+  // a phone freezes a page in the background and its connection dies unnoticed: start it again
+  else if (!$("app").hidden && Date.now() - hiddenAt > 10000) return connect();
+  watch();
+});
 window.addEventListener("hashchange", route);
 route();
 connect();

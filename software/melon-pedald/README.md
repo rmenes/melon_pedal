@@ -236,6 +236,8 @@ scenes, level), Presets, MIDI (the MIDI map with learn, Bluetooth controllers), 
 and Setup (audio, levels, footswitches, screen, knobs, split output, password). It stays in step with the pedal, the
 app and other browsers.
 
+- **On a phone:** the page fits small screens and can go on the Home Screen. iPhone: open it in Safari, Share › *Add to
+  Home Screen*; it opens full screen like an app and asks for the login once more. The phone must be on the pedal's network.
 - **Password:** change it on the Setup page (asks for the current one) or in the app (doesn't, so that is the way back
   in when it is forgotten). Other browsers are signed out. Stored as a salted hash in `~/.config/melon-pedald/web.json`;
   deleting that file and restarting goes back to melon / melon.

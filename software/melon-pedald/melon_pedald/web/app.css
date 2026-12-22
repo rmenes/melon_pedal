@@ -157,7 +157,7 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 dialog form { display: grid; gap: 14px; }
 dialog .foot { display: flex; justify-content: flex-end; gap: 8px; }
 .pick-list { overflow-y: auto; height: min(52dvh, 480px); display: grid; gap: 4px; align-content: start; }
-.pick-list button { display: flex; gap: 12px; align-items: baseline; text-align: left; background: var(--high); border-color: transparent; }
+.pick-list button { display: flex; gap: 12px; align-items: center; text-align: left; background: var(--high); border-color: transparent; }
 .pick-list button.cur { border-color: var(--lime); }
 .pick-list .tag { color: var(--lime); font-size: 13px; min-width: 44px; }
 .pick-list .cost { color: var(--sage); font-size: 14px; }
@@ -168,15 +168,50 @@ dialog .foot { display: flex; justify-content: flex-end; gap: 8px; }
 #toasts div { background: var(--cream); color: var(--ground); font-weight: 600; padding: 10px 16px; border-radius: 10px; }
 
 @media (max-width: 900px) { .split-row { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 560px) {
-  #top, #tabs, #app > main, #notice { padding-inline: 12px; }
-  #top { gap: 8px; }
+/* the notch, the rounded corners and the home bar of a phone (Home Screen app: the page is full screen) */
+header { padding-top: env(safe-area-inset-top); }
+#top, #tabs, #app > main, #notice { padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right)); }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+button, a, select, label.check { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+input[type=range] { touch-action: pan-y; }          /* scrolling over a slider doesn't move it */
+@media (pointer: coarse) {
+  button, select, input:not([type=range], [type=checkbox]), .seg button, .themes button { min-height: 44px; }
+  .kpage > .row button, .chips button, .slot-card .save, .blk .power { min-height: 40px; }
+  .ctl .val, .ctl input.type { min-height: 36px; min-width: 56px; text-align: right; }
+  input[type=range] { height: 40px; }
+  input[type=checkbox] { width: 26px; height: 26px; }
+  label.check, .item a.btn { min-height: 44px; display: flex; align-items: center; }
+}
+
+/* phones: one column, the pages in a bar at the bottom, dialogs from the bottom */
+@media (max-width: 640px) {
+  #top, #app > main, #notice { padding-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right)); }
+  #top { gap: 8px; padding-block: 10px; }
   #top > img { display: none; }
   .now .name { font-size: 20px; }
-  .block-head h2 { flex-basis: 100%; }
   .bypass { min-width: 92px; padding-inline: 8px; }
-  #tabs a { padding-inline: 9px; }
+  #tabs {
+    position: fixed; inset: auto 0 0; z-index: 6; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0;
+    background: var(--surface); border-top: 1px solid var(--line); padding: 0 4px env(safe-area-inset-bottom);
+  }
+  #tabs a { text-align: center; padding: 14px 0 15px; font-size: 15px; border-bottom: 0; border-top: 3px solid transparent; }
+  #app > main { padding-block: 14px calc(90px + env(safe-area-inset-bottom)); }
+  #toasts { bottom: calc(70px + env(safe-area-inset-bottom)); }
+  .chain { margin-inline: -14px; padding-inline: 10px; }
+  .blk { width: 118px; }
+  .block-head h2 { flex-basis: 100%; }
+  .block-head button { flex: 1 1 auto; padding-inline: 8px; }
+  .block-head select { flex-basis: 100%; }
+  .ctls { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .slots { grid-template-columns: 1fr 1fr; }
-  .ctls { grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  .card { padding: 14px; }
   .knobmap { gap: 6px; }
+  .item { flex-wrap: wrap; }
+  .item > .grow { flex: 1 1 150px; }
+  #takes .item > .grow { flex-basis: 100%; }
+  dialog, dialog.big {
+    width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 16px 16px 0 0; border-width: 1px 0 0;
+    padding: 18px 16px calc(16px + env(safe-area-inset-bottom)); max-height: calc(100dvh - env(safe-area-inset-top) - 12px);
+  }
+  dialog .foot button { flex: 1; }
 }

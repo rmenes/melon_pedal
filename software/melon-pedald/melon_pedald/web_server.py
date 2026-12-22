@@ -39,7 +39,9 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 FONT_DIRS = ("/opt/melon-display/melon_display/fonts",
              os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "melon-display", "melon_display", "fonts"))
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-          "/app.css": ("app.css", "text/css; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml")}
+          "/app.css": ("app.css", "text/css; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"),
+          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),     # Home Screen app
+          **{f"/icon-{n}.png": (f"icon-{n}.png", "image/png") for n in (180, 192, 512)}}
 FONTS = ("Fredoka-Variable.ttf", "BarlowSemiCondensed-Medium.ttf", "BarlowSemiCondensed-SemiBold.ttf",
          "BarlowSemiCondensed-Bold.ttf")
 COOKIE = "melon_session"
@@ -49,7 +51,7 @@ KEEPALIVE = 15.0                # seconds between comments on a quiet event stre
 NOT_ON_WEB = ("wifi_connect", "wifi_forget", "t3k_download", "web_password")
 LOCAL_SUFFIXES = (".local", ".lan", ".home", ".internal", ".localdomain", ".home.arpa", ".fritz.box")
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "
-       "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+       "connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 
 
 def local_host(header):
