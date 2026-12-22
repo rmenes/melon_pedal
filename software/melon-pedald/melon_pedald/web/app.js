@@ -29,7 +29,7 @@ function h(tag, props, ...kids) {
 const painted = {};
 /** Fill #id with build() when `sig` (what it shows) changed; keeps the keyboard focus on the same control. */
 function paint(id, sig, build) {
-  const key = JSON.stringify(sig);
+  const key = String(JSON.stringify(sig));      // nothing to show yet is a state to draw too
   if (painted[id] === key) return;
   painted[id] = key;
   const box = $(id);
@@ -594,6 +594,10 @@ function drawMidi() {
       h("button.quiet", { "data-k": "d" + i, onclick: () => op("midi_rule_delete", { i, rev }) }, "Delete"))))
       : h("p.hint", null, "No rules yet. Program Changes follow the setting on the Setup page."));
   });
+  paint("midi-builtin", m.builtin, () => m.builtin?.length > 0 && h("div.card", null, h("h2", null, "Built in"),
+    h("p.hint", null, "What the pedal already does without a rule. These can't be edited here; Program Changes follow the setting on the Setup page."),
+    h("div.list.builtin", null, m.builtin.map((b) => h("div.item", null,
+      h("div.grow", null, h("b", null, b.text), h("span.hint.num", null, [b.src, b.trigger].filter(Boolean).join(", "))))))));
   paint("midi-ports", m.ports, () => h("div.card", null, h("h2", null, "Connected controllers"),
     m.ports.length ? h("div.list", null, m.ports.map((p) => h("div.item", null, h("span.grow", null, p.name), h("span.hint", null, p.bt ? "Bluetooth" : "USB"))))
       : h("p.hint", null, "None. Plug one in over USB or add a Bluetooth one.")));
