@@ -177,7 +177,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     t3k          {"ev":"t3k","state":"downloading"|"done"|"error","model_id","tone_id","path","kind","msg"}
     web          {"ev":"web","on":true,"user":"melon","default":true,"port":8080,"host":"melon-pedal.local",
                   "urls":["http://192.168.1.40:8080"]}       the web interface (on false = switched off; then no other
-                                                             fields); default = the password is still the first one
+                                                             fields); default = the password is still the first one;
+                                                             "result":{"ok","msg"} answers a web_password
     error        {"ev":"error","msg":"..."}
 
 `gen` goes up every time another block is selected or the selected block gets another plugin,
@@ -918,9 +919,10 @@ class RemoteHub:
                 raise ValueError("the web interface is switched off")
             self.web.set_password(msg.get("password"))
         except ValueError as e:
-            return client.send({"ev": "error", "msg": str(e)})
+            return client.send({**self.msg_web(), "result": {"ok": False, "msg": str(e)}})
         print("  web interface: password changed (app)")
         self.broadcast(self.msg_web())
+        client.send({**self.msg_web(), "result": {"ok": True, "msg": "Password changed. Browsers must sign in again."}})
 
     def _scene(self, op, msg):
         p = self.pedal

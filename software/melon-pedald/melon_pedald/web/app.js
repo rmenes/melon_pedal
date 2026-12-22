@@ -307,7 +307,11 @@ function control(c, set, browse, key) {
       if (save && Number.isFinite(v)) set(clamp(v, Math.min(c.min, c.max), Math.max(c.min, c.max)));
       if (save !== "blur") val.focus();
     };
-    i.onkeydown = (e) => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); };
+    i.onkeydown = (e) => {
+      if (e.key !== "Enter" && e.key !== "Escape") return;
+      e.preventDefault();            // or the same key press clicks the value that gets the focus back
+      finish(e.key === "Enter");
+    };
     i.onblur = () => finish("blur");
     val.replaceWith(i);
     i.select();

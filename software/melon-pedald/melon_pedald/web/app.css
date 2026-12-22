@@ -131,6 +131,10 @@ aside { display: grid; gap: 14px; }
 /* lists, cards */
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px; align-items: start; }
 .cards .wide { grid-column: 1 / -1; }
+#page-midi .cards { grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr)); }
+#page-setup .cards { display: block; columns: 3 330px; column-gap: 16px; }
+#page-setup .cards > div { break-inside: avoid; padding-bottom: 16px; }
+#page-setup .cards > .wide { column-span: all; }
 .list { display: grid; gap: 6px; }
 .item { display: flex; align-items: center; gap: 10px; background: var(--high); border-radius: 8px; padding: 8px 12px; }
 .item .grow { display: grid; }
@@ -168,6 +172,7 @@ dialog .foot { display: flex; justify-content: flex-end; gap: 8px; }
   #top { gap: 8px; }
   #top > img { display: none; }
   .now .name { font-size: 20px; }
+  .block-head h2 { flex-basis: 100%; }
   .bypass { min-width: 92px; padding-inline: 8px; }
   #tabs a { padding-inline: 9px; }
   .slots { grid-template-columns: 1fr 1fr; }

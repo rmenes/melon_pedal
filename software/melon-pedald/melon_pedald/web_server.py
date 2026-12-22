@@ -77,7 +77,11 @@ class WebClient:
     def send(self, msg):
         if self.alive:
             try:
-                self.out.put_nowait(json.dumps(msg, separators=(",", ":")))
+                line = json.dumps(msg, separators=(",", ":"), allow_nan=False)
+            except ValueError:                 # NaN / Infinity: browsers refuse the whole message
+                line = json.dumps(json.loads(json.dumps(msg), parse_constant=lambda _: None))
+            try:
+                self.out.put_nowait(line)
             except queue.Full:                 # browser stuck: drop it rather than slow the pedal down
                 self.alive = False
 

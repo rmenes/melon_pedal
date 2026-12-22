@@ -503,6 +503,12 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun resetMidiRules() = ble.send(Protocol.midiMapReset())
 
+    // ---------------------------------------------------------- web interface
+    fun webRefresh() = ble.send(Protocol.getWeb())
+    /** New password of the pedal's web interface; the answer comes back as WebState.result. */
+    fun setWebPassword(password: String) = ble.send(Protocol.webPassword(password))
+    fun clearWebResult() = _state.update { it.copy(web = it.web?.copy(result = null)) }
+
     // ------------------------------------------------------------------ Wi-Fi
     fun wifiRefresh() = ble.send(Protocol.wifiStatus())
     fun wifiScan() {
