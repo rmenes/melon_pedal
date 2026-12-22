@@ -629,6 +629,7 @@ class Pedal:
         print(f"\n=== {self.plugin.name}  ({len(self.plugin.controls)} parameters, "
               f"loaded in {ms:.0f} ms) · block {self.cur + 1}/{len(self.chain)} ===")
         self.show_page()
+        self._synth_hint(b)
 
     def load_preset(self, slot):
         p = self.presets.get(slot)
@@ -974,11 +975,23 @@ class Pedal:
         print(f"\n+++ block {pos + 1}/{len(self.chain)}: {plugin.name} (loaded in {ms:.0f} ms, "
               f"predicted DSP {self.costs.predicted(self.chain):.0f}%)")
         self.select_block(pos)
+        self._synth_hint(b)
         if self.meter:
             t = threading.Timer(WATCH_SECONDS, self._after_add, (b, xruns))
             t.daemon = True
             t.start()
         return pos
+
+    def _synth_hint(self, b):
+        """A synth that gets no notes is silent: say what it needs."""
+        if not b.plugin.is_synth:
+            return
+        source = next((x for x in reversed(self.chain[:self.chain.index(b)]) if x.plugin.midi_out), None)
+        if source is None:
+            return self.notice(f"{b.short_name} needs Monolithic Synthesis (with MIDI Out) before it")
+        out = source.plugin.control("midiout")
+        if out is not None and source.values.get(out.key, out.default) < 0.5:
+            self.notice(f"{b.short_name}: turn on MIDI Out in {source.short_name} to play it")
 
     def _after_add(self, b, xruns_before):
         """A moment after adding a block: take it out again if the Pi can't keep up."""

@@ -19,6 +19,9 @@ DOAP = "http://usefulinc.com/ns/doap#"
 PATCH = "http://lv2plug.in/ns/ext/patch#"
 PPROP = "http://lv2plug.in/ns/ext/port-props#"
 UNITS = "http://lv2plug.in/ns/extensions/units#"
+PARAMS = "http://lv2plug.in/ns/ext/parameters#"
+ATOM_SUPPORTS = "http://lv2plug.in/ns/ext/atom#supports"
+MIDI_EVENT = "http://lv2plug.in/ns/ext/midi#MidiEvent"
 ATOM_PATH = "http://lv2plug.in/ns/ext/atom#Path"
 MOD_FILE_TYPES = "http://moddevices.com/ns/mod#fileTypes"
 
@@ -118,10 +121,17 @@ class Plugin:
     family: str = ""       # who made it: melon, guitarix, tap, poly, ... (families.py)
     classes: list = field(default_factory=list)   # LV2 classes (lv2:DelayPlugin, ...): fallback chain category
     monitor: list = field(default_factory=list)   # control output ports the pedal watches (Melon Player: playing)
+    midi_in: list = field(default_factory=list)   # event ports that take / send MIDI notes
+    midi_out: list = field(default_factory=list)
 
     @property
     def is_tuner(self):
         return bool(self.readout)
+
+    @property
+    def is_synth(self):
+        """An instrument: no audio input, it plays the MIDI notes of a block before it."""
+        return bool(self.midi_in and self.audio_out and not self.audio_in)
 
     def control(self, short_id):
         return next((c for c in self.controls if c.short_id == short_id), None)
@@ -179,7 +189,7 @@ def load_bundle(path):
     plugins = []
     for uri in g.subjects(IRI(RDF + "type"), IRI(LV2 + "Plugin")):
         name = g.value(uri, IRI(DOAP + "name")) or uri.rsplit("/", 1)[-1]
-        audio_in, audio_out, ports, monitor = [], [], [], []
+        audio_in, audio_out, ports, monitor, midi_in, midi_out = [], [], [], [], [], []
         for port in g.objects(uri, IRI(LV2 + "port")):
             types = set(g.objects(port, IRI(RDF + "type")))
             sym = str(g.value(port, IRI(LV2 + "symbol"), ""))
@@ -187,11 +197,14 @@ def load_bundle(path):
             is_in = IRI(LV2 + "InputPort") in types
             if IRI(LV2 + "AudioPort") in types:
                 (audio_in if is_in else audio_out).append((idx, sym))
+            elif IRI(MIDI_EVENT) in g.objects(port, IRI(ATOM_SUPPORTS)):
+                (midi_in if is_in else midi_out).append((idx, sym))
             elif IRI(LV2 + "ControlPort") in types and not is_in:
                 if sym in MONITORED:
                     monitor.append(sym)
             elif IRI(LV2 + "ControlPort") in types and is_in:
-                if g.value(port, IRI(LV2 + "designation")) is not None:
+                role = g.value(port, IRI(LV2 + "designation"))
+                if role is not None and not str(role).startswith(PARAMS):    # (cutoff, attack, ... are knobs)
                     continue  # host housekeeping: enabled, freewheel, ...
                 props = set(g.objects(port, IRI(LV2 + "portProperty")))
                 if IRI(PPROP + "notOnGUI") in props:
@@ -224,6 +237,8 @@ def load_bundle(path):
             readout=readout,
             classes=[str(t) for t in g.objects(uri, IRI(RDF + "type")) if str(t) != LV2 + "Plugin"],
             monitor=monitor,
+            midi_in=[s for _, s in sorted(midi_in)],
+            midi_out=[s for _, s in sorted(midi_out)],
         ))
     return plugins
 

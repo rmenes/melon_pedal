@@ -16,12 +16,13 @@ decides where "Add block" puts a plugin.
 | **TAP** | Chorus/Flanger, Fractal Doubler, Stereo Echo, Vibrato | `http://moddevices.com/plugins/tap/` |
 | **Poly** | Poly Effects (Beebo): Chorus, Flanger, Harmonic Trem (+ Ext versions), Vibrato, Bitcrushed Delay | `http://polyeffects.com/` |
 | **Infamous** | Cheap Dist, Bent Delay | `http://ssj71.github.io/infamousPlugins` |
+| **mda** | 4 synths from Debian's `mda-lv2`: JX10, DX10 FM, ePiano, Piano. They play the notes of Monolithic Synthesis: see [midi-synths.md](midi-synths.md) | `http://drobilla.net/plugins/mda/` |
 | **Other** | anything else (YK Chorus) | — |
 
-Not offered: plugins without an audio input and output (the x42 *Test Signal Generator* in `other_lv2/`), and
+Not offered: plugins without an audio input and output, except synths played over MIDI (the x42 *Test Signal Generator* in `other_lv2/`), and
 *GxTuner* (the pedal has its own tuner). Of ToobAmp: the tuner, the spectrum analyzer (it draws in its own window), and
 the file player, recorders and loopers, which are made for the PiPedal host (*4Looper* crashes mod-host when it
-loads, which would stop all sound). GxPlugins' Slow Gear is the plugin Guitarix already has.
+loads, which would stop all sound). Of the mda pack, everything but the synths (about 30 old effects). GxPlugins' Slow Gear is the plugin Guitarix already has.
 
 **Files for TooB:** *TooB NAM* reads the same `/data/media/NAM` library as Melon NAM, *TooB Cab IR* and *TooB Convolution
 Reverb* read `/data/media/IR`, and *TooB ML Amplifier* its own model format in `/data/media/ML`. The files that come
@@ -50,7 +51,8 @@ On the Pi that makes Melon 20 · Guitarix 74 · TAP 4 · Poly 8 · Infamous 2 ·
 - `melon_pedald/families.py`: `FAMILIES` (id, label, URI prefixes; order = order on the pedal) and `THIRD_PARTY`
   (URI → clean display name + chain category, e.g. `GxTubeScreamer` → *Gx Tube Screamer*, drive).
 - `chain.category()` checks `THIRD_PARTY` first, then the Melon slug table. New category **filter** (tag **WAH**,
-  after Pitch, before Dynamics) for Gx Wah, Auto Wah and GCB-95, and **fuzz** (tag **FUZZ**, just before Drive).
+  after Pitch, before Dynamics) for Gx Wah, Auto Wah and GCB-95, and **fuzz** (tag **FUZZ**, just before Drive), and
+  **synth** (tag **SYNTH**, after Cab).
 - `LABELS`: clearer knob names where a plugin repeats them (three "IR" and "Volume" in TooB Cab IR).
 - `HIDDEN`: plugins that are never offered.
 - File parameters (`rdfs:range atom:Path`, as in ToobAmp) become controls of kind `path` (`catalog.py`); `library.py`
@@ -67,7 +69,7 @@ and the category comes from the plugin's LV2 class (`lv2:DelayPlugin` → delay,
 1. Copy `other_lv2/` and `software/plugins/install-other-plugins.sh` to the Pi, e.g. from Windows:
    `scp -r E:\ai-projects\melon_pedal\other_lv2 E:\ai-projects\melon_pedal\software\plugins\install-other-plugins.sh rmenes@melon-pedal.local:~/`
 2. On the Pi: `chmod +x ~/install-other-plugins.sh && ~/install-other-plugins.sh ~/other_lv2`
-   (installs `libzita-resampler1` and `libfftw3-single3`, which some Guitarix plugins need, copies the bundles to `~/.lv2`,
+   (installs `libzita-resampler1` and `libfftw3-single3`, which some Guitarix plugins need, and the `mda-lv2` synths, copies the bundles to `~/.lv2`,
    and downloads ToobAmp, 14 MB. Without internet on the Pi: `--toob toobamp_1.2.75_arm64.deb ~/other_lv2`).
 3. Copy the updated controller (`software/melon-pedald/melon_pedald/`) to `/home/rmenes/melon-pedald/`.
 4. `sudo systemctl restart melon-modhost` (mod-host only reads plugins at start; the controller restarts with it).
