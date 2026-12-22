@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Melon Pedal</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<noscript>The pedal's editor needs JavaScript.</noscript>
+
+<main id="login" hidden>
+  <form id="login-form">
+    <img src="/icon.svg" alt="" width="92" height="56">
+    <h1>Melon Pedal</h1>
+    <label>Username <input name="user" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="form-error" role="alert"></p>
+    <button class="primary">Sign in</button>
+    <p class="hint">Forgot it? Set a new password in the Android app: Setup, Web interface.</p>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <header>
+    <div id="top"></div>
+    <nav id="tabs" aria-label="Pages"></nav>
+  </header>
+  <div id="notice"></div>
+  <main>
+    <section id="page-sound">
+      <div id="chain"></div>
+      <div class="split-row">
+        <div id="block"></div>
+        <aside><div id="scenes"></div><div id="level"></div><div id="dsp"></div></aside>
+      </div>
+    </section>
+    <section id="page-presets" hidden><div id="presets"></div></section>
+    <section id="page-midi" hidden>
+      <div id="midi-last"></div>
+      <div class="cards"><div id="midi-rules" class="wide"></div><div id="midi-ports"></div><div id="midi-bt"></div></div>
+    </section>
+    <section id="page-recordings" hidden><div id="recorder"></div><div id="takes"></div></section>
+    <section id="page-setup" hidden>
+      <div class="cards">
+        <div id="set-audio"></div><div id="set-levels"></div><div id="set-foot"></div><div id="set-screen"></div>
+        <div id="set-knobs"></div><div id="set-web"></div><div id="set-split" class="wide"></div>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>

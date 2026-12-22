@@ -56,7 +56,8 @@ import threading
 import time
 
 from . import (arcade, audio_io, bt_midi, catalog, families, gamepad, gpio_input, hardware, level_meter, levels, library, midi_input,
-               midi_map, player, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views)
+               midi_map, player, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views, web_auth,
+               web_server)
 from .mixer import FADE_MS, ClipWatch, Mixer
 from .temp import cpu_temp
 from .chain import (CHAIN_FACTOR, CHAIN_INSTS, LIMIT, MAX_BLOCKS, NAM_COST, SPLIT_INST, TUNER_INST, Block,
@@ -2286,6 +2287,8 @@ def main():
                     help="local TCP port of the remote API used by melon-ble / apps (0 = off)")
     ap.add_argument("--rec-http-port", type=int, default=rec_server.PORT,
                     help="port of the Wi-Fi download of recordings for the app (0 = off)")
+    ap.add_argument("--web-port", type=int, default=web_server.PORT,
+                    help="port of the web interface for browsers on the same network (0 = off)")
     ap.add_argument("--rec-dir", default="",
                     help="folder for recordings (default /data/media/Recordings, else ~/Recordings)")
     ap.add_argument("--no-gamepad", action="store_true", help="don't look for a game controller (gamepad.py)")
@@ -2416,6 +2419,14 @@ def main():
             hub.start(pedal)
         except OSError as e:
             print(f"! remote API off: {e}")
+        if args.web_port:
+            try:
+                hub.web = web_server.WebServer(hub, web_auth.WebAuth(web_auth.WEB_PATH if not args.fake else None),
+                                               port=args.web_port).start()
+                hub.broadcast(hub.msg_web())
+                print(f"web interface: http://{hub.web.info()['host']}:{hub.web.port}")
+            except OSError as e:
+                print(f"! web interface off: {e}")
     start = next((i for i, p in enumerate(plugins) if args.plugin.lower() in (p.uri + p.name).lower()), 0)
     print(f"Found {len(plugins)} plugins: " + ", ".join(p.name for p in plugins))
     print(f"{sum(1 for p in store.slots if p)} presets in {args.presets}")
@@ -2496,6 +2507,8 @@ def main():
     finally:
         if pedal.rec_server:
             pedal.rec_server.stop()
+        if hub and hub.web:
+            hub.web.stop()
         if pedal.recorder and pedal.recorder.on:
             pedal.recorder.stop()            # finish the WAV file
         if gpio:
