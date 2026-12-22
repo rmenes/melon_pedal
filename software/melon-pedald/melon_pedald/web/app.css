@@ -158,6 +158,8 @@ dialog form { display: grid; gap: 14px; }
 dialog .foot { display: flex; justify-content: flex-end; gap: 8px; }
 .pick-list { overflow-y: auto; height: min(52dvh, 480px); display: grid; gap: 4px; align-content: start; }
 .pick-list button { display: flex; gap: 12px; align-items: center; text-align: left; background: var(--high); border-color: transparent; }
+.pick-list h3 { color: var(--sage); font-size: 14px; margin: 10px 0 2px; }
+.pick-list h3:first-child { margin-top: 0; }
 .pick-list button.cur { border-color: var(--lime); }
 .pick-list .tag { color: var(--lime); font-size: 13px; min-width: 44px; }
 .pick-list .cost { color: var(--sage); font-size: 14px; }

@@ -210,19 +210,22 @@ class Display:
                             [["1", "move · back"], ["2", "games"],
                              ["4", "push: edit" if pedal.sel else "push: add", True]]}
         else:
-            # one family at a time (families.py): knob 2 turns through Melon, Guitarix, TAP, Poly, ...
+            # one family at a time (families.py): knob 2 turns through Melon, Guitarix, TooB, ...
+            # inside it by type (fuzz, drive, amp, ...): knob 3 goes from type to type
             from .chain import CATEGORY_LABEL, category
-            from .families import FAMILY_LABEL, groups
+            from .families import FAMILY_LABEL, groups, types
             grp = groups(pedal.plugins)
             gi = next((g for g, (_, s, c) in enumerate(grp) if s <= pedal.sel < s + c), 0)
             fid, start, count = grp[gi] if grp else ("other", 0, 0)
+            typ, first, n_typ = next((t for t in types(pedal.plugins, start, count) if t[1] <= pedal.sel < t[1] + t[2]),
+                                     ("other", start, 0))
             rows = [{"n": f"{j + 1:02d}", "name": pl.name.replace("Melon ", "") if fid == "melon" else pl.name,
                      "meta": CATEGORY_LABEL.get(category(pl), "FX"),
                      "mark": "✓" if start + j == pedal.idx else ""}
                     for j, pl in enumerate(pedal.plugins[start:start + count])]
             lst = {"title": f"{FAMILY_LABEL.get(fid, 'Other')} · {gi + 1}/{len(grp)}",
-                   "right": f"{count} plugins",
-                   "hints": [["1", "move"], ["2", "family"], ["3", "add"], ["4", "replace", True]]}
+                   "right": f"{CATEGORY_LABEL.get(typ, 'FX')} {pedal.sel - first + 1}/{n_typ}",
+                   "hints": [["1", "move"], ["2", "family"], ["3", "type · add"], ["4", "replace", True]]}
             lst.update(rows=rows, selected=pedal.sel - start)
             self._send({"op": "update", "screen": "list", "list": lst})
             return
@@ -267,7 +270,7 @@ class Display:
                 ext = name.rsplit(".", 1)[-1].upper() if "." in name else ""
                 rows.append({"n": "", "name": library.title(name), "meta": ext,
                              "mark": "✓" if rel == current else ""})
-        title = here.rsplit("/", 1)[-1] if here else f"{library.LIB_PARAMS.get(c.short_id, '')} library"
+        title = here.rsplit("/", 1)[-1] if here else f"{library.kind_of(c) or ''} library"
         lst = {"title": title[:22], "right": f"{pedal.sel + 1}/{len(rows)}",
                "hints": [[str(fb["back"] + 1), "push: up" + (" · jump" if fb["jump"] == fb["back"] else "")],
                          [str(fb["jump"] + 1), "jump"] if fb["jump"] != fb["back"] else None,

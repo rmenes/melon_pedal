@@ -19,7 +19,7 @@ Browser:  turn A = move · press A = back · press B = next tab (presets > plugi
           the computer): press D = load (first row: save the block's sound as a new preset)
           · press C = overwrite the selected user preset with the block's sound
           plugins tab: press D = replace the selected block · press C = add as a new block
-                       turn B = family (Melon, Guitarix, TAP, Poly, ...) · turn A = move inside it
+                       turn B = family (Melon, Guitarix, TooB, ...) · turn C = type (fuzz, drive, amp, ...) · turn A = move
           games tab: turn A = choose · press D = play (Breakout, Tempest, Kaboom, Snake)
 Game:     (drawn by melon-display) turn any knob = move / steer · press B/C/D = start / pause / play again
           (Tempest: D = zapper) · press A = quit. Footswitch: tap = bypass, hold = tuner (ends the game)
@@ -219,6 +219,10 @@ class Pedal:
         b = block or self.block
         if player.is_transport(b.plugin, c):
             self._play_sent(b, value)
+        if c.kind == "path":
+            lib = self.lib_of(c)
+            rel = lib.path_at(int(value)) if lib else None
+            return self.engine.set_path(b.inst, c, str(lib.root / rel) if rel else "")
         return self.engine.set(b.inst, c, value)
 
     def notice(self, text):
@@ -341,9 +345,7 @@ class Pedal:
     # --- NAM / IR library (Melon NAM model_index, Melon Cab ir_index) ---
     def lib_of(self, c):
         """The Library behind control c, or None for an ordinary control."""
-        if c is None or c.kind not in ("param", "port"):
-            return None
-        kind = library.LIB_PARAMS.get(c.short_id)
+        kind = library.kind_of(c) if c is not None else None
         return self.libs.get(kind) if kind else None
 
     def lib_text(self, c, value):
@@ -364,7 +366,7 @@ class Pedal:
             self.send(c, float(library.NONE), b)   # same number: the plugin only reacts to a change
         b.values[c.key] = float(idx)
         b.files[c.key] = rel
-        ids = self.t3k.ids_of(library.LIB_PARAMS.get(c.short_id), rel) if (self.t3k and rel) else None
+        ids = self.t3k.ids_of(library.kind_of(c), rel) if (self.t3k and rel) else None
         if ids:
             b.t3k[c.key] = ids                  # stored with presets: the app can fetch the file again
         else:
@@ -381,6 +383,12 @@ class Pedal:
             lib.refresh()
         for c in lib_controls:
             rel = (files or {}).get(c.key)
+            if c.kind == "path" and rel is None:
+                if c.key in (files or {}):                # saved with "None": the plugin may start with a file
+                    self.set_file(c, None, b)
+                    continue
+                first = library.DEFAULT_FILES.get(c.key)
+                rel = first if self.lib_of(c).index_of(first) >= 0 else None
             if rel is None and values and float(values.get(c.key, -1)) >= 0:
                 rel = self.lib_of(c).path_at(int(float(values[c.key])))   # preset saved before "files"
             if rel != b.files.get(c.key) or (rel and b.values.get(c.key, -1) < 0):
@@ -740,7 +748,7 @@ class Pedal:
             if lib is None or not want or b.files.get(c.key) == want:
                 continue
             ids = (e.get("t3k") or {}).get(c.key) or {}
-            self.missing.append({"kind": library.LIB_PARAMS.get(c.short_id), "path": want, "block": b.inst,
+            self.missing.append({"kind": library.kind_of(c), "path": want, "block": b.inst,
                                  "key": c.key, "tone_id": ids.get("tone_id"), "model_id": ids.get("model_id")})
             print(f"! {b.short_name}: {want} is not on the pedal" + (" (TONE3000: the app can fetch it)" if ids else ""))
 
@@ -1269,6 +1277,10 @@ class Pedal:
                 if sel != self.sel:
                     self.sel = sel
                     self.show_menu()
+            elif self.tab == "plugins" and k == 1:
+                self.jump_rows(1 if delta > 0 else -1)
+            elif self.tab == "plugins" and k == 2:
+                self.jump_type(1 if delta > 0 else -1)
             return
         if self.mode == "save":
             if k == 0:
@@ -1832,6 +1844,14 @@ class Pedal:
             self.sel = max(0, min(len(rows) - 1, self.sel + 6 * step))
         self.show_menu()
 
+    def jump_type(self, step):
+        """Plugins tab: first plugin of the next / previous type (fuzz, drive, amp, ...) of the family (wraps)."""
+        _, start, count = next(g for g in families.groups(self.plugins) if g[1] <= self.sel < g[1] + g[2])
+        typ = families.types(self.plugins, start, count)
+        ti = next(t for t, (_, s, c) in enumerate(typ) if s <= self.sel < s + c)
+        self.sel = typ[(ti + step) % len(typ)][1]
+        self.show_menu()
+
     # --- audio inputs / outputs (any multi-channel interface) ---
     def io_options(self):
         """(input options, output options) for the interface JACK runs on (see audio_io.py)."""
@@ -1939,8 +1959,8 @@ class Pedal:
                 self.sel = sel
                 self.show_menu()
             return
-        if self.mode == "browse" and self.tab == "plugins" and k in (0, 1):
-            # plugins come in families (families.py): B picks the family, A moves inside it
+        if self.mode == "browse" and self.tab == "plugins" and k in (0, 1, 2):
+            # plugins come in families (families.py): B picks the family, C the type, A moves inside the family
             grp = families.groups(self.plugins)
             gi = next((g for g, (_, s, c) in enumerate(grp) if s <= self.sel < s + c), 0)
             if k == 1:
@@ -1948,6 +1968,12 @@ class Pedal:
                 if new == gi:
                     return
                 sel = grp[new][1]
+            elif k == 2:
+                typ = families.types(self.plugins, *grp[gi][1:])
+                _, s, c = typ[min(int(n * len(typ)), len(typ) - 1)]
+                if s <= self.sel < s + c:
+                    return
+                sel = s
             else:
                 _, s, c = grp[gi]
                 sel = s + min(int(n * c), c - 1)
@@ -2002,7 +2028,8 @@ class Pedal:
                     self.sel = 0
                 else:
                     self.sel = self.slot or 0
-                print(f"\n[ {self.tab} ]" + {"plugins": "  turn B = family · press D = replace the selected block · "
+                print(f"\n[ {self.tab} ]" + {"plugins": "  turn B = family · turn C = type · "
+                                                        "press D = replace the selected block · "
                                                         "press C = add as a new block",
                                              "pp": f"  {self.plugin.name}: press D = load · "
                                                    "press C = overwrite a user preset",

@@ -92,7 +92,7 @@ last (category PLAY), has its on/off, is saved in presets and scenes. See `softw
 - **Last message** on the app's MIDI screen shows what a button sends (type, number, value, channel, controller).
 
 **Browser:** turn A = move · press A = back · press B = presets → plugin presets → plugins → audio I/O → MIDI map → games · press D = load.
-In the **plugins** tab: press D = replace the selected block · press **C = add as a new block**
+In the **plugins** tab: turn B = maker · turn C = type (fuzz, drive, amp, ...) · press D = replace the selected block · press **C = add as a new block**
 (it goes to its category's place: Gate → Pitch/Synth → Comp → Drive → Amp → Cab → Mod → Delay → Reverb → EQ).
 **Save:** turn A = cursor · turn B = letter · turn C = slot (24 slots, 4 banks of 6) · press D = save · press A = cancel.
 

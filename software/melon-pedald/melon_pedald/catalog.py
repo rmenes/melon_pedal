@@ -9,6 +9,7 @@ import math
 import os
 from dataclasses import dataclass, field
 
+from . import library
 from .ttl import IRI, Graph
 
 LV2 = "http://lv2plug.in/ns/lv2core#"
@@ -18,6 +19,8 @@ DOAP = "http://usefulinc.com/ns/doap#"
 PATCH = "http://lv2plug.in/ns/ext/patch#"
 PPROP = "http://lv2plug.in/ns/ext/port-props#"
 UNITS = "http://lv2plug.in/ns/extensions/units#"
+ATOM_PATH = "http://lv2plug.in/ns/ext/atom#Path"
+MOD_FILE_TYPES = "http://moddevices.com/ns/mod#fileTypes"
 
 UNIT_SUFFIX = {
     "db": "dB", "hz": "Hz", "khz": "kHz", "mhz": "MHz", "ms": "ms", "s": "s",
@@ -37,6 +40,7 @@ DEFAULT_LV2_DIRS = [
 @dataclass
 class Control:
     kind: str          # "param" (LV2 parameter, patch_set) or "port" (control port, param_set)
+                       # or "path" (LV2 parameter that takes a file, patch_set with its path; see library.py)
     key: str           # parameter URI or port symbol
     label: str
     minimum: float
@@ -47,10 +51,12 @@ class Control:
     integer: bool = False
     logarithmic: bool = False
     choices: list = field(default_factory=list)   # [(value, label)] for enumerations
+    points: list = field(default_factory=list)    # [(value, label)] names for single spots of a range ("-INF")
+    lib: str = ""      # kind "path": which library its files come from (library.libraries())
 
     @property
     def short_id(self):
-        return self.key.rsplit(":", 1)[-1].rsplit("#", 1)[-1] if self.kind == "param" else self.key
+        return self.key.rsplit(":", 1)[-1].rsplit("#", 1)[-1] if self.kind != "port" else self.key
 
     def to_norm(self, value):
         if self.choices:
@@ -79,7 +85,7 @@ class Control:
         return bool(self.choices) or self.toggled
 
     def format(self, value):
-        for v, lab in self.choices:
+        for v, lab in self.choices or self.points:
             if abs(v - value) < 1e-6:
                 return lab
         if self.toggled:
@@ -143,15 +149,18 @@ def _control(g, node, kind, key, label):
     choices.sort()
     lo = _num(g.value(node, IRI(LV2 + "minimum")), 0.0)
     hi = _num(g.value(node, IRI(LV2 + "maximum")), 1.0)
-    enum = IRI(LV2 + "enumeration") in props
+    # Scale points make a list to pick from when the plugin says so, or when they cover the whole range;
+    # else they only name spots of an ordinary knob (TooB: "-INF" at the bottom of a volume).
+    enum = IRI(LV2 + "enumeration") in props or {lo, hi} <= {v for v, _ in choices}
     return Control(
         kind=kind, key=key, label=str(label), minimum=lo, maximum=hi,
-        default=_num(g.value(node, IRI(LV2 + "default")), lo),
+        default=min(max(_num(g.value(node, IRI(LV2 + "default")), lo), min(lo, hi)), max(lo, hi)),
         unit=unit_txt,
         toggled=IRI(LV2 + "toggled") in props,
         integer=IRI(LV2 + "integer") in props,
         logarithmic=IRI(PPROP + "logarithmic") in props,
-        choices=choices if (enum or choices) else [],
+        choices=choices if enum else [],
+        points=[] if enum else choices,
     )
 
 
@@ -190,15 +199,22 @@ def load_bundle(path):
                 label = g.value(port, IRI(LV2 + "name"), sym)
                 if not _hidden(sym, label):
                     ports.append((idx, _control(g, port, "port", sym, label)))
-        params, readout = [], ""
+        params, paths, readout = [], [], ""
         for p in g.objects(uri, IRI(PATCH + "writable")):
             if str(p).rsplit(":", 1)[-1] == "readout":
                 readout = str(p)          # output, not a knob
                 continue
             label = g.value(p, IRI(RDFS + "label"), p.rsplit(":", 1)[-1])
+            if IRI(ATOM_PATH) in g.objects(p, IRI(RDFS + "range")):
+                kind = library.path_kind(str(g.value(p, IRI(MOD_FILE_TYPES), "")))
+                if kind:                  # no library for its files: nothing to choose from
+                    paths.append((g.first_seen.get(p, 1e9), Control(
+                        "path", str(p), str(label), -1.0, float(library.MAX_INDEX), -1.0, integer=True, lib=kind)))
+                continue
             if not _hidden(p, label):
                 params.append((g.first_seen.get(p, 1e9), _control(g, p, "param", str(p), label)))
-        controls = [c for _, c in sorted(ports, key=lambda t: t[0])]
+        controls = [c for _, c in sorted(paths, key=lambda t: t[0])]     # the file first: it matters most
+        controls += [c for _, c in sorted(ports, key=lambda t: t[0])]
         controls += [c for _, c in sorted(params, key=lambda t: t[0])]
         plugins.append(Plugin(
             uri=str(uri), name=str(name), bundle=path,

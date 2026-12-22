@@ -23,8 +23,11 @@
 | Multi Delay, Shifter, Simple Gate | Yes (knobs, presets) | — |
 | Tuner | Audio (pass-through / mute) and its settings | The note and cents are not sent to the host, so the LCD and app can't show them yet |
 
-## Third-party plugins (Guitarix, TAP, Poly, ...)
+## Third-party plugins (Guitarix, GxPlugins, TooB, TAP, Poly, ...)
 
 Prebuilt arm64 bundles live in `other_lv2/` at the repo root. `install-other-plugins.sh [folder]` installs them to
-`~/.lv2` (plus `libzita-resampler1` and `libfftw3-single3`, which some Guitarix plugins need); then
-`sudo systemctl restart melon-modhost`. The pedal groups them by family: see `docs/plugin-families.md`.
+`~/.lv2` (plus `libzita-resampler1` and `libfftw3-single3`, which some Guitarix plugins need) and downloads
+[ToobAmp](https://github.com/rerdavies/ToobAmp)'s official package; then
+`sudo systemctl restart melon-modhost`. The pedal groups them by family and type: see `docs/plugin-families.md`.
+
+`build-gxplugins.sh` builds the GxPlugins bundles of `other_lv2/` again from source (on the Pi or cross-compiled).

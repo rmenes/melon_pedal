@@ -637,11 +637,15 @@ def footer(c, hints):
     c.rect(0, 218, W, 1, fill=RULE)
     f, fb = font("barlow", 600, 12), font("barlow", 700, 10)
     n = len(hints)
+    widths = [14 + 4 + c.textw(str(h[1]), f) for h in hints]
+    gap = (W - 16 - sum(widths)) / max(1, n - 1)          # four hints: the same space between all of them
     for i, h in enumerate(hints):
         num, text = str(h[0]), str(h[1])
         col = LIME if len(h) > 2 and h[2] else SAGE
-        w = 14 + 4 + c.textw(text, f)
+        w = widths[i]
         x = 8 if i == 0 else W - 8 - w if i == n - 1 else (W - w) / 2
+        if n > 3:
+            x = 8 + sum(widths[:i]) + i * gap
         c.circle(x + 7, 229, 6.25, outline=col, width=1.5)
         c.center(x + 7, 229, num, fb, col)
         c.text(x + 18, 233.5, text, f, SAGE)

@@ -95,8 +95,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
 
   pedal -> app   {"ev": ...}
     hello        {"ev":"hello","proto":1,"name":"Melon Pedal","version":"0.5","features":["chain","audio","split"]}
-    plugins      {"ev":"plugins","list":[{"i","name","uri","n","cat","tag","fam","fam_label","cost"(,"cost_light")}],
-                  "current":i,"families":[{"id","label","n"}]}   (list sorted by family, then name)
+    plugins      {"ev":"plugins","list":[{"i","name","uri","n","cat","tag","type","fam","fam_label","cost"(,"cost_light")}],
+                  "current":i,"families":[{"id","label","n"}],"types":["gate",...]}   (list sorted by family, type, name)
                  cost = DSP % one new block of it adds before the 1.1 chain factor (Melon NAM: with a model
                  at Full; cost_light = at Light)
     presets      {"ev":"presets","bank_size":6,"slots":[null | {"name","plugin_name","plugin"}]}
@@ -377,18 +377,19 @@ class RemoteHub:
 
     def msg_plugins(self):
         p = self.pedal
+        from .chain import CATEGORY_ORDER
         from .families import FAMILY_LABEL, groups
-        return {"ev": "plugins", "current": p.idx,
+        return {"ev": "plugins", "current": p.idx, "types": CATEGORY_ORDER + ["other", "tuner"],
                 "list": [self._plugin_entry(i, pl) for i, pl in enumerate(p.plugins)],
                 "families": [{"id": f, "label": FAMILY_LABEL.get(f, "Other"), "n": c} for f, _, c in groups(p.plugins)]}
 
     def _plugin_entry(self, i, pl):
-        from .chain import CATEGORY_LABEL, NAM_COST, Block, _slug, category
+        from .chain import CATEGORY_LABEL, CATEGORY_NAME, NAM_COST, Block, _slug, category
         cat = category(pl)
         from .families import FAMILY_LABEL, family
         fam = pl.family or family(pl.uri)
         d = {"i": i, "name": pl.name, "uri": pl.uri, "n": len(pl.controls), "cat": cat,
-             "tag": CATEGORY_LABEL.get(cat, "FX"), "fam": fam, "fam_label": FAMILY_LABEL.get(fam, "Other")}
+             "tag": CATEGORY_LABEL.get(cat, "FX"), "type": CATEGORY_NAME.get(cat, "Other"), "fam": fam, "fam_label": FAMILY_LABEL.get(fam, "Other")}
         if _slug(pl.uri) == "nam":
             d.update(cost=NAM_COST["full"], cost_light=NAM_COST["light"])
         else:
@@ -642,8 +643,8 @@ class RemoteHub:
                 "current": cur, "total": len(lib.files)}
 
     def _lib_name(self, c):
-        from .library import LIB_PARAMS
-        return LIB_PARAMS.get(c.short_id) if self.pedal.lib_of(c) is not None else None
+        from .library import kind_of
+        return kind_of(c) if self.pedal.lib_of(c) is not None else None
 
     def msg_state(self):
         p = self.pedal

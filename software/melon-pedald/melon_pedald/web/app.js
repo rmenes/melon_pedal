@@ -431,22 +431,33 @@ function drawChain() {
 
 function pickPlugin(title, choose, replaces = 0) {
   const fams = S.plugins?.families || [], dsp = S.state.dsp || {};
-  let fam = "", text = "";
+  let fam = "", type = "", text = "";
   dialog(".big", (close) => {
-    const list = h("div.pick-list"), chips = h("div.chips");
+    const list = h("div.pick-list"), chips = h("div.chips", { role: "group", "aria-label": "Maker" });
+    const types = h("div.chips.types", { role: "group", "aria-label": "Type" });
+    const chip = (label, on, go) => h("button", { type: "button", "aria-pressed": String(on), onclick: () => { go(); fill(); } }, label);
     const search = h("input", { placeholder: "Search plugins", "aria-label": "Search plugins", oninput: () => { text = search.value.toLowerCase(); fill(); } });
     const fits = (cost) => Math.max(dsp.predicted || 0, dsp.peak || 0) - 1.1 * replaces + 1.1 * cost <= (dsp.limit || 85);
     const fill = () => {
-      chips.replaceChildren(...[{ id: "", label: "All" }, ...fams].map((f) => h("button", { type: "button", "aria-pressed": String(f.id === fam), onclick: () => { fam = f.id; fill(); } }, f.label)));
-      const hits = S.plugins.list.filter((p) => (!fam || p.fam === fam) && `${p.name} ${p.tag}`.toLowerCase().includes(text));
-      list.replaceChildren(...hits.map((p) => h("button", { type: "button", onclick: () => { close(); choose(p.i); } },
+      const mine = S.plugins.list.filter((p) => !fam || p.fam === fam);
+      const found = new Map(mine.map((p) => [p.cat, p.type || p.tag]));      // the types this maker has, in chain order
+      const cats = (S.plugins.types || [...found.keys()]).filter((c) => found.has(c));
+      if (type && !found.has(type)) type = "";
+      chips.replaceChildren(...[{ id: "", label: "All makers" }, ...fams].map((f) => chip(f.label, f.id === fam, () => { fam = f.id; })));
+      types.replaceChildren(...["", ...cats].map((c) => chip(c ? found.get(c) : "All types", c === type, () => { type = c; })));
+      const hits = mine.filter((p) => (!type || p.cat === type) && `${p.name} ${p.tag} ${p.type || ""}`.toLowerCase().includes(text));
+      const head = (p, i) => {                       // a heading where the maker or the type changes
+        const name = (q) => q && [!fam && q.fam_label, !type && (q.type || q.tag)].filter(Boolean).join(" · ");
+        return name(p) && name(p) !== name(hits[i - 1]) ? h("h3", null, name(p)) : null;
+      };
+      list.replaceChildren(...hits.flatMap((p, i) => [head(p, i), h("button", { type: "button", onclick: () => { close(); choose(p.i); } },
         h("span.tag", null, p.tag), h("span.grow", null, p.name),
         h("span.cost.num", { class: fits(p.cost_light ?? p.cost) ? "" : "warn" },
-          `DSP ${p.cost_light !== undefined ? `${p.cost_light} to ` : ""}${p.cost} %${fits(p.cost_light ?? p.cost) ? "" : ", too much"}`))));
+          `DSP ${p.cost_light !== undefined ? `${p.cost_light} to ` : ""}${p.cost} %${fits(p.cost_light ?? p.cost) ? "" : ", too much"}`))]).filter(Boolean));
       if (!hits.length) list.append(h("p.hint", null, "No plugin matches."));
     };
     fill();
-    return h("form", { onsubmit: (e) => e.preventDefault() }, h("h2", null, title), search, chips, list,
+    return h("form", { onsubmit: (e) => e.preventDefault() }, h("h2", null, title), search, chips, types, list,
       h("div.foot", null, h("button.quiet", { type: "button", onclick: close }, "Close")));
   });
 }

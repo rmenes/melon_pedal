@@ -72,9 +72,10 @@ data class PluginInfo(
     val name: String,
     val uri: String,
     val count: Int,
-    val cat: String = "",            // category: gate, pitch, dynamics, drive, amp, cab, mod, delay, reverb, eq, other
+    val cat: String = "",            // category: gate, pitch, dynamics, fuzz, drive, amp, cab, mod, delay, reverb, eq, other
     val tag: String = "",            // short label as on the LCD chain strip ("DRIVE", "MOD", …)
-    val fam: String = "",            // family: melon, guitarix, tap, poly, infamous, other ("" = older pedal)
+    val type: String = "",           // the category in words ("Drive", "Modulation"); "" = older pedal
+    val fam: String = "",            // family: melon, guitarix, gxplugins, toob, tap, ... ("" = older pedal)
     val famLabel: String = "",       // "Melon", "Guitarix", "TAP", "Poly", …
     val cost: Float? = null,         // DSP % one new block adds (before the 1.1 chain factor); NAM: at Full
     val costLight: Float? = null,    // Melon NAM at Model Size Light
@@ -815,7 +816,7 @@ object Protocol {
                     val p = arr.getJSONObject(it)
                     PluginInfo(
                         p.optInt("i", it), p.optString("name"), p.optString("uri"), p.optInt("n"),
-                        cat = p.optString("cat"), tag = p.optString("tag"),
+                        cat = p.optString("cat"), tag = p.optString("tag"), type = p.optString("type"),
                         fam = p.optString("fam"), famLabel = p.optString("fam_label"),
                         cost = optFloat(p, "cost"), costLight = optFloat(p, "cost_light"),
                     )
