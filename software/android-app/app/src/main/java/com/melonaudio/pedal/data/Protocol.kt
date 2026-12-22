@@ -305,6 +305,19 @@ data class MissingFile(val kind: String, val path: String, val toneId: Long?, va
 /** A TONE3000 download the pedal is doing (ev "t3k"). state: downloading / done / error. */
 data class T3kDownload(val modelId: String, val state: String, val path: String, val kind: String, val msg: String?)
 /** Preset level and level meter state (ev "level", melon_pedald/level_meter.py). */
+/**
+ * The pedal's web interface (ev "web"): the editor in a browser on the same network. [isDefault] = the password is
+ * still the first one (melon). [result] answers a password change.
+ */
+data class WebState(
+    val on: Boolean = false,
+    val user: String = "melon",
+    val isDefault: Boolean = false,
+    val url: String = "",                 // http://melon-pedal.local:8080
+    val urls: List<String> = emptyList(), // the same by IP address, for phones that don't find .local names
+    val result: WifiResult? = null,
+)
+
 data class LevelState(
     val level: Float = 0f,                 // the preset's level (dB); save the preset to keep it
     val available: Boolean = false,        // melon-mix runs: meter / check / level work
@@ -446,6 +459,8 @@ data class PedalState(
     val levelState: LevelState = LevelState(),
     val live: LiveLevels? = null,
     val levelCheck: LevelCheck? = null,
+    val webSupported: Boolean = false,        // pedal has the web interface (hello "features": "web")
+    val web: WebState? = null,
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -645,6 +660,9 @@ object Protocol {
         return n
     }
 
+    fun getWeb() = op("get").put("what", "web").toString()
+    fun webPassword(password: String) = op("web_password").put("password", password).toString()
+
     fun wifiStatus() = op("wifi_status").toString()
     fun wifiScan() = op("wifi_scan").toString()
     fun wifiConnect(ssid: String, password: String?, hidden: Boolean) =
@@ -788,7 +806,8 @@ object Protocol {
                        bufferSupported = s.bufferSupported || has("buffer"),
                        t3kSupported = s.t3kSupported || has("t3k"),
                        midiSupported = s.midiSupported || has("midi"),
-                       levelsSupported = s.levelsSupported || has("levels"))
+                       levelsSupported = s.levelsSupported || has("levels"),
+                       webSupported = s.webSupported || has("web"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -1058,6 +1077,15 @@ object Protocol {
                 )))
             }
             "bypass" -> s.copy(bypass = o.optBoolean("on"))
+            "web" -> s.copy(
+                webSupported = true,
+                web = WebState(
+                    on = o.optBoolean("on"), user = o.optString("user", "melon"), isDefault = o.optBoolean("default"),
+                    url = if (o.has("host")) "http://${o.optString("host")}:${o.optInt("port")}" else "",
+                    urls = strings(o.optJSONArray("urls")).filterNotNull(),
+                    result = o.optJSONObject("result")?.let { WifiResult(it.optBoolean("ok"), it.optString("msg")) },
+                ),
+            )
             "wifi" -> s.copy(wifi = applyWifi(s.wifi, o))
             "midi" -> s.copy(midiSupported = true, midi = applyMidi(s.midi, o))
             "level" -> s.copy(

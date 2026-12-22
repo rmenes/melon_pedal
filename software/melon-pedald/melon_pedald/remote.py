@@ -1,4 +1,4 @@
-"""Remote-control API for apps: the Bluetooth bridge (melon-ble) today, the web UI later.
+"""Remote-control API for apps: the Bluetooth bridge (melon-ble) and the web interface (web_server.py).
 
 JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
 
@@ -90,6 +90,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     level_cancel {"op":"level_cancel"}
     level_set    {"op":"level_set","db":-3.5}                the preset's level (save the preset to keep it)
     level_lcd    {"op":"level_lcd","on":true}                IN / OUT meter in the LCD header (until the pedal restarts)
+    web_password {"op":"web_password","password":"..."}      new password of the web interface (web_auth.py); not from
+                                                             the web itself, which asks for the current one -> ev "web"
 
   pedal -> app   {"ev": ...}
     hello        {"ev":"hello","proto":1,"name":"Melon Pedal","version":"0.5","features":["chain","audio","split"]}
@@ -175,6 +177,10 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     buffer       {"ev":"buffer","period":256,"nperiods":3,"rate":48000,"latency_ms":21.3,"card":"Sono",
                   "options":{"periods":[...],"nperiods":[2,3]}}
     t3k          {"ev":"t3k","state":"downloading"|"done"|"error","model_id","tone_id","path","kind","msg"}
+    web          {"ev":"web","on":true,"user":"melon","default":true,"port":8080,"host":"melon-pedal.local",
+                  "urls":["http://192.168.1.40:8080"]}       the web interface (on false = switched off; then no other
+                                                             fields); default = the password is still the first one;
+                                                             "result":{"ok","msg"} answers a web_password
     error        {"ev":"error","msg":"..."}
 
 `gen` goes up every time another block is selected or the selected block gets another plugin,
@@ -208,7 +214,7 @@ PROTO = 1
 VERSION = "0.6"
 FEATURES = ["chain", "audio", "split", "plugin_presets", "hw", "rec", "rec_download", "rec_delete",
             "scenes", "timing", "clip", "pc", "trails", "buffer", "t3k", "seamless", "midi", "levels",
-            "player", "midi_edit"]
+            "player", "midi_edit", "web"]
 HW_WATCH_SECONDS = 120
 
 
@@ -302,6 +308,7 @@ class RemoteHub:
         self._scenes_sig = None
         self._mode_sent = None
         self.wifi = None
+        self.web = None              # web_server.WebServer (main() makes it) or None
         self.hw_watch_until = 0.0    # apps get ev "hw_input" until then (Setup screen open)
 
     # ------------------------------------------------------------------ setup
@@ -328,8 +335,7 @@ class RemoteHub:
             sock, addr = srv.accept()
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             client = _Client(sock, addr)
-            with self.clients_lock:
-                self.clients.append(client)
+            self.add_client(client)
             threading.Thread(target=client.writer, daemon=True).start()
             threading.Thread(target=self._reader, args=(client,), daemon=True).start()
 
@@ -351,9 +357,16 @@ class RemoteHub:
             pass
         finally:
             client.close()
-            with self.clients_lock:
-                if client in self.clients:
-                    self.clients.remove(client)
+            self.remove_client(client)
+
+    def add_client(self, client):
+        with self.clients_lock:
+            self.clients.append(client)
+
+    def remove_client(self, client):
+        with self.clients_lock:
+            if client in self.clients:
+                self.clients.remove(client)
 
     # ------------------------------------------------------------ messages out
     def broadcast(self, msg):
@@ -459,6 +472,9 @@ class RemoteHub:
         p = self.pedal
         return {"ev": "hw", **p.hw.to_dict(), "encoders": len(p.hw.knobs), "gpio": bool(p.gpio_ok),
                 "themes": [{"key": k, "name": n} for k, n in hardware.THEMES]}
+
+    def msg_web(self):
+        return {"ev": "web", "on": True, **self.web.info()} if self.web else {"ev": "web", "on": False}
 
     def msg_midi(self):
         p = self.pedal
@@ -715,6 +731,8 @@ class RemoteHub:
                 with p.lock:
                     client.send(self.msg_midi())
             return self.bt.request(op, msg)
+        if op == "web_password":          # hashing takes a moment on the Pi: not under the pedal lock
+            return self._web_password(client, msg)
         try:
             with p.lock:
                 if op not in PASSIVE_OPS:
@@ -726,7 +744,7 @@ class RemoteHub:
                     for make in (self.msg_plugins, self.msg_presets, self.msg_plugin, self.msg_state,
                                  self.msg_audio, self.msg_split, self.msg_pp, self.msg_hw, self.msg_rec,
                                  self.msg_scenes, self.msg_buffer, self.msg_midi,
-                                 self.msg_level, self.msg_player):
+                                 self.msg_level, self.msg_player, self.msg_web):
                         try:
                             client.send(make())
                         except Exception as e:
@@ -737,7 +755,8 @@ class RemoteHub:
                               "plugin": self.msg_plugin, "state": self.msg_state, "audio": self.msg_audio,
                               "split": self.msg_split, "pp": self.msg_pp, "hw": self.msg_hw,
                               "rec": self.msg_rec, "scenes": self.msg_scenes, "buffer": self.msg_buffer,
-                              "midi": self.msg_midi, "level": self.msg_level, "player": self.msg_player}
+                              "midi": self.msg_midi, "level": self.msg_level, "player": self.msg_player,
+                              "web": self.msg_web}
                     for k, make in makers.items():
                         if what in ("all", k):
                             client.send(make())
@@ -897,6 +916,17 @@ class RemoteHub:
         except Exception as e:      # a bad message must never take the pedal down
             print(f"! remote {op}: {e}")
             client.send({"ev": "error", "msg": f"{op}: {e}"})
+
+    def _web_password(self, client, msg):
+        try:
+            if self.web is None:
+                raise ValueError("the web interface is switched off")
+            self.web.set_password(msg.get("password"))
+        except ValueError as e:
+            return client.send({**self.msg_web(), "result": {"ok": False, "msg": str(e)}})
+        print("  web interface: password changed (app)")
+        self.broadcast(self.msg_web())
+        client.send({**self.msg_web(), "result": {"ok": True, "msg": "Password changed. Browsers must sign in again."}})
 
     def _scene(self, op, msg):
         p = self.pedal
