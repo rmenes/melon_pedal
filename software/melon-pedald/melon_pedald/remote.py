@@ -147,6 +147,7 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                   "files":["JCM800.nam",...],"current":"Marshall/JCM800.nam"|null,"total":24}
     midi         {"ev":"midi","ports":[{"addr":"20:0","name":"Nexfoot MIDI","bt":false}],
                   "rules":[...as in midi_map_set],"actions":[["preset_next","Next preset"],...],"slots":24,
+                  "builtin":[{"type":"cc","num":57,"trigger":"CC 57","text":"Turn knob 1","src":"NexFoot"},...],
                   "rev":7,"action_info":{"param":{"args":[{"key":"plugin","kind":"plugin","label":"Plugin"},...],
                   "cc_only":true},...},
                   "saved":[...],"found":[...],"bt":{...},"busy":...,"result":...}
@@ -154,7 +155,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  fields only when they change (see bt_midi.py)
                  each rule also has "text" ("Delay 2290: Mix 0-100%") and "unused" (true = an earlier rule takes
                  the same message); both are ignored when sent back. action_info = the rule fields each action needs
-                 and what to choose from (midi_map.ACTION_ARGS)
+                 and what to choose from (midi_map.ACTION_ARGS). builtin = what MIDI does without a rule (to show,
+                 not to edit): the NexFoot's knobs, and Program Changes no rule takes (num -1, the hw "pc" setting)
     midi_params  {"ev":"midi_params","plugin":"https://...","name":"Melon Delay 2290",
                   "params":[{"key":"https://...:mix","l":"Mix"},...]}
     level        {"ev":"level","level":-3.5,"available":true,"why":"","lcd":false,"checking":false,
@@ -466,7 +468,7 @@ class RemoteHub:
              "ports": [{"addr": a, "name": n, "bt": n in saved_ports} for a, n in sorted(p.midi_ports.items())],
              "rules": [{**r, "text": p.midi_text(r), "unused": p.midi_map.shadowed(i)}
                        for i, r in enumerate(p.midi_map.to_list())],
-             "rev": p.midi_map.rev, "action_info": midi_map.action_info(), "actions": [[k, v] for k, v in midi_map.ACTIONS.items()],
+             "builtin": p.midi_builtin(), "rev": p.midi_map.rev, "action_info": midi_map.action_info(), "actions": [[k, v] for k, v in midi_map.ACTIONS.items()],
              "slots": SLOTS}
         if bt:
             d.update(saved=bt.saved, bt=bt.bt)
@@ -575,6 +577,8 @@ class RemoteHub:
             else:
                 p.show_menu()
         self.broadcast(self.msg_hw())
+        if "pc" in msg or msg.get("reset"):
+            p.midi_map_changed()                  # the MIDI lists show what Program Changes do
 
     def _player_set(self, msg):
         from . import player

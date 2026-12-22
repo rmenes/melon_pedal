@@ -226,6 +226,22 @@ fun MidiScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
                     TextButton(onClick = { resetAsk = true }) { Text("Reset", color = Melon.sage) }
                 }
             }
+
+            // ---- what the pedal does without any rule
+            if (m.builtin.isNotEmpty()) {
+                item { Section("Built in") }
+                item {
+                    Hint("Always there, can't be edited here. What Program Changes without a rule do is set on the " +
+                             "Setup screen (MIDI Program Change).")
+                }
+            }
+            items(m.builtin) { b ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
+                    Text(listOf(b.src, b.trigger).filter { it.isNotEmpty() }.joinToString(" · "),
+                         color = Melon.dim, fontSize = 13.sp)
+                    Text("→ " + b.text, color = Melon.sage, fontSize = 15.sp)
+                }
+            }
         }
     }
 
