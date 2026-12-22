@@ -226,6 +226,22 @@ The reading comes from the plugin's read-only `readout` parameter (detected Hz),
 passes to its **feedback port** (`mod-host -f 5556`; the controller uses `--port` + 1,
 change with `--feedback-port`). The log says `tuner: readings arriving from mod-host` once it works.
 
+## Web interface (`web_server.py`, `web_auth.py`, `web/`)
+
+Open **http://melon-pedal.local:8080** in a browser on the same network (or the pedal's IP address: the app shows both
+under Setup › Web interface). Username **melon**, first password **melon**. Pages: Sound (chain, knobs, plugin presets,
+scenes, level), Presets, MIDI (the MIDI map with learn, Bluetooth controllers), Recordings (record, download, player)
+and Setup (audio, levels, footswitches, screen, knobs, split output, password). It stays in step with the pedal, the
+app and other browsers.
+
+- **Password:** change it on the Setup page (asks for the current one) or in the app (doesn't, so that is the way back
+  in when it is forgotten). Other browsers are signed out. Stored as a salted hash in `~/.config/melon-pedald/web.json`;
+  deleting that file and restarting goes back to melon / melon.
+- **Plain HTTP:** the password and everything else cross the network unencrypted. Use it on networks you trust, don't
+  forward the port to the internet and don't reuse a password. Wi-Fi settings and TONE3000 downloads are only in the app.
+- `--web-port 0` in `PEDALD_ARGS` switches it off, another number moves it. No extra packages, no build step.
+- Try it without a pedal: `python3 -m melon_pedald --fake --stdin --no-gpio --no-lcd --lv2-dir ../../other_lv2`
+
 ## Remote API (phone app over Bluetooth)
 
 The controller listens on **127.0.0.1:5601** (local only) for apps: one JSON object per line.
