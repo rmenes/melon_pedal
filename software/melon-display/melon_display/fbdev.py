@@ -45,6 +45,13 @@ class FrameBuffer:
         except (IndexError, ValueError):
             self.fw, self.fh = vw, vh
         self.width, self.height = 320, 240           # what the UI draws
+        # fbtft SPI panels (fb_ili9486, ...) send every line that was written, and a full 480x320 frame
+        # takes about 80 ms at 32 MHz: write only the lines that changed there. Their memory is normal RAM,
+        # so it is cheap to read back (a PC's video memory isn't).
+        try:
+            self.spi = _read(os.path.join(sysd, "name")).startswith("fb_")
+        except OSError:
+            self.spi = False
 
         if scale <= 0:
             s = min(self.fw / 320, self.fh / 240)
@@ -86,13 +93,22 @@ class FrameBuffer:
 
     def _blit(self, px):
         b0 = self.x0 * self.Bpp
-        self.mem[self.y0:self.y0 + self.sh, b0:b0 + self.sw * self.Bpp] = px
+        if self.spi:
+            want = np.repeat(self._border, self.fh, axis=0)      # with the margins: the console may write there
+            want[self.y0:self.y0 + self.sh, b0:b0 + self.sw * self.Bpp] = px
+            area = self.mem[:self.fh, :self.fw * self.Bpp]
+            rows = np.flatnonzero((area != want).any(axis=1))
+            if rows.size:
+                area[rows] = want[rows]
+        else:
+            self.mem[self.y0:self.y0 + self.sh, b0:b0 + self.sw * self.Bpp] = px
 
     def _refresh(self):
         while not self._stop.wait(0.5):
             with self._lock:
                 if self._last is not None:
-                    self.clear()
+                    if not self.spi:                  # clearing would send the whole panel again
+                        self.clear()
                     self._blit(self._last)
 
     def show(self, img, x=0, y=0):
