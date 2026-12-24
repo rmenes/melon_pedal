@@ -112,6 +112,7 @@ fun HardwareScreen(
         LazyColumn(Modifier.weight(1f)) {
             onLevels?.let { open -> item { LevelsCard(s, open) } }
             onMidi?.let { open -> item { MidiControllersCard(s, open) } }
+            if (s.webSupported) item { WebCard(s.web, vm) }
             item { ScreenCard(h) { vm.setFlip(it) } }
             if (h.theme != null && h.themes.isNotEmpty()) {
                 item { ThemeCard(h, onPick = { vm.setTheme(it) }, onPreview = { vm.previewBoot() }, onGame = { vm.playGame(it) }) }

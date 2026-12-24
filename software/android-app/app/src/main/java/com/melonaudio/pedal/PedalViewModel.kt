@@ -475,8 +475,26 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
     fun midiForget(mac: String) = ble.send(Protocol.midiForget(mac))
     fun clearMidiResult() = _state.update { it.copy(midi = it.midi.copy(result = null)) }
 
-    /** Show every PC / CC the pedal receives (ev "midi_in"); the pedal stops by itself after 2 minutes. */
-    fun midiWatch(on: Boolean) = ble.send(Protocol.midiWatch(on))
+    /** Show every PC / CC the pedal receives (ev "midi_in"); the pedal stops by itself after 2 minutes.
+     *  [learn]: for 20 s the messages only report and do nothing on the pedal (a rule is being edited). */
+    fun midiWatch(on: Boolean, learn: Boolean = false) = ble.send(Protocol.midiWatch(on, learn))
+
+    /** What a MIDI rule can move in a plugin (ev "midi_params" -> MidiState.params). */
+    fun midiParams(plugin: String) = ble.send(Protocol.midiParams(plugin))
+
+    /** Save one rule ([i] null = a new one). The pedal refuses it when the map changed since we last saw it. */
+    fun saveMidiRule(i: Int?, rule: MidiRule) {
+        val m = _state.value.midi
+        val rev = m.rev
+        if (rev != null) ble.send(Protocol.midiRuleSet(i, rule, rev))
+        else setMidiRules(if (i == null) m.rules + rule else m.rules.mapIndexed { j, r -> if (j == i) rule else r })
+    }
+    fun deleteMidiRule(i: Int) {
+        val m = _state.value.midi
+        val rev = m.rev
+        if (rev != null) ble.send(Protocol.midiRuleDelete(i, rev))
+        else setMidiRules(m.rules.filterIndexed { j, _ -> j != i })
+    }
 
     /** Replace the pedal's MIDI map; the pedal answers with the saved map (ev "midi"). */
     fun setMidiRules(rules: List<MidiRule>) {
@@ -484,6 +502,12 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
         ble.send(Protocol.midiMapSet(rules))
     }
     fun resetMidiRules() = ble.send(Protocol.midiMapReset())
+
+    // ---------------------------------------------------------- web interface
+    fun webRefresh() = ble.send(Protocol.getWeb())
+    /** New password of the pedal's web interface; the answer comes back as WebState.result. */
+    fun setWebPassword(password: String) = ble.send(Protocol.webPassword(password))
+    fun clearWebResult() = _state.update { it.copy(web = it.web?.copy(result = null)) }
 
     // ------------------------------------------------------------------ Wi-Fi
     fun wifiRefresh() = ble.send(Protocol.wifiStatus())

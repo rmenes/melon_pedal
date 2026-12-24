@@ -32,6 +32,7 @@ NAM_EXTS = frozenset({"nam", "aidax", "json"})
 IR_EXTS = frozenset({"wav", "aif", "aiff", "flac"})
 
 REC_EXTS = frozenset({"wav"})
+ML_EXTS = frozenset({"json"})       # TooB ML Amplifier's own model format
 
 NAM_PARAM = "https://github.com/melon-audio/melon-nam:model_index"
 IR_PARAM = "https://github.com/melon-audio/melon-cab:ir_index"
@@ -105,6 +106,30 @@ class Library:
 # parameter short id -> library folder name (see Pedal.lib_of)
 LIB_PARAMS = {"model_index": "NAM", "ir_index": "IR", "take_index": "REC"}
 
+# File parameters of other makers' plugins (Control.kind "path"): the plugin gets the file's full path instead of
+# a position in the list. The pedal still counts in positions, so everything else treats both kinds alike.
+PATH_TYPES = (("nam", "NAM"), ("mlmodels", "ML"), ("ir", "IR"))     # mod:fileTypes -> library, first match
+
+# What a freshly added plugin starts with, when the file is there (install-other-plugins.sh copies them):
+# TooB Cab IR is silent without a file, and TooB's reverbs start on this room by themselves.
+DEFAULT_FILES = {
+    "http://two-play.com/plugins/toob-cab-ir#impulseFile": "TooB Cab/Vintage US 001.wav",
+    "http://two-play.com/plugins/toob-impulse#impulseFile": "TooB Reverb/Genesis 6 Studio Live Room.wav",
+}
+
+
+def path_kind(file_types: str) -> str:
+    """Library for a file parameter from its mod:fileTypes ("nam,nammodel" -> "NAM"), or "" if none fits."""
+    types = {t.strip().lower() for t in file_types.split(",")}
+    return next((kind for t, kind in PATH_TYPES if t in types), "")
+
+
+def kind_of(c) -> str | None:
+    """Library name ("NAM", "IR", ...) of control c, or None for an ordinary control."""
+    if c.kind == "path":
+        return c.lib or None
+    return LIB_PARAMS.get(c.short_id) if c.kind in ("param", "port") else None
+
 
 def rec_root() -> Path:
     """The recorder's takes, as Melon Player looks for them: <media>/Recordings, else ~/Recordings."""
@@ -114,9 +139,10 @@ def rec_root() -> Path:
 
 
 def libraries() -> dict[str, Library]:
-    """{"NAM": Library, "IR": Library, "REC": Library}, scanned once; call refresh() to pick up new files."""
+    """{"NAM": Library, "IR": Library, "REC": Library, "ML": Library}, scanned once; call refresh() to pick up new files."""
     libs = {"NAM": Library(MEDIA_ROOT / "NAM", NAM_EXTS), "IR": Library(MEDIA_ROOT / "IR", IR_EXTS),
-            "REC": Library(rec_root(), REC_EXTS)}     # Melon Player's takes (take_index, a control port)
+            "REC": Library(rec_root(), REC_EXTS),     # Melon Player's takes (take_index, a control port)
+            "ML": Library(MEDIA_ROOT / "ML", ML_EXTS)}
     for lib in libs.values():
         lib.refresh()
     return libs

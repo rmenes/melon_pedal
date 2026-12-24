@@ -626,22 +626,23 @@ private fun BankChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun PluginsTab(s: PedalState, vm: PedalViewModel) {
-    // Plugins come in families (Melon, Guitarix, TAP, Poly, …): chips show one family, "All" shows headers.
+    // Plugins come in families (Melon, Guitarix, TAP, Poly, …): and types (fuzz, drive, amp, …): a row of chips for each.
     val families = remember(s.plugins) { pluginFamilies(s.plugins) }
     var fam by rememberSaveable { mutableStateOf<String?>(null) }
     if (fam != null && families.none { it.id == fam }) fam = null
-    val shown = s.plugins.inFamily(fam)
+    var cat by rememberSaveable { mutableStateOf<String?>(null) }
+    val mine = s.plugins.inFamily(fam)
+    val types = pluginTypes(mine)
+    if (cat != null && types.none { it.cat == cat }) cat = null
+    val shown = mine.ofType(cat)
     Column(Modifier.fillMaxSize().padding(top = 4.dp)) {
         FamilyChips(families, fam) { fam = it }
+        TypeChips(types, cat) { cat = it }
         LazyColumn(Modifier.fillMaxSize().padding(top = 4.dp)) {
             shown.forEachIndexed { n, p ->
-                if (fam == null && families.size > 1 && (n == 0 || shown[n - 1].fam != p.fam)) {
-                    item(key = "fam-" + p.fam) {
-                        Text(
-                            p.famLabel.ifEmpty { "Other" }.uppercase(), color = Melon.lime, fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-                        )
-                    }
+                val head = p.heading(fam, cat, families.size)
+                if (head.isNotEmpty() && (n == 0 || shown[n - 1].heading(fam, cat, families.size) != head)) {
+                    item(key = "head-$n-$head") { ListHeading(head) }
                 }
                 item(key = p.uri) { PluginRow(p, loaded = p.index == s.plugin?.index) { vm.loadPlugin(p.index) } }
             }

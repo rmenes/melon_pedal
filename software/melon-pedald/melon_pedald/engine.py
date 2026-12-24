@@ -171,6 +171,13 @@ class ModHost:
             return self.cmd(f"patch_set {inst} {control.key} {v}")
         return self.cmd(f"param_set {inst} {control.key} {v}")
 
+    def set_path(self, inst, control, path):
+        """Give a file parameter (atom:Path) its file; "" = no file."""
+        if '"' in path:                 # mod-host can't take a quote inside a quoted argument
+            print(f"! {path}: rename the file without quotes to use it")
+            return -1
+        return self.cmd(f'patch_set {inst} {control.key} "{path}"')
+
     def bypass(self, inst, on):
         return self.cmd(f"bypass {inst} {1 if on else 0}")
 

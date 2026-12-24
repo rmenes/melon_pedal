@@ -7,7 +7,7 @@ import json
 import socket
 from collections import Counter
 
-from . import views
+from . import midi_map, views
 
 
 class Display:
@@ -89,6 +89,8 @@ class Display:
         """Full state: after loading a plugin or preset, changing page or bypass."""
         if getattr(pedal, "mode", None) == "game":   # something else (app, MIDI) changed the sound: the play
             pedal.mode = "play"                       # screen comes back, which ends the game on the LCD
+        if getattr(pedal, "mode", None) == "midi":   # the same for a MIDI mapping being edited: not saved
+            pedal.mode, pedal.midi_edit = "play", None
         arc = getattr(pedal, "arcade", None)
         if arc is not None and arc.running:            # the same for Melon Arcade: it saves and stops
             pedal.stop_arcade(show=False)
@@ -193,26 +195,60 @@ class Display:
                      "mark": "✓" if o["id"] == (cur_in if kind == "in" else cur_out) else ""}
                     for kind, o in pedal.io_rows]
             lst = {"title": "Audio I/O", "right": audio_io.card()[:14],
-                   "hints": [["1", "move · back"], ["2", "games"], ["4", "push: use", True]]}
+                   "hints": [["1", "move · back"], ["2", "MIDI"], ["4", "push: use", True]]}
+        elif pedal.tab == "midi":
+            rules = pedal.midi_map.rules
+            rows = [{"n": "+", "name": "New mapping", "meta": ""}]
+            rows += [{"n": f"{i + 1:02d}", "name": pedal.midi_text(r), "empty": pedal.midi_map.shadowed(i),
+                      "meta": "not used" if pedal.midi_map.shadowed(i) else midi_map.trigger_text(r)}
+                     for i, r in enumerate(rules)]
+            rows += [{"n": "•", "name": b["text"], "meta": f"{b['src']} {b['trigger']}".strip()}
+                     for b in pedal.midi_builtin()]
+            fixed = pedal.sel > len(rules)
+            lst = {"title": "MIDI map", "right": "built in" if fixed else f"{len(rules)} mapping{'' if len(rules) == 1 else 's'}",
+                   "hints": [["1", "move · back"], ["2", "games"]] if fixed else
+                            [["1", "move · back"], ["2", "games"],
+                             ["4", "push: edit" if pedal.sel else "push: add", True]]}
         else:
-            # one family at a time (families.py): knob 2 turns through Melon, Guitarix, TAP, Poly, ...
+            # one family at a time (families.py): knob 2 turns through Melon, Guitarix, TooB, ...
+            # inside it by type (fuzz, drive, amp, ...): knob 3 goes from type to type
             from .chain import CATEGORY_LABEL, category
-            from .families import FAMILY_LABEL, groups
+            from .families import FAMILY_LABEL, groups, types
             grp = groups(pedal.plugins)
             gi = next((g for g, (_, s, c) in enumerate(grp) if s <= pedal.sel < s + c), 0)
             fid, start, count = grp[gi] if grp else ("other", 0, 0)
+            typ, first, n_typ = next((t for t in types(pedal.plugins, start, count) if t[1] <= pedal.sel < t[1] + t[2]),
+                                     ("other", start, 0))
             rows = [{"n": f"{j + 1:02d}", "name": pl.name.replace("Melon ", "") if fid == "melon" else pl.name,
                      "meta": CATEGORY_LABEL.get(category(pl), "FX"),
                      "mark": "✓" if start + j == pedal.idx else ""}
                     for j, pl in enumerate(pedal.plugins[start:start + count])]
             lst = {"title": f"{FAMILY_LABEL.get(fid, 'Other')} · {gi + 1}/{len(grp)}",
-                   "right": f"{count} plugins",
-                   "hints": [["1", "move"], ["2", "family"], ["3", "add"], ["4", "replace", True]]}
+                   "right": f"{CATEGORY_LABEL.get(typ, 'FX')} {pedal.sel - first + 1}/{n_typ}",
+                   "hints": [["1", "move"], ["2", "family"], ["3", "type · add"], ["4", "replace", True]]}
             lst.update(rows=rows, selected=pedal.sel - start)
             self._send({"op": "update", "screen": "list", "list": lst})
             return
         lst.update(rows=rows, selected=pedal.sel)
         self._send({"op": "update", "screen": "list", "list": lst})
+
+    def midi_rule(self, edit):
+        """The MIDI mapping editor (midi_edit.py): one row per line of the rule."""
+        rows = [{"n": "", "name": name, "meta": edit.value_text(key)} for key, name in edit.lines()]
+        hints = [["1", "line · push: cancel"], ["4", "change · push: save", True]]
+        if edit.index is not None:
+            hints = [["1", "push: cancel"], ["3", "again: delete" if edit.confirm else "push: delete", edit.confirm],
+                     ["4", "push: save", True]]
+        self._send({"op": "update", "screen": "list", "list": {
+            "title": "New mapping" if edit.index is None else f"Mapping {edit.index + 1}",
+            "right": edit.error or ("learned" if edit.learned else "press a MIDI button"), "hints": hints,
+            "rows": rows, "selected": edit.row, "big_meta": True}})
+
+    def midi_map(self, pedal):
+        """The MIDI map changed. Apps get ev "midi"."""
+
+    def param(self, control, value):
+        """A control of the selected block that is not on the LCD now changed. Apps get ev "param"."""
 
     def files(self, pedal):
         """File browser of Melon NAM / Melon Cab: folders first, then files."""
@@ -234,7 +270,7 @@ class Display:
                 ext = name.rsplit(".", 1)[-1].upper() if "." in name else ""
                 rows.append({"n": "", "name": library.title(name), "meta": ext,
                              "mark": "✓" if rel == current else ""})
-        title = here.rsplit("/", 1)[-1] if here else f"{library.LIB_PARAMS.get(c.short_id, '')} library"
+        title = here.rsplit("/", 1)[-1] if here else f"{library.kind_of(c) or ''} library"
         lst = {"title": title[:22], "right": f"{pedal.sel + 1}/{len(rows)}",
                "hints": [[str(fb["back"] + 1), "push: up" + (" · jump" if fb["jump"] == fb["back"] else "")],
                          [str(fb["jump"] + 1), "jump"] if fb["jump"] != fb["back"] else None,

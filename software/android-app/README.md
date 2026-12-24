@@ -28,8 +28,12 @@ Edits the pedal over Bluetooth LE through `software/melon-ble`. Kotlin + Jetpack
   tap a found controller to add it (the pedal connects and remembers it, and reconnects it by itself), Forget;
   **What the buttons do**: the pedal's MIDI map — rules like "CC 20 · press → Next preset" or "Program Change 5 →
   Scene B" (a Program Change without a rule follows the Program Change setting); tap a rule to edit (message, number, press/release/every message, channel, action,
-  preset, controller), ✕ to delete, **+ Add rule**, Reset. **Last message** shows what the controller just sent, and
-  "Use last" in the rule editor fills it in.
+  preset, controller), ✕ to delete, **+ Add rule**, Reset. While a rule is open, a button pressed on the controller
+  fills in the message and does nothing on the pedal. Besides presets, scenes and bypass a rule can switch a block,
+  move a plugin parameter (expression pedal, with a from-to range), switch a parameter between two values, turn a
+  pedal knob, or start the tuner, a recording or the player. The pedal's own browser (MIDI map) edits the same rules.
+- **Setup → Web interface:** the address of the pedal's editor for a browser (tap to copy) and its password. Over
+  Bluetooth the pedal doesn't ask for the current password, so a forgotten one is replaced here.
 - **Wi-Fi** (top bar) is also reachable while the app is still "Reading the pedal…".
 - Connecting: the app repeats its hello until the pedal answers, and also turns on Chain / DSP / Audio when the
   pedal's state shows them, so a hello lost right after connecting can't hide those features any more.
