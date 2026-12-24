@@ -15,6 +15,7 @@ Edits the pedal over Bluetooth LE through `software/melon-ble`. Kotlin + Jetpack
   Sliders (log scale where the plugin says so), switches for toggles, chips or a menu for lists.
   **Tap the value** to type an exact number ("," or "." as decimal mark, ± button for negative values).
   Double-tap a parameter's name to reset it to the default. GraphicEQ-style plugins also get a band graph.
+  The button at the top bypasses only this block (same as its switch in Chain); it stays in place while the knobs scroll.
 - **Presets:** 4 banks × 6 slots, tap to load, *Save current sound…* (name up to 16 characters, pick the slot).
 - **Plugins:** tap to put another plugin into the selected block.
 - Big **BYPASS / EFFECT ON** button, preset band with **EDITED** chip, same colours as the LCD.
