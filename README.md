@@ -355,6 +355,7 @@ Settings: `/etc/default/melon-pedal` (interface, buffer, controller options such
 <details>
 <summary><b>📚 Documentation</b></summary>
 
+- [V1 wiring](hardware/enclosure/usb-audio/WIRING.md): diagram and pin tables for the V1 build
 - [Product versions](docs/product-versions.md): V1 / V2 / V3 and the V3 decisions
 - [Hardware architecture](docs/hardware-architecture.md) (v0.5): circuits, GPIO map, power budget, mechanical layout
 - [Software architecture](docs/software-architecture.md): OS, JACK + mod-host, `melon-pedald`, LCD, app

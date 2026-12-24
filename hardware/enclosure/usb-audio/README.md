@@ -43,7 +43,7 @@ Concept renders: [hero](render-poc-hero.png) · [back](render-poc-back.png) · [
 2. Pi onto the plate: **4 × M2.5 × 6** from above through the Pi's four holes into the standoffs (blind holes,
    self-tapping). The Pi and plate are now one unit.
 3. LCD into the top: **4 × M2 brass standoffs** (male-female) up through the four holes, an **M2 nut** on each on the outside; then the module, **header end to the left**, onto the standoffs with **4 × M2 × 4** screws. In the app, Setup → **Flip the screen 180°**.
-4. Mount the footswitch, LED and encoders in the top and wire everything to the GPIO header.
+4. Mount the footswitch, LED and encoders in the top and wire everything to the GPIO header ([wiring diagram](WIRING.md)).
 5. Lower the shell over the Pi (the cut-outs are open at the bottom, so the ports slide in).
 6. From below: **2 × M3 × 8** into the front inserts (counterbored) and **2 × M2.5 × 12** pan head into the rear
    wall bosses (self-tapping; no counterbore there, the head sits on the plate edge and the wall).
