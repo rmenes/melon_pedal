@@ -40,8 +40,8 @@ install -d -o root -g "$GROUP" -m 2775 /data/media "$ROMS" "$ROMS/NES" "$ROMS/SN
 install -d -o "$OWNER" -m 755 "$DATA"
 
 echo "== Doom"
-DEST="$DEST" ROMS="$ROMS" "$HERE/doom/install-doom.sh" \
-  || echo "(Doom was not installed, everything else is fine; try again: sudo $HERE/doom/install-doom.sh)"
+DEST="$DEST" ROMS="$ROMS" bash "$HERE/doom/install-doom.sh" \
+  || echo "(Doom was not installed, everything else is fine; try again: sudo bash $HERE/doom/install-doom.sh)"
 
 cat <<MSG
 
