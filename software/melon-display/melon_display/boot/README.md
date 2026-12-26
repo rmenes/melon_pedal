@@ -4,7 +4,7 @@ One PNG per melon theme: the 88 frames of the Melon Pedal boot animation (320×2
 row, in frame order. `boot.json` holds the timing shared by every melon: 20 fps, frames 0–47 = the
 2.4 s intro (played once), 48–87 = the 2.0 s loop (repeated until the controller is up).
 
-The frames are made in the branding folder, `E:\melon-branding\boot-animation\<melon>\frames\`
+The frames are made in the branding folder, `E:\ai-projects\melon-branding\boot-animation\<melon>\frames\`
 (tools `build_boot_animation.py`, or `build_boot_chrome.py` where Edge or the web fonts aren't
 available). To add a melon:
 
@@ -14,7 +14,7 @@ available). To add a melon:
    ```bash
    python3 - <<'PY'
    from PIL import Image
-   key, src = "my-melon", r"E:/melon-branding/boot-animation/my-melon/frames"
+   key, src = "my-melon", r"E:/ai-projects/melon-branding/boot-animation/my-melon/frames"
    sheet = Image.new("RGB", (3200, 2160))
    for i in range(88):
        sheet.paste(Image.open(f"{src}/boot_{i:03d}.png").convert("RGB"), ((i % 10) * 320, (i // 10) * 240))

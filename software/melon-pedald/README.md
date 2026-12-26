@@ -72,7 +72,9 @@ last (category PLAY), has its on/off, is saved in presets and scenes. See `softw
 - **The NexFoot's knob CCs stay knobs A–D** (only from a port whose name contains "nexfoot", or the client of
   `--midi-port`). Every other Program / Control Change goes through the **MIDI map**
   (`~/.config/melon-pedald/midi.json`): next / previous preset (empty slots skipped, wraps), load preset N, scene A–D,
-  bypass toggle / on / off. A rule can be for one channel and/or one controller; CC rules fire on **press** (value
+  bypass toggle / on / off, next / previous scene, a block on / off (by plugin, wherever it is in the chain, or by
+  position), **a plugin parameter that follows the CC** (expression pedal, with a from-to range, reversible) or switches
+  between two values, a pedal knob, next knob page, next block, tuner, recording, player. A rule can be for one channel and/or one controller; CC rules fire on **press** (value
   goes to ≥ 64), **release** or **every message** (latching switches that send 127 / 0 on alternate presses).
   A Program Change that no rule takes follows the **Program Change setting** (Setup: chain preset / plugin preset /
   scene / off), so the map starts empty. Empty presets are never loaded from MIDI (no blank chain mid-song).
@@ -81,10 +83,16 @@ last (category PLAY), has its on/off, is saved in presets and scenes. See `softw
   again after 10 / 20 / 40 / 60 s while they're off). The phone app stays connected at the same time: the Pi is the
   app's peripheral and the controllers' central. BlueZ turns a controller into an ALSA MIDI port named after it
   (`aconnect -i`). Needs the `bluetooth` group for melon-pedald (the service file has it).
+- **On the pedal:** browser (hold D) → press B until **MIDI map**: turn A = move, press D = edit or add. In the editor
+  press a button on the controller to fill in the message (it does nothing else meanwhile), turn A = line, turn D =
+  change it, press D = save, press C twice = delete, press A = cancel (`midi_edit.py`). The app shows the same map.
+- The list (pedal and app) ends with the **built-in** assignments, shown but not editable: the NexFoot's knobs and what
+  Program Changes without a rule do.
+- When two rules take the same message the first one in the list wins; the other is shown as "not used".
 - **Last message** on the app's MIDI screen shows what a button sends (type, number, value, channel, controller).
 
-**Browser:** turn A = move · press A = back · press B = presets → plugins → audio I/O · press D = load.
-In the **plugins** tab: press D = replace the selected block · press **C = add as a new block**
+**Browser:** turn A = move · press A = back · press B = presets → plugin presets → plugins → audio I/O → MIDI map → games · press D = load.
+In the **plugins** tab: turn B = maker · turn C = type (fuzz, drive, amp, ...) · press D = replace the selected block · press **C = add as a new block**
 (it goes to its category's place: Gate → Pitch/Synth → Comp → Drive → Amp → Cab → Mod → Delay → Reverb → EQ).
 **Save:** turn A = cursor · turn B = letter · turn C = slot (24 slots, 4 banks of 6) · press D = save · press A = cancel.
 
@@ -219,6 +227,24 @@ threshold, smoothing, output). Defaults: chromatic, A4 = 440 Hz.
 The reading comes from the plugin's read-only `readout` parameter (detected Hz), which mod-host
 passes to its **feedback port** (`mod-host -f 5556`; the controller uses `--port` + 1,
 change with `--feedback-port`). The log says `tuner: readings arriving from mod-host` once it works.
+
+## Web interface (`web_server.py`, `web_auth.py`, `web/`)
+
+Open **http://melon-pedal.local:8080** in a browser on the same network (or the pedal's IP address: the app shows both
+under Setup › Web interface). Username **melon**, first password **melon**. Pages: Sound (chain, knobs, plugin presets,
+scenes, level), Presets, MIDI (the MIDI map with learn, Bluetooth controllers), Recordings (record, download, player)
+and Setup (audio, levels, footswitches, screen, knobs, split output, password). It stays in step with the pedal, the
+app and other browsers.
+
+- **On a phone:** the page fits small screens and can go on the Home Screen. iPhone: open it in Safari, Share › *Add to
+  Home Screen*; it opens full screen like an app and asks for the login once more. The phone must be on the pedal's network.
+- **Password:** change it on the Setup page (asks for the current one) or in the app (doesn't, so that is the way back
+  in when it is forgotten). Other browsers are signed out. Stored as a salted hash in `~/.config/melon-pedald/web.json`;
+  deleting that file and restarting goes back to melon / melon.
+- **Plain HTTP:** the password and everything else cross the network unencrypted. Use it on networks you trust, don't
+  forward the port to the internet and don't reuse a password. Wi-Fi settings and TONE3000 downloads are only in the app.
+- `--web-port 0` in `PEDALD_ARGS` switches it off, another number moves it. No extra packages, no build step.
+- Try it without a pedal: `python3 -m melon_pedald --fake --stdin --no-gpio --no-lcd --lv2-dir ../../other_lv2`
 
 ## Remote API (phone app over Bluetooth)
 

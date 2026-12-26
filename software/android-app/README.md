@@ -15,6 +15,7 @@ Edits the pedal over Bluetooth LE through `software/melon-ble`. Kotlin + Jetpack
   Sliders (log scale where the plugin says so), switches for toggles, chips or a menu for lists.
   **Tap the value** to type an exact number ("," or "." as decimal mark, ± button for negative values).
   Double-tap a parameter's name to reset it to the default. GraphicEQ-style plugins also get a band graph.
+  The button at the top bypasses only this block (same as its switch in Chain); it stays in place while the knobs scroll.
 - **Presets:** 4 banks × 6 slots, tap to load, *Save current sound…* (name up to 16 characters, pick the slot).
 - **Plugins:** tap to put another plugin into the selected block.
 - Big **BYPASS / EFFECT ON** button, preset band with **EDITED** chip, same colours as the LCD.
@@ -28,8 +29,12 @@ Edits the pedal over Bluetooth LE through `software/melon-ble`. Kotlin + Jetpack
   tap a found controller to add it (the pedal connects and remembers it, and reconnects it by itself), Forget;
   **What the buttons do**: the pedal's MIDI map — rules like "CC 20 · press → Next preset" or "Program Change 5 →
   Scene B" (a Program Change without a rule follows the Program Change setting); tap a rule to edit (message, number, press/release/every message, channel, action,
-  preset, controller), ✕ to delete, **+ Add rule**, Reset. **Last message** shows what the controller just sent, and
-  "Use last" in the rule editor fills it in.
+  preset, controller), ✕ to delete, **+ Add rule**, Reset. While a rule is open, a button pressed on the controller
+  fills in the message and does nothing on the pedal. Besides presets, scenes and bypass a rule can switch a block,
+  move a plugin parameter (expression pedal, with a from-to range), switch a parameter between two values, turn a
+  pedal knob, or start the tuner, a recording or the player. The pedal's own browser (MIDI map) edits the same rules.
+- **Setup → Web interface:** the address of the pedal's editor for a browser (tap to copy) and its password. Over
+  Bluetooth the pedal doesn't ask for the current password, so a forgotten one is replaced here.
 - **Wi-Fi** (top bar) is also reachable while the app is still "Reading the pedal…".
 - Connecting: the app repeats its hello until the pedal answers, and also turns on Chain / DSP / Audio when the
   pedal's state shows them, so a hello lost right after connecting can't hide those features any more.
@@ -54,7 +59,8 @@ Knob turns, MIDI and footswitch changes on the pedal show up in the app live; ap
 | `ui/PedalScreen.kt`, `ui/Controls.kt`, `MainActivity.kt` | Compose screens |
 | `ui/LevelsScreen.kt` | Levels: IN / OUT meters, level check, preset level, LCD meter |
 | `ui/MidiScreen.kt` | MIDI controllers: inputs, Bluetooth scan / add / forget, the MIDI map editor, last message |
-| `ui/Theme.kt` | Melon colour tokens from `docs/lcd-gui-design.md` |
+| `ui/Theme.kt` | Melon colour tokens from `docs/lcd-gui-design.md`, one palette per melon: the app follows the pedal's screen theme (Setup → Screen theme), same colours as `melon-display/themes.py`, and opens in the last one seen |
+| `ui/PluginFamilies.kt` | Family chips (Melon, Guitarix, TAP, Poly, ...) over the plugin lists, see `docs/plugin-families.md` |
 
 Fonts: the app uses the system font. To match the LCD, add Fredoka / Barlow Semi Condensed TTFs to
 `app/src/main/res/font/` and set them in `Theme.kt`.

@@ -19,7 +19,7 @@ melon-jack (JACK on the chosen interface) ──► melon-modhost (mod-host, por
 Copy this folder to the Pi (PowerShell):
 
 ```powershell
-scp -r E:\melon_pedal\software\system rmenes@melon-pedal.local:~/melon-system
+scp -r E:\ai-projects\melon_pedal\software\system rmenes@melon-pedal.local:~/melon-system
 ```
 
 Stop anything you started by hand, then install:

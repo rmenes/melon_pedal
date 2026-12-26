@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.melonaudio.pedal.PedalViewModel
+import com.melonaudio.pedal.data.ChainBlock
 import com.melonaudio.pedal.data.LibPath
 import com.melonaudio.pedal.data.PedalState
 import com.melonaudio.pedal.data.Protocol
@@ -293,7 +294,8 @@ private fun PresetBand(s: PedalState, onBypass: () -> Unit) {
             Box(Modifier.width(52.dp).height(20.dp).padding(top = 4.dp), contentAlignment = Alignment.Center) {
                 if (s.edited) {
                     Text(
-                        "EDITED", color = Melon.ground, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        "EDITED", color = Melon.ground, fontSize = 8.sp, lineHeight = 11.sp, letterSpacing = 0.sp,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
                         modifier = Modifier.fillMaxWidth().background(Melon.amber, RoundedCornerShape(4.dp))
                             .padding(vertical = 1.dp),
                         textAlign = TextAlign.Center,
@@ -360,68 +362,72 @@ private fun SoundTab(s: PedalState, vm: PedalViewModel, onBrowse: (Int) -> Unit)
     val bands = s.bandIdx ?: plugin.bands
     var ppDialog by remember { mutableStateOf<String?>(null) }      // "list" | "save" | null
     val pp = s.pp?.takeIf { s.pluginPresetsSupported && controls.isNotEmpty() && it.gen == plugin.gen }
-    LazyColumn(Modifier.fillMaxSize()) {
-        if (pp != null) {
-            item(key = "pp-${plugin.gen}") {
-                PluginPresetRow(
-                    pp = pp,
-                    onPrev = { vm.stepPluginPreset(-1) },
-                    onNext = { vm.stepPluginPreset(1) },
-                    onList = { ppDialog = "list" },
-                    onSave = {
-                        val mine = pp.list.getOrNull(pp.cur)?.takeIf { !it.factory }
-                        if (mine != null) vm.savePluginPreset(mine.name) else ppDialog = "save"
-                    },
-                    onSaveAs = { ppDialog = "save" },
-                )
-            }
-        }
-        if (bands.isNotEmpty()) {
-            item {
-                val onKnobs = pages.getOrElse(s.page) { emptyList() }.toSet()
-                val first = bands.first()
-                BandGraph(
-                    values = bands.map { s.values.getOrElse(it) { 0f } },
-                    min = controls[first].min, max = controls[first].max,
-                    highlight = bands.indices.filter { bands[it] in onKnobs }.toSet(),
-                )
-                Spacer(Modifier.height(4.dp))
-            }
-        }
-        if (controls.isEmpty()) {
-            val msg = if (s.chainSupported && s.chain.isEmpty()) "Empty chain (dry signal): add a block in Chain."
-                      else "This plugin has no parameters."
-            item { Text(msg, color = Melon.sage, modifier = Modifier.padding(16.dp)) }
-        }
-        pages.forEachIndexed { page, members ->
-            if (members.isEmpty()) return@forEachIndexed
-            item(key = "page$page-${plugin.gen}") {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("PAGE ${page + 1}", color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
-                    if (page == s.page) {
-                        Text("ON THE KNOBS", color = Melon.lime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    } else if (s.mode == "play") {
-                        Text(
-                            "put on knobs", color = Melon.sage, fontSize = 12.sp,
-                            modifier = Modifier.clickable { vm.putPageOnKnobs(page) }.padding(4.dp),
-                        )
-                    }
+    Column(Modifier.fillMaxSize()) {
+        // above the list, so it stays in reach while the knobs scroll
+        s.selectedBlock?.let { b -> BlockOnRow(b, s.chain.size) { on -> vm.setBlockOn(b.b, on) } }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            if (pp != null) {
+                item(key = "pp-${plugin.gen}") {
+                    PluginPresetRow(
+                        pp = pp,
+                        onPrev = { vm.stepPluginPreset(-1) },
+                        onNext = { vm.stepPluginPreset(1) },
+                        onList = { ppDialog = "list" },
+                        onSave = {
+                            val mine = pp.list.getOrNull(pp.cur)?.takeIf { !it.factory }
+                            if (mine != null) vm.savePluginPreset(mine.name) else ppDialog = "save"
+                        },
+                        onSaveAs = { ppDialog = "save" },
+                    )
                 }
             }
-            val knobOf = s.layout?.getOrNull(page)
-            items(members, key = { "c$it-${plugin.gen}" }) { i ->
-                ControlCard(
-                    def = controls[i],
-                    value = s.values.getOrElse(i) { controls[i].default },
-                    knob = if (page == s.page) (knobOf?.indexOf(i) ?: members.indexOf(i)) + 1 else null,
-                    onChange = { v -> vm.setValue(i, v) },
-                    onReset = { vm.resetValue(i) },
-                    file = s.files.getOrNull(i),
-                    onBrowse = { onBrowse(i) },
-                )
+            if (bands.isNotEmpty()) {
+                item {
+                    val onKnobs = pages.getOrElse(s.page) { emptyList() }.toSet()
+                    val first = bands.first()
+                    BandGraph(
+                        values = bands.map { s.values.getOrElse(it) { 0f } },
+                        min = controls[first].min, max = controls[first].max,
+                        highlight = bands.indices.filter { bands[it] in onKnobs }.toSet(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
             }
+            if (controls.isEmpty()) {
+                val msg = if (s.chainSupported && s.chain.isEmpty()) "Empty chain (dry signal): add a block in Chain."
+                          else "This plugin has no parameters."
+                item { Text(msg, color = Melon.sage, modifier = Modifier.padding(16.dp)) }
+            }
+            pages.forEachIndexed { page, members ->
+                if (members.isEmpty()) return@forEachIndexed
+                item(key = "page$page-${plugin.gen}") {
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("PAGE ${page + 1}", color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+                        if (page == s.page) {
+                            Text("ON THE KNOBS", color = Melon.lime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        } else if (s.mode == "play") {
+                            Text(
+                                "put on knobs", color = Melon.sage, fontSize = 12.sp,
+                                modifier = Modifier.clickable { vm.putPageOnKnobs(page) }.padding(4.dp),
+                            )
+                        }
+                    }
+                }
+                val knobOf = s.layout?.getOrNull(page)
+                items(members, key = { "c$it-${plugin.gen}" }) { i ->
+                    ControlCard(
+                        def = controls[i],
+                        value = s.values.getOrElse(i) { controls[i].default },
+                        knob = if (page == s.page) (knobOf?.indexOf(i) ?: members.indexOf(i)) + 1 else null,
+                        onChange = { v -> vm.setValue(i, v) },
+                        onReset = { vm.resetValue(i) },
+                        file = s.files.getOrNull(i),
+                        onBrowse = { onBrowse(i) },
+                    )
+                }
+            }
+            item { Spacer(Modifier.height(24.dp)) }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
     if (pp != null && ppDialog == "list") {
         PluginPresetListDialog(
@@ -437,6 +443,34 @@ private fun SoundTab(s: PedalState, vm: PedalViewModel, onBrowse: (Int) -> Unit)
             onDismiss = { ppDialog = null },
             onSave = { name -> vm.savePluginPreset(name); ppDialog = null },
         )
+    }
+}
+
+/** The block on the Sound tab, with a button to bypass only this block (the big button above is the whole pedal). */
+@Composable
+private fun BlockOnRow(b: ChainBlock, count: Int, onSet: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+            Text("BLOCK ${b.b + 1} OF $count", color = Melon.sage, fontSize = 12.sp, letterSpacing = 2.sp, maxLines = 1)
+            Text(
+                b.name.removePrefix("Melon "), color = if (b.on) Melon.cream else Melon.dim, fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Box(
+            Modifier
+                .width(132.dp)
+                .height(44.dp)
+                .background(if (b.on) Melon.ground else Melon.bypass, RoundedCornerShape(8.dp))
+                .border(1.dp, if (b.on) Melon.lime else Melon.bypass, RoundedCornerShape(8.dp))
+                .clickable { onSet(!b.on) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (b.on) "Bypass block" else "Block bypassed", color = if (b.on) Melon.lime else Color.White,
+                fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            )
+        }
     }
 }
 
@@ -626,36 +660,59 @@ private fun BankChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun PluginsTab(s: PedalState, vm: PedalViewModel) {
-    LazyColumn(Modifier.fillMaxSize().padding(top = 8.dp)) {
-        items(s.plugins, key = { it.uri }) { p ->
-            val loaded = p.index == s.plugin?.index
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 3.dp)
-                    .background(if (loaded) Melon.rind else Melon.surface, RoundedCornerShape(6.dp))
-                    .clickable(enabled = !loaded) { vm.loadPlugin(p.index) }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(p.name, color = Melon.cream, fontSize = 17.sp)
-                    Text("${p.count} parameters", color = Melon.sage, fontSize = 12.sp)
+    // Plugins come in families (Melon, Guitarix, TAP, Poly, …): and types (fuzz, drive, amp, …): a row of chips for each.
+    val families = remember(s.plugins) { pluginFamilies(s.plugins) }
+    var fam by rememberSaveable { mutableStateOf<String?>(null) }
+    if (fam != null && families.none { it.id == fam }) fam = null
+    var cat by rememberSaveable { mutableStateOf<String?>(null) }
+    val mine = s.plugins.inFamily(fam)
+    val types = pluginTypes(mine)
+    if (cat != null && types.none { it.cat == cat }) cat = null
+    val shown = mine.ofType(cat)
+    Column(Modifier.fillMaxSize().padding(top = 4.dp)) {
+        FamilyChips(families, fam) { fam = it }
+        TypeChips(types, cat) { cat = it }
+        LazyColumn(Modifier.fillMaxSize().padding(top = 4.dp)) {
+            shown.forEachIndexed { n, p ->
+                val head = p.heading(fam, cat, families.size)
+                if (head.isNotEmpty() && (n == 0 || shown[n - 1].heading(fam, cat, families.size) != head)) {
+                    item(key = "head-$n-$head") { ListHeading(head) }
                 }
-                if (loaded) {
-                    Text(
-                        "LOADED", color = Melon.ground, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(Melon.lime, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                }
+                item(key = p.uri) { PluginRow(p, loaded = p.index == s.plugin?.index) { vm.loadPlugin(p.index) } }
+            }
+            item {
+                Text(
+                    if (s.chainSupported) "Tapping a plugin replaces the selected block (${s.selectedBlock?.name ?: "-"}). " +
+                        "To add one to the chain, use + Add block on the Chain tab."
+                    else "Loading a plugin switches the pedal to dry signal for a moment.",
+                    color = Melon.dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp),
+                )
             }
         }
-        item {
+    }
+}
+
+@Composable
+private fun PluginRow(p: com.melonaudio.pedal.data.PluginInfo, loaded: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .background(if (loaded) Melon.rind else Melon.surface, RoundedCornerShape(6.dp))
+            .clickable(enabled = !loaded, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(p.name, color = Melon.cream, fontSize = 17.sp)
+            val maker = if (p.famLabel.isNotEmpty()) "${p.famLabel} · " else ""
+            val tag = if (p.tag.isNotEmpty()) "${p.tag} · " else ""
+            Text("$maker$tag${p.count} parameters", color = Melon.sage, fontSize = 12.sp)
+        }
+        if (loaded) {
             Text(
-                if (s.chainSupported) "Tapping a plugin replaces the selected block (${s.selectedBlock?.name ?: "-"}). " +
-                    "To add one to the chain, use + Add block on the Chain tab."
-                else "Loading a plugin switches the pedal to dry signal for a moment.",
-                color = Melon.dim, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp),
+                "LOADED", color = Melon.ground, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.background(Melon.lime, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }

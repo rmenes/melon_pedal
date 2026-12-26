@@ -72,8 +72,11 @@ data class PluginInfo(
     val name: String,
     val uri: String,
     val count: Int,
-    val cat: String = "",            // category: gate, pitch, dynamics, drive, amp, cab, mod, delay, reverb, eq, other
+    val cat: String = "",            // category: gate, pitch, dynamics, fuzz, drive, amp, cab, mod, delay, reverb, eq, other
     val tag: String = "",            // short label as on the LCD chain strip ("DRIVE", "MOD", …)
+    val type: String = "",           // the category in words ("Drive", "Modulation"); "" = older pedal
+    val fam: String = "",            // family: melon, guitarix, gxplugins, toob, tap, ... ("" = older pedal)
+    val famLabel: String = "",       // "Melon", "Guitarix", "TAP", "Poly", …
     val cost: Float? = null,         // DSP % one new block adds (before the 1.1 chain factor); NAM: at Full
     val costLight: Float? = null,    // Melon NAM at Model Size Light
 )
@@ -238,6 +241,9 @@ data class HardwareState(
     val trails: Boolean? = null,    // delay / reverb tails ring out when switched off (pedal 0.6)
     val theme: String? = null,      // screen colours + boot animation (null = pedal software without themes)
     val themes: List<ThemeInfo> = emptyList(),
+    val saver: Int? = null,         // minutes to the LCD screen saver, 0 = never (null = pedal without it)
+    val screenOff: Int? = null,     // minutes to the LCD panel off, 0 = never
+    val shift: Boolean? = null,     // move the LCD picture by a pixel every few minutes
     val fs1: String? = null,        // footswitch 1: "bypass" | "player" (null = pedal without the player)
     val fs2: String? = null,        // footswitch 2: "scenes" | "player"
 )
@@ -300,6 +306,19 @@ data class MissingFile(val kind: String, val path: String, val toneId: Long?, va
 /** A TONE3000 download the pedal is doing (ev "t3k"). state: downloading / done / error. */
 data class T3kDownload(val modelId: String, val state: String, val path: String, val kind: String, val msg: String?)
 /** Preset level and level meter state (ev "level", melon_pedald/level_meter.py). */
+/**
+ * The pedal's web interface (ev "web"): the editor in a browser on the same network. [isDefault] = the password is
+ * still the first one (melon). [result] answers a password change.
+ */
+data class WebState(
+    val on: Boolean = false,
+    val user: String = "melon",
+    val isDefault: Boolean = false,
+    val url: String = "",                 // http://melon-pedal.local:8080
+    val urls: List<String> = emptyList(), // the same by IP address, for phones that don't find .local names
+    val result: WifiResult? = null,
+)
+
 data class LevelState(
     val level: Float = 0f,                 // the preset's level (dB); save the preset to keep it
     val available: Boolean = false,        // melon-mix runs: meter / check / level work
@@ -333,7 +352,10 @@ data class MidiFound(val mac: String, val name: String, val midi: Boolean, val r
 /**
  * One line of the pedal's MIDI map (melon_pedald/midi_map.py): a Program Change or Control Change
  * from a controller -> an action. [ch] 0 = any channel; [num] -1 = any program (PC only);
- * [whenCc] "press" | "release" | "any" (CC only); [slot] for "preset"; [src] "" = any controller.
+ * [whenCc] "press" | "release" | "any" (CC only); [slot] for "preset", "scene", "knob" or a block's position;
+ * [src] "" = any controller. [plugin] (URI), [param] (control key), [lo] and [hi] (0-100 %) for the actions that
+ * use them ([MidiState.actionArgs]). [text] and [unused] come from the pedal: what the rule does, and whether an
+ * earlier rule takes the same message.
  */
 data class MidiRule(
     val type: String = "cc",
@@ -343,7 +365,19 @@ data class MidiRule(
     val action: String = "preset_next",
     val slot: Int = 0,
     val src: String = "",
+    val plugin: String = "",
+    val param: String = "",
+    val lo: Int = 0,
+    val hi: Int = 100,
+    val text: String = "",
+    val unused: Boolean = false,
 )
+
+/** What MIDI does without a rule (shown, not edited), e.g. [trigger] "CC 57", [text] "Turn knob 1", [src] "NexFoot". */
+data class MidiBuiltin(val trigger: String, val text: String, val src: String)
+
+/** A field of a MIDI rule an action needs: [key] = the field, [kind] = preset, scene, knob, block, plugin, param, percent. */
+data class MidiArg(val key: String, val kind: String, val label: String)
 
 /** The last MIDI message the pedal received (ev "midi_in", only while the MIDI screen is open). */
 data class MidiIn(val src: String, val type: String, val ch: Int, val num: Int, val value: Int, val seq: Long)
@@ -353,6 +387,11 @@ data class MidiState(
     val ports: List<MidiPort> = emptyList(),
     val rules: List<MidiRule> = emptyList(),
     val actions: List<Pair<String, String>> = emptyList(),   // id -> label
+    val builtin: List<MidiBuiltin> = emptyList(),
+    val rev: Int? = null,                     // revision of the map (null = older pedal: whole-map writes, no learn)
+    val actionArgs: Map<String, List<MidiArg>> = emptyMap(),
+    val ccOnly: Set<String> = emptySet(),     // actions that follow a CC's value
+    val params: Map<String, List<Pair<String, String>>> = emptyMap(),   // plugin URI -> control key, label
     val slots: Int = 24,
     val saved: List<MidiDevice> = emptyList(),
     val found: List<MidiFound>? = null,       // null until a scan
@@ -421,6 +460,8 @@ data class PedalState(
     val levelState: LevelState = LevelState(),
     val live: LiveLevels? = null,
     val levelCheck: LevelCheck? = null,
+    val webSupported: Boolean = false,        // pedal has the web interface (hello "features": "web")
+    val web: WebState? = null,
 ) {
     fun slotLabel(slot: Int) = "${slot / bankSize + 1}-${"%02d".format(slot % bankSize + 1)}"
 
@@ -500,8 +541,16 @@ object Protocol {
 
     fun hwPc(mode: String) = op("hw_set").put("pc", mode).toString()
     fun hwTrails(on: Boolean) = op("hw_set").put("trails", on).toString()
+    /** LCD screen protection: minutes to the saver (0/2/5/10/30) and panel off (0/15/30/60), pixel shift. */
+    fun hwScreen(saver: Int? = null, screenOff: Int? = null, shift: Boolean? = null) = op("hw_set").apply {
+        saver?.let { put("saver", it) }
+        screenOff?.let { put("screen_off", it) }
+        shift?.let { put("shift", it) }
+    }.toString()
     fun hwTheme(key: String) = op("hw_set").put("theme", key).toString()
     fun hwBootAnim() = op("hw_set").put("boot_anim", true).toString()
+    /** Start a game on the pedal's screen: breakout, tempest, kaboom, snake. */
+    fun hwGame(name: String) = op("hw_set").put("game", name).toString()
 
     // scenes of the live sound (A-D = 0-3)
     fun sceneRecall(n: Int) = op("scene_recall").put("n", n).toString()
@@ -531,14 +580,22 @@ object Protocol {
     fun midiScan() = op("midi_scan").toString()
     fun midiAdd(mac: String, name: String) = op("midi_add").put("mac", mac).put("name", name).toString()
     fun midiForget(mac: String) = op("midi_forget").put("mac", mac).toString()
-    fun midiWatch(on: Boolean) = op("midi_watch").put("on", on).toString()
+    fun midiWatch(on: Boolean, learn: Boolean = false) =
+        op("midi_watch").put("on", on).apply { if (learn) put("learn", true) }.toString()
+    fun midiParams(plugin: String) = op("midi_params").put("plugin", plugin).toString()
+    fun midiRuleSet(i: Int?, rule: MidiRule, rev: Int) =
+        op("midi_rule_set").put("i", i ?: JSONObject.NULL).put("rule", ruleJson(rule)).put("rev", rev).toString()
+    fun midiRuleDelete(i: Int, rev: Int) = op("midi_rule_delete").put("i", i).put("rev", rev).toString()
     fun midiMapReset() = op("midi_map_reset").toString()
     fun midiMapSet(rules: List<MidiRule>) = op("midi_map_set").put("rules", JSONArray().apply {
-        rules.forEach { r ->
-            put(JSONObject().put("type", r.type).put("ch", r.ch).put("num", r.num).put("when", r.whenCc)
-                .put("action", r.action).put("slot", r.slot).put("src", r.src))
-        }
+        rules.forEach { put(ruleJson(it)) }
     }).toString()
+    private fun ruleJson(r: MidiRule) = JSONObject()
+        .put("type", r.type).put("ch", r.ch).put("num", r.num).put("when", r.whenCc)
+        .put("action", r.action).put("slot", r.slot).put("src", r.src).apply {
+            if (r.plugin.isNotEmpty()) put("plugin", r.plugin)
+            if (r.param.isNotEmpty()) put("param", r.param).put("lo", r.lo).put("hi", r.hi)
+        }
 
     private fun applyMidi(m: MidiState, o: JSONObject): MidiState {
         var n = m
@@ -554,12 +611,33 @@ object Protocol {
                         type = r.optString("type", "cc"), ch = r.optInt("ch"), num = r.optInt("num"),
                         whenCc = r.optString("when", "press"), action = r.optString("action"),
                         slot = r.optInt("slot"), src = r.optString("src", ""),
+                        plugin = r.optString("plugin", ""), param = r.optString("param", ""),
+                        lo = r.optInt("lo", 0), hi = r.optInt("hi", 100),
+                        text = r.optString("text", ""), unused = r.optBoolean("unused"),
                     )
                 }
             })
         }
         o.optJSONArray("actions")?.let { arr ->
             n = n.copy(actions = (0 until arr.length()).map { arr.getJSONArray(it).let { a -> a.optString(0) to a.optString(1) } })
+        }
+        o.optJSONArray("builtin")?.let { arr ->
+            n = n.copy(builtin = (0 until arr.length()).map {
+                arr.getJSONObject(it).let { b -> MidiBuiltin(b.optString("trigger"), b.optString("text"), b.optString("src")) }
+            })
+        }
+        if (o.has("rev")) n = n.copy(rev = o.optInt("rev"))
+        o.optJSONObject("action_info")?.let { info ->
+            val ids = info.keys().asSequence().toList()
+            n = n.copy(
+                actionArgs = ids.associateWith { id ->
+                    val args = info.getJSONObject(id).optJSONArray("args") ?: JSONArray()
+                    (0 until args.length()).map { i ->
+                        args.getJSONObject(i).let { a -> MidiArg(a.optString("key"), a.optString("kind"), a.optString("label")) }
+                    }
+                },
+                ccOnly = ids.filter { info.getJSONObject(it).optBoolean("cc_only") }.toSet(),
+            )
         }
         if (o.has("slots")) n = n.copy(slots = o.optInt("slots", 24))
         o.optJSONArray("saved")?.let { arr ->
@@ -582,6 +660,9 @@ object Protocol {
         if (o.has("result")) n = n.copy(result = o.optJSONObject("result")?.let { WifiResult(it.optBoolean("ok"), it.optString("msg")) })
         return n
     }
+
+    fun getWeb() = op("get").put("what", "web").toString()
+    fun webPassword(password: String) = op("web_password").put("password", password).toString()
 
     fun wifiStatus() = op("wifi_status").toString()
     fun wifiScan() = op("wifi_scan").toString()
@@ -726,7 +807,8 @@ object Protocol {
                        bufferSupported = s.bufferSupported || has("buffer"),
                        t3kSupported = s.t3kSupported || has("t3k"),
                        midiSupported = s.midiSupported || has("midi"),
-                       levelsSupported = s.levelsSupported || has("levels"))
+                       levelsSupported = s.levelsSupported || has("levels"),
+                       webSupported = s.webSupported || has("web"))
             }
             "plugins" -> {
                 val arr = o.optJSONArray("list") ?: JSONArray()
@@ -734,7 +816,8 @@ object Protocol {
                     val p = arr.getJSONObject(it)
                     PluginInfo(
                         p.optInt("i", it), p.optString("name"), p.optString("uri"), p.optInt("n"),
-                        cat = p.optString("cat"), tag = p.optString("tag"),
+                        cat = p.optString("cat"), tag = p.optString("tag"), type = p.optString("type"),
+                        fam = p.optString("fam"), famLabel = p.optString("fam_label"),
                         cost = optFloat(p, "cost"), costLight = optFloat(p, "cost_light"),
                     )
                 })
@@ -892,6 +975,9 @@ object Protocol {
                                 t.getJSONObject(i).let { ThemeInfo(it.optString("key"), it.optString("name")) }
                             }
                         } ?: emptyList(),
+                        saver = if (o.has("saver")) o.optInt("saver") else null,
+                        screenOff = if (o.has("screen_off")) o.optInt("screen_off") else null,
+                        shift = if (o.has("shift")) o.optBoolean("shift") else null,
                         fs1 = if (o.has("fs1")) o.optString("fs1") else null,
                         fs2 = if (o.has("fs2")) o.optString("fs2") else null,
                     ),
@@ -992,6 +1078,15 @@ object Protocol {
                 )))
             }
             "bypass" -> s.copy(bypass = o.optBoolean("on"))
+            "web" -> s.copy(
+                webSupported = true,
+                web = WebState(
+                    on = o.optBoolean("on"), user = o.optString("user", "melon"), isDefault = o.optBoolean("default"),
+                    url = if (o.has("host")) "http://${o.optString("host")}:${o.optInt("port")}" else "",
+                    urls = strings(o.optJSONArray("urls")).filterNotNull(),
+                    result = o.optJSONObject("result")?.let { WifiResult(it.optBoolean("ok"), it.optString("msg")) },
+                ),
+            )
             "wifi" -> s.copy(wifi = applyWifi(s.wifi, o))
             "midi" -> s.copy(midiSupported = true, midi = applyMidi(s.midi, o))
             "level" -> s.copy(
@@ -1018,6 +1113,13 @@ object Protocol {
                     diffDb = optF(o, "diff_db"), matchDb = optF(o, "match_db"), matchMsg = o.optString("match_msg", ""),
                 ),
             )
+            "midi_params" -> {
+                val arr = o.optJSONArray("params") ?: JSONArray()
+                val list = (0 until arr.length()).map { i ->
+                    arr.getJSONObject(i).let { it.optString("key") to it.optString("l") }
+                }
+                s.copy(midi = s.midi.copy(params = s.midi.params + (o.optString("plugin") to list)))
+            }
             "midi_in" -> s.copy(
                 midiIn = MidiIn(o.optString("src"), o.optString("type"), o.optInt("ch"), o.optInt("num"),
                                 o.optInt("value"), (s.midiIn?.seq ?: 0L) + 1),

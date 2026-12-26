@@ -65,6 +65,7 @@ class GpioControls:
                 foot = Button(footswitch, bounce_time=0.03, hold_time=FOOT_HOLD)
                 foot.when_pressed = self._foot
                 foot.when_held = self._foot_hold
+                foot.when_released = self._foot_up
                 self.devices.append(foot)
             if footswitch2:
                 try:
@@ -106,6 +107,9 @@ class GpioControls:
 
     def _foot(self):
         self.pedal.safely(self.pedal.foot_press)
+
+    def _foot_up(self):
+        self.pedal.safely(self.pedal.foot_release)
 
     def _foot_hold(self):
         self.pedal.safely(self.pedal.foot_hold)
