@@ -2,7 +2,8 @@
 /dev/input like the pedal's own gamepad.py (melon-pedald ignores the pad while the arcade runs).
 
 Buttons map by position to the RetroPad (Nintendo layout): bottom = B, right = A, left = Y, top = X,
-LB / RB = L / R, LT / RT = L2 / R2, Start, Select. The left stick also works as the D-pad.
+LB / RB = L / R, LT / RT = L2 / R2, Start, Select. The left stick also works as the D-pad, except in games that
+read both sticks themselves (Doom: `buttons` and `analog`).
 Home (or Select + Start together) opens the arcade menu.
 """
 import os
@@ -21,7 +22,8 @@ BUTTONS = {304: lr.B, 305: lr.A, 307: lr.Y, 308: lr.X, 310: lr.L, 311: lr.R, 314
            317: lr.L3, 318: lr.R3}
 HOME = 316
 DPAD_KEYS = {544: lr.UP, 545: lr.DOWN, 546: lr.LEFT, 547: lr.RIGHT}
-ABS_X, ABS_Y, ABS_Z, ABS_RZ, HAT_X, HAT_Y = 0, 1, 2, 5, 16, 17
+ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, HAT_X, HAT_Y = 0, 1, 2, 3, 4, 5, 16, 17
+STICKS = {ABS_X: (0, 0), ABS_Y: (0, 1), ABS_RX: (1, 0), ABS_RY: (1, 1)}      # -> (stick, axis) as libretro counts them
 # menus go by the labels on the controller (like the pedal's own gamepad.py): bottom A = choose, right B = back
 LABELS = {304: "a", 305: "b", 307: "x", 308: "y", 310: "l", 311: "r", 314: "select", 315: "start"}
 DIRS = {lr.UP: "up", lr.DOWN: "down", lr.LEFT: "left", lr.RIGHT: "right"}
@@ -66,9 +68,18 @@ class Pad:
         self.hat = 0              # from the D-pad
         self.stick = 0            # from the left stick
         self.trig = 0
+        self.sticks = [[0, 0], [0, 0]]       # left, right: x, y (-32768..32767)
         self.events = queue.Queue()
         self.name = None
         self.ranges = {}
+
+    @property
+    def buttons(self):
+        """The buttons and D-pad held now, without the left stick."""
+        return self.keys | self.hat | self.trig
+
+    def analog(self, stick, axis):
+        return self.sticks[stick][axis] if axis < 2 else 0
 
     def start(self):
         threading.Thread(target=self._run, daemon=True, name="arcade-pad").start()
@@ -104,6 +115,7 @@ class Pad:
                 os.close(fd)
                 self.name = None
                 self.keys = self.hat = self.stick = self.trig = 0
+                self.sticks = [[0, 0], [0, 0]]
                 self._update()
                 self.events.put(("pad", False))
 
@@ -134,6 +146,9 @@ class Pad:
             else:
                 self.keys &= ~(1 << bit)
         elif typ == EV_ABS:
+            if code in STICKS:
+                stick, axis = STICKS[code]
+                self.sticks[stick][axis] = value
             if code == HAT_X:
                 self.hat = (self.hat & ~((1 << lr.LEFT) | (1 << lr.RIGHT))) | \
                     ((1 << lr.LEFT) if value < 0 else (1 << lr.RIGHT) if value > 0 else 0)

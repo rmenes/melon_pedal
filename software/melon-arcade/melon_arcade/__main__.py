@@ -1,4 +1,4 @@
-"""Melon Arcade: launcher + emulator for NES, SNES and Genesis games on the Melon Pedal.
+"""Melon Arcade: launcher + emulator for NES, SNES, Genesis and Doom games on the Melon Pedal.
 
 Started and stopped by melon-pedald (browser -> Games -> Melon Arcade; knob 1 press quits). Runs as its own
 process on the UI cores (0-1), never on the audio cores. Its picture goes to melon-display through shared
@@ -6,10 +6,12 @@ memory, its sound to JACK (mixed with the guitar at the outputs), its controls c
 
     python3 -m melon_arcade --playback system:playback_1,system:playback_2 --theme watermelon
 
-Launcher:  D-pad up/down = game · left/right or L/R = Recent / NES / SNES / Genesis · A = play (picks up
+Launcher:  D-pad up/down = game · left/right or L/R = Recent / NES / SNES / Genesis / Doom · A = play (picks up
            where you left) · X = start over · B = quit the arcade
 In a game: Home (or Select + Start) = menu: resume, save / load state, reset, volume, quit to the games.
            Leaving a game saves where you were; the cartridge save (SRAM) is kept too.
+Without a controller, the pedal's knobs work the launcher and the menu: turn 1 = up / down, turn 2 = left / right,
+press 4 = A, press 2 = B, press 3 = menu. Doom can be played with them too (controls.py).
 """
 import argparse
 import os
@@ -35,7 +37,7 @@ AUDIO_AHEAD = 0.05                      # seconds of sound kept ready (the emula
 
 class Arcade:
     def __init__(self, args):
-        from . import frame, library, pad, sound_or_none
+        from . import controls, frame, library, pad, sound_or_none
         self.args = args
         self.theme = args.theme
         self.lib = library.Library(args.roms, args.data)
@@ -44,12 +46,44 @@ class Arcade:
         self.pad = pad.Pad()
         self.pad.start()
         self.sound = sound_or_none(args.playback.split(",") if args.playback else [], self.lib.settings["volume"])
+        self.knobs = controls.Knobs()
+        self.playing = None                              # the System being played (None: launcher or a menu)
+        self.link = controls.Link(getattr(args, "link", None), self.pedal_message)
+        self.link.start()
         self.stop = False
         self.tab, self.sel = 0, {}
         self.last_scan = time.monotonic()
         tabs = self.tabs()
         if not tabs[0][2]:                               # nothing recent: the first system with games
             self.tab = next((i for i, t in enumerate(tabs) if t[2]), 0)
+
+    # ---------------------------------------------------------------- the pedal's knobs and footswitch
+    def pedal_message(self, m):
+        """From melon-pedald (link thread): the game's controls, or button presses for the launcher and the menus."""
+        put = self.pad.events.put
+        s = self.playing
+        if "turn" in m:
+            k, d = int(m["turn"]), int(m["d"])
+            if s is not None:
+                if s.controls:
+                    self.knobs.turn(k, d, int(m.get("a", 1)))
+            elif k in (0, 1):
+                for _ in range(min(abs(d), 8)):
+                    put(("press", (("up", "down"), ("left", "right"))[k][d > 0]))
+        elif "press" in m:
+            k, down = int(m["press"]), bool(m["down"])
+            if k == 2 and down:
+                put(("menu",))
+            elif s is not None:
+                if s.controls:
+                    self.knobs.press(k, down)
+            elif down and k in (1, 3):
+                put(("press", "a" if k == 3 else "b"))
+            if not down:
+                self.knobs.press(k, False)
+        elif "foot" in m:
+            if s is not None and s.controls or not m["down"]:
+                self.knobs.foot(int(m["foot"]), bool(m["down"]))
 
     # ---------------------------------------------------------------- launcher
     def tabs(self):
@@ -71,7 +105,7 @@ class Arcade:
             elif not self.lib.core(tid):
                 empty = (f"{label} core not installed", "Run melon-arcade/install.sh on the pedal.", "")
             else:
-                folder = {"nes": "NES", "snes": "SNES", "genesis": "Genesis"}[tid]
+                folder = {"nes": "NES", "snes": "SNES", "genesis": "Genesis", "doom": "Doom"}[tid]
                 empty = (f"No {label} games yet", f"USB stick: put_ROMs_here/{folder}/",
                          f"or the network share: Melon/ROMs/{folder}/")
         counts = [(t[1], len(t[2]) if t[0] != "recent" else None) for t in tabs]
@@ -141,11 +175,20 @@ class Arcade:
         if not path:
             return self.notice(f"{BY_ID[game.system].label} core not installed", "Run melon-arcade/install.sh")
         core = None
+        system = BY_ID[game.system]
+        if system.mute or system.controls:
+            self.link.send(mute=system.mute, foot=system.controls)
         try:
-            core = lr.Core(path, self.lib.system_dir(), self.lib.save_dir(), BY_ID[game.system].options,
-                           on_video=self.out.show_game, on_audio=self._audio,
-                           input_bits=lambda: self.pad.bits)
-            inner, data = game.rom_bytes()
+            pad, knobs = self.pad, self.knobs
+            core = lr.Core(path, self.lib.system_dir(), self.lib.save_dir(), system.options,
+                           on_video=self.out.show_tall if system.tall else self.out.show_game, on_audio=self._audio,
+                           input_bits=(lambda: pad.buttons | knobs.bits()) if system.controls else (lambda: pad.bits),
+                           analog=lambda stick, axis: knobs.analog(stick, axis) or pad.analog(stick, axis),
+                           device=system.device)
+            if core.info.need_fullpath and not game.path.lower().endswith(".zip"):
+                inner, data = None, None                 # the core opens the file itself
+            else:
+                inner, data = game.rom_bytes()
             rom_path = game.path
             if core.info.need_fullpath and game.path.lower().endswith(".zip"):
                 tmp = os.path.join(tempfile.gettempdir(), "melon-arcade")
@@ -178,33 +221,51 @@ class Arcade:
                     core.close()
             if self.sound:
                 self.sound.clear()
+            if system.mute or system.controls:
+                self.link.send(mute=False, foot=False)
 
     def _audio(self, samples, rate):
         if self.sound:
             self.sound.push(samples, rate)
 
     def loop(self, game, core):
+        from .library import BY_ID
+        self.knobs.release()
+        self.playing = BY_ID[game.system]
+        try:
+            self._loop(game, core)
+        finally:
+            self.playing = None
+
+    def _run(self, core):
+        core.run()
+        self.knobs.frame()
+
+    def _loop(self, game, core):
         import queue
         period = 1.0 / core.fps
         next_t = time.monotonic()
-        while not self.stop:
+        while not self.stop and not core.done:
             try:
                 while True:
                     ev = self.pad.events.get_nowait()
                     if ev[0] == "menu" or ev == ("pad", False):
+                        system, self.playing = self.playing, None      # the knobs work the menu meanwhile
+                        self.knobs.release()
                         if self.menu(game, core) == "quit":
                             return
+                        self.playing = system
                         next_t = time.monotonic()
             except queue.Empty:
                 pass
             now = time.monotonic()
             if self.sound and self.sound.ok:
                 if self.sound.buffered() < AUDIO_AHEAD:
-                    core.run()
+                    self._run(core)
                 else:
                     time.sleep(0.002)
             elif now >= next_t:
-                core.run()
+                self._run(core)
                 next_t += period
                 if now - next_t > 0.25:
                     next_t = now
@@ -282,6 +343,7 @@ def main():
     ap.add_argument("--data", default=os.environ.get("MELON_ARCADE_DATA", "/data/arcade"))
     ap.add_argument("--fb", default="/dev/shm/melon-arcade.fb", help="shared-memory frame for melon-display")
     ap.add_argument("--display-dir", default=None, help="folder holding melon_display (fonts, themes)")
+    ap.add_argument("--link", type=int, default=None, help="socket to melon-pedald (a file descriptor it passes on)")
     args = ap.parse_args()
     sys.path.insert(0, _display_path(args.display_dir))
     try:

@@ -1,5 +1,5 @@
 """The arcade's screens in the Melon design (fonts, theme colours and slices from melon-display):
-launcher (tabs Recent / NES / SNES / Genesis, game list), loading, the in-game menu and messages.
+launcher (tabs Recent / NES / SNES / Genesis / Doom, game list), loading, the in-game menu and messages.
 Everything is drawn at 320x240 like the pedal's own screens.
 """
 from PIL import Image

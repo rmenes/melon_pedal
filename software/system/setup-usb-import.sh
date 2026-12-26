@@ -6,7 +6,7 @@
 #     put_IR_here/       .wav  .aif  .aiff  .flac   (sub-folders are fine)
 #     put_PRESETS_here/  .melonpreset (plugin presets saved by Melon Plugins on the computer: copy the
 #                        "Documents/Melon Plugins/Presets" folder's contents, or loose files)
-#     put_ROMs_here/     NES/ SNES/ Genesis/ game files for Melon Arcade (.nes .sfc .smc .md .gen .bin .zip ...),
+#     put_ROMs_here/     NES/ SNES/ Genesis/ Doom/ game files for Melon Arcade (.nes .sfc .smc .md .gen .bin .wad .zip ...),
 #                        only when Melon Arcade is installed (software/melon-arcade); sub-folders are fine
 #     get_PRESETS_here/  (optional, empty) the pedal copies its own plugin presets into it, to take them
 #                        back to the computer
@@ -54,7 +54,7 @@ MNT="$RUN/mnt-$DEV"
 STATUS="$RUN/status.json"
 NAM_EXT="nam aidax json"
 IR_EXT="wav aif aiff flac"
-ROM_EXT="nes fds unf unif sfc smc fig swc bs md gen smd bin sms gg sg zip"   # Melon Arcade
+ROM_EXT="nes fds unf unif sfc smc fig swc bs md gen smd bin sms gg sg wad zip"   # Melon Arcade
 PRESETS="$(cat /etc/melon-pedal/presets-dir 2>/dev/null || true)"     # written by setup-usb-import.sh
 PRESETS_OWNER="$(cat /etc/melon-pedal/presets-owner 2>/dev/null || true)"
 

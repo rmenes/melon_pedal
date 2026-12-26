@@ -3,7 +3,8 @@ sound and save data. No RetroArch needed: the Debian packages libretro-nestopia,
 libretro-genesisplusgx are enough.
 
 The front-end owns nothing else: picture -> on_video(rgb565 big-endian numpy array, w, h),
-sound -> on_audio(int16 stereo numpy array, rate), buttons <- input_bits() (RetroPad bits).
+sound -> on_audio(int16 stereo numpy array, rate), buttons <- input_bits() (RetroPad bits),
+sticks <- analog(stick, axis) (-32768..32767; only cores loaded with an analog `device` ask for them).
 """
 import ctypes as C
 import os
@@ -13,6 +14,7 @@ import numpy as np
 # --- libretro.h ------------------------------------------------------------------------------------------
 API_VERSION = 1
 DEVICE_JOYPAD = 1
+DEVICE_ANALOG = 5
 ID_MASK = 256                                     # RETRO_DEVICE_ID_JOYPAD_MASK (with input bitmasks)
 MEMORY_SAVE_RAM = 0
 PIXEL_0RGB1555, PIXEL_XRGB8888, PIXEL_RGB565 = 0, 1, 2
@@ -21,9 +23,11 @@ EXPERIMENTAL = 0x10000
 B, Y, SELECT, START, UP, DOWN, LEFT, RIGHT, A, X, L, R, L2, R2, L3, R3 = range(16)
 
 ENV_SET_ROTATION, ENV_GET_OVERSCAN, ENV_GET_CAN_DUPE = 1, 2, 3
+ENV_SHUTDOWN = 7
 ENV_SET_PERFORMANCE_LEVEL, ENV_GET_SYSTEM_DIRECTORY, ENV_SET_PIXEL_FORMAT = 8, 9, 10
 ENV_SET_INPUT_DESCRIPTORS, ENV_GET_VARIABLE, ENV_SET_VARIABLES, ENV_GET_VARIABLE_UPDATE = 11, 15, 16, 17
 ENV_GET_SAVE_DIRECTORY, ENV_SET_CONTROLLER_INFO, ENV_SET_MEMORY_MAPS, ENV_SET_GEOMETRY = 31, 35, 36, 37
+ENV_GET_LOG_INTERFACE = 27
 ENV_GET_LANGUAGE, ENV_SET_SERIALIZATION_QUIRKS, ENV_GET_AUDIO_VIDEO_ENABLE = 39, 44, 47
 ENV_GET_INPUT_BITMASKS, ENV_GET_CORE_OPTIONS_VERSION = 51, 52
 
@@ -31,6 +35,7 @@ environment_t = C.CFUNCTYPE(C.c_bool, C.c_uint, C.c_void_p)
 video_refresh_t = C.CFUNCTYPE(None, C.c_void_p, C.c_uint, C.c_uint, C.c_size_t)
 audio_sample_t = C.CFUNCTYPE(None, C.c_int16, C.c_int16)
 audio_sample_batch_t = C.CFUNCTYPE(C.c_size_t, C.POINTER(C.c_int16), C.c_size_t)
+log_t = C.CFUNCTYPE(None, C.c_int, C.c_char_p)       # printf style: the arguments after the format are ignored
 input_poll_t = C.CFUNCTYPE(None)
 input_state_t = C.CFUNCTYPE(C.c_int16, C.c_uint, C.c_uint, C.c_uint, C.c_uint)
 
@@ -68,7 +73,8 @@ class CoreError(Exception):
 class Core:
     """One loaded core and (after load()) one game."""
 
-    def __init__(self, path, system_dir, save_dir, options=None, on_video=None, on_audio=None, input_bits=None):
+    def __init__(self, path, system_dir, save_dir, options=None, on_video=None, on_audio=None, input_bits=None,
+                 analog=None, device=None):
         if not os.path.exists(path):
             raise CoreError(f"core not installed: {path}")
         self.path = path
@@ -76,6 +82,9 @@ class Core:
         self.on_video = on_video or (lambda frame, w, h: None)
         self.on_audio = on_audio or (lambda samples, rate: None)
         self.input_bits = input_bits or (lambda: 0)
+        self.analog = analog or (lambda stick, axis: 0)
+        self.device = device                      # controller type the core should use on port 1 (None: its default)
+        self.done = False                         # the game asked to quit (its own menu)
         self.pixel_format = PIXEL_0RGB1555
         self.options = dict(options or {})        # key -> value we want
         self.defaults = {}                        # key -> the core's default (first choice)
@@ -86,7 +95,7 @@ class Core:
         self.loaded = False
         self.sample_rate = 0.0
         self._cbs = [environment_t(self._env), video_refresh_t(self._video), audio_sample_t(self._sample),
-                     audio_sample_batch_t(self._batch), input_poll_t(lambda: None), input_state_t(self._input)]
+                     audio_sample_batch_t(self._batch), input_poll_t(lambda: None), input_state_t(self._input), log_t(lambda level, fmt: None)]
         L = self.lib
         if L.retro_api_version() != API_VERSION:
             raise CoreError("libretro API version mismatch")
@@ -123,6 +132,8 @@ class Core:
         if not self.lib.retro_load_game(C.byref(gi)):
             raise CoreError("the core could not load this game")
         self.loaded = True
+        if self.device is not None:
+            self.lib.retro_set_controller_port_device(0, self.device)
         self.lib.retro_get_system_av_info(C.byref(self.av))
         self.sample_rate = float(self.av.timing.sample_rate) or 48000.0
 
@@ -182,7 +193,9 @@ class Core:
             return False
 
     def _environment(self, cmd, data):
-        if cmd == ENV_GET_CAN_DUPE:
+        if cmd == ENV_SHUTDOWN:
+            self.done = True
+        elif cmd == ENV_GET_CAN_DUPE:
             C.cast(data, C.POINTER(C.c_bool))[0] = True
         elif cmd == ENV_GET_OVERSCAN:
             C.cast(data, C.POINTER(C.c_bool))[0] = False
@@ -212,6 +225,8 @@ class Core:
             C.cast(data, C.POINTER(Variable))[0].value = b
         elif cmd == ENV_GET_VARIABLE_UPDATE:
             C.cast(data, C.POINTER(C.c_bool))[0] = False
+        elif cmd == ENV_GET_LOG_INTERFACE:        # PrBoom logs without checking that there is a log
+            C.cast(data, C.POINTER(log_t))[0] = self._cbs[6]
         elif cmd == ENV_GET_LANGUAGE:
             C.cast(data, C.POINTER(C.c_uint))[0] = 0
         elif cmd == ENV_GET_AUDIO_VIDEO_ENABLE:
@@ -259,7 +274,11 @@ class Core:
         return frames
 
     def _input(self, port, device, index, id_):
-        if port != 0 or (device & 0xFF) != DEVICE_JOYPAD:
+        if port != 0:
+            return 0
+        if device & 0xFF == DEVICE_ANALOG and index < 2:
+            return max(-32768, min(32767, int(self.analog(index, id_))))
+        if device & 0xFF != DEVICE_JOYPAD:
             return 0
         bits = self.input_bits()
         if id_ == ID_MASK:

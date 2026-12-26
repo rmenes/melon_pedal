@@ -415,7 +415,8 @@ class Pedal:
                 also = [([b.inst for b in self.fading["chain"]], Mixer.inputs(self.fading["side"], n))]
         self.engine.route([b.inst for b in self.chain], self.capture, outs,
                           split=self.split_block.inst if self.split_block else None,
-                          tap=TUNER_INST if self.tuner_block else None, mute=self.tuner_block is not None,
+                          tap=TUNER_INST if self.tuner_block else None,
+                          mute=self.tuner_block is not None or self.game_mute(),
                           ring={i for i in self.ring if any(b.inst == i for b in self.chain)}, extra=extra, also=also)
         self.apply_levels()
         if self.play.playing:                    # the Player block went away or was rebuilt (Play back to off)
@@ -1253,7 +1254,7 @@ class Pedal:
                 self.tuner_step(delta)
             return
         if self.mode == "arcade":
-            return
+            return self.arcade.send(turn=k, d=delta, a=accel)
         if self.mode == "game":                       # Melon Breakout: the knob moves the paddle
             return self.display.game("turn", d=delta * accel)
         if self.mode == "files":
@@ -1321,8 +1322,24 @@ class Pedal:
     def tuner_plugin(self):
         return next((pl for pl in self.plugins if pl.is_tuner), None)
 
+    def game_foot(self):
+        """The game on screen uses the footswitch (Doom: fire)."""
+        return self.mode == "arcade" and self.arcade.foot
+
+    def game_mute(self):
+        """The game on screen wants the guitar muted (Doom)."""
+        a = getattr(self, "arcade", None)
+        return a is not None and a.mute
+
+    def foot_release(self):
+        if self.mode == "arcade":
+            self.arcade.send(foot=1, down=False)
+
     def foot_press(self):
         self.wake()                             # the footswitch always acts (and wakes the screen)
+        if self.game_foot():
+            self._foot_exit = True              # holding it goes on firing: no tuner
+            return self.arcade.send(foot=1, down=True)
         if self.tuner_block is not None:
             self._foot_exit = True
             self.exit_tuner()
@@ -1347,6 +1364,10 @@ class Pedal:
     def foot2_down(self):
         """The moment footswitch 2 goes down. Returns True when it was used (player: no waiting for the
         release, the take starts on the beat)."""
+        if self.game_foot():
+            self.arcade.send(foot=2, down=True)      # a short press, whatever the footswitch does next
+            self.arcade.send(foot=2, down=False)
+            return True
         if self.hw.fs2 != "player" or self.tuner_block is not None:
             return False
         self.player_toggle()
@@ -1360,7 +1381,7 @@ class Pedal:
         self.step_scene(+1)
 
     def foot2_hold(self):
-        if self.tuner_block is not None:
+        if self.tuner_block is not None or self.game_foot():
             return
         if self.hw.fs2 == "player":
             return self.player_mode(None)
@@ -1711,6 +1732,8 @@ class Pedal:
 
     def press_up(self, k):
         self.down[k] = False
+        if self.mode == "arcade":
+            self.arcade.send(press=k, down=False)
         if self.timers[k]:
             self.timers[k].cancel()
             self.timers[k] = None
@@ -1809,6 +1832,7 @@ class Pedal:
         a = getattr(self, "arcade", None)
         if a is not None and a.proc is proc:
             a.proc = None
+            a.closed()
         if self.mode == "arcade":
             self.stop_arcade()
 
@@ -1998,8 +2022,8 @@ class Pedal:
             self.show_menu()
 
     def menu_press(self, k):
-        if self.mode == "arcade":                     # knob 1 = quit the arcade; the others do nothing
-            return self.stop_arcade() if k == 0 else None
+        if self.mode == "arcade":                     # knob 1 = quit the arcade; the others are the game's
+            return self.stop_arcade() if k == 0 else self.arcade.send(press=k, down=True)
         if self.mode == "game":
             return self.leave_game() if k == 0 else self.display.game("press", k=k)
         if self.mode == "files":
