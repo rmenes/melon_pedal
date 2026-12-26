@@ -38,7 +38,9 @@ Raspberry Pi OS): nothing to install.
 | | B / Start | pause / go on |
 | | Select / Home | quit |
 
-The footswitch still works as always (tap = bypass, hold = tuner).
+**Doom** (Melon Arcade) uses both sticks and the triggers: see `software/melon-arcade/README.md`.
+
+The footswitch still works as always (tap = bypass, hold = tuner), except in Doom, where it fires.
 
 ## Tests
 

@@ -4,6 +4,7 @@ ROMs live in /data/media/ROMs (USB stick folder put_ROMs_here, or the network sh
     ROMs/NES/...      .nes .fds .unf .unif
     ROMs/SNES/...     .sfc .smc .fig .swc .bs
     ROMs/Genesis/...  .md .gen .smd .bin (+ .sms .gg .sg: Master System / Game Gear, same core)
+    ROMs/Doom/...     .wad (doom/install-doom.sh puts Meloom, the Melon version of Freedoom, there)
 Sub-folders are fine; .zip files too (one game per zip). Files right in ROMs/ go by their extension.
 Saves, save states and settings: /data/arcade (deleting it forgets them; the ROMs stay).
 """
@@ -29,6 +30,10 @@ class System:
     exts: tuple
     folders: tuple
     options: dict = field(default_factory=dict)
+    device: int = None        # libretro controller type (None = the core's default pad)
+    controls: bool = False    # played with both sticks, or the pedal's knobs and footswitch (controls.py)
+    mute: bool = False        # the guitar is muted while it plays
+    tall: bool = False        # a 320x200 picture made for a 4:3 screen: stretched to all 240 lines
 
 
 SYSTEMS = [
@@ -39,6 +44,9 @@ SYSTEMS = [
     System("genesis", "Genesis", "Sega Genesis / Mega Drive", "genesis_plus_gx_libretro.so",
            ("md", "gen", "smd", "bin", "sms", "gg", "sg"),
            ("genesis", "megadrive", "mega drive", "md", "mastersystem", "master system", "sms", "gg", "gamegear")),
+    System("doom", "DOOM", "Doom (Freedoom)", "prboom_libretro.so", ("wad",), ("doom", "freedoom"),
+           options={"prboom-resolution": "320x200"}, device=0x305,       # "Gamepad Modern": two sticks
+           controls=True, mute=True, tall=True),
 ]
 BY_ID = {s.id: s for s in SYSTEMS}
 

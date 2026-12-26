@@ -1,4 +1,4 @@
-"""Melon Arcade: NES, SNES and Genesis games on the Melon Pedal (libretro cores), in the Melon design."""
+"""Melon Arcade: NES, SNES, Genesis and Doom games on the Melon Pedal (libretro cores), in the Melon design."""
 
 
 def sound_or_none(playback, volume):

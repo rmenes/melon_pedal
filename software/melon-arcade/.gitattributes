@@ -1,0 +1,5 @@
+# read on the Pi: line ends stay LF also in a checkout on Windows
+*.sh text eol=lf
+*.py text eol=lf
+*.c text eol=lf
+*.patch text eol=lf

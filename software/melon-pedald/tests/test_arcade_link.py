@@ -101,6 +101,55 @@ class ArcadeLinkTest(unittest.TestCase):
         self.assertTrue(p.bypassed)
         self.assertEqual(p.mode, "arcade")
 
+    def to_outputs(self):
+        return [l for l in self.pedal.engine.links if l[1].startswith("system:playback")]
+
+    def test_doom_mutes_the_guitar_and_takes_the_footswitch(self):
+        p = self.pedal
+        self.started()
+        links = self.to_outputs()
+        self.assertTrue(links)
+        told = []
+        p.arcade.send = lambda **m: told.append(m)
+        p.arcade._message(p.arcade.proc, {"mute": True, "foot": True})       # what the arcade says when Doom starts
+        self.assertEqual(self.to_outputs(), [])
+        p.route()                                                 # anything that reconnects the chain: still muted
+        self.assertEqual(self.to_outputs(), [])
+        p.foot_press()
+        p.foot_hold()                                             # held: keeps firing, no tuner
+        p.foot_release()
+        self.assertEqual((p.bypassed, p.tuner_block, p.mode), (False, None, "arcade"))
+        self.assertEqual(told, [{"foot": 1, "down": True}, {"foot": 1, "down": False}])
+        p.step(0, -2, 1)
+        p.press_down(3)
+        p.press_up(3)
+        self.assertEqual(told[2:], [{"turn": 0, "d": -2, "a": 1}, {"press": 3, "down": True}, {"press": 3, "down": False}])
+        p.arcade._message(p.arcade.proc, {"mute": False, "foot": False})     # back in the launcher
+        self.assertEqual(sorted(self.to_outputs()), sorted(links))
+        p.foot_press()
+        self.assertTrue(p.bypassed)
+
+    def test_guitar_comes_back_however_the_game_ends(self):
+        p = self.pedal
+        self.started()
+        links = sorted(self.to_outputs())
+        p.arcade._message(p.arcade.proc, {"mute": True, "foot": True})
+        p.press_down(0)                                           # knob 1
+        self.assertEqual((sorted(self.to_outputs()), p.arcade.foot), (links, False))
+        p.press_up(0)
+        self.started()
+        proc = p.arcade.proc
+        p.arcade._message(proc, {"mute": True, "foot": True})
+        self.assertEqual(self.to_outputs(), [])
+        proc.kill()                                               # a crash
+        for _ in range(50):
+            if p.mode == "play":
+                break
+            time.sleep(0.1)
+        self.assertEqual((p.mode, sorted(self.to_outputs())), ("play", links))
+        p.arcade._message(proc, {"mute": True, "foot": True})     # a message that comes too late changes nothing
+        self.assertEqual(sorted(self.to_outputs()), links)
+
     def test_preset_change_from_elsewhere_stops_it(self):
         p = self.pedal
         self.started()

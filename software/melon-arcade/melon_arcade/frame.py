@@ -15,6 +15,7 @@ HEADER = struct.Struct("<4sIHH4x")
 MAGIC = b"MLFB"
 PATH = "/dev/shm/melon-arcade.fb"
 SIZE = HEADER.size + W * H * 2
+TALL_ROWS = np.arange(H) * 200 // H               # which of 200 lines each LCD line shows
 
 
 def rgb565(hexcolour):
@@ -55,6 +56,13 @@ class FrameOut:
         self.mm[HEADER.size:] = px.astype(">u2").tobytes()
         self.seq = (self.seq + 1) & 0xFFFFFFFF
         self.mm[:HEADER.size] = HEADER.pack(MAGIC, self.seq, W, H)
+
+    def show_tall(self, px, w, h):
+        """A 320x200 picture for a 4:3 screen (Doom): stretched to all 240 lines, its real shape."""
+        if (w, h) != (W, 200):
+            return self.show_game(px, w, h)
+        self.last = px[TALL_ROWS]
+        self.show(self.last)
 
     def show_game(self, px, w, h):
         """A game picture: centred 1:1 on the border colour (wider / taller modes are halved)."""
