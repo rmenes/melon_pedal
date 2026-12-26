@@ -31,6 +31,7 @@ From one LV2 plugin at a time (v1) to a **chain of blocks** per preset. Builds o
 | 4 | Drive | Dirt, Muffs |
 | 5 | Amp | NAM |
 | 6 | Cab | Cab |
+| 6b | Synth (tag SYNTH) | No Melon plugin; mda JX10, DX10, ePiano, Piano (2026-12-22). They play beside the signal, from the notes of Monolithic Synthesis: [midi-synths.md](midi-synths.md) |
 | 7 | Modulation | Chorus, Flanger, MultiMod, Trem |
 | 8 | Delay | Delay 2290, Multi Delay |
 | 9 | Reverb | Reverberare |

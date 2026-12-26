@@ -53,7 +53,7 @@ import java.util.Locale
 const val MAX_BLOCKS = 10
 
 /** Default chain order, same as melon-pedald's chain.CATEGORY_ORDER. */
-private val CATEGORY_ORDER = listOf("gate", "pitch", "filter", "dynamics", "fuzz", "drive", "amp", "cab", "mod", "delay", "reverb", "eq", "player")
+private val CATEGORY_ORDER = listOf("gate", "pitch", "filter", "dynamics", "fuzz", "drive", "amp", "cab", "synth", "mod", "delay", "reverb", "eq", "player")
 
 /** Order of the types in the plugin lists: chain order, the rest at the end (chain.type_rank on the pedal). */
 fun typeRank(cat: String): Int = CATEGORY_ORDER.indexOf(cat).let { if (it >= 0) it else CATEGORY_ORDER.size + (if (cat == "tuner") 1 else 0) }
