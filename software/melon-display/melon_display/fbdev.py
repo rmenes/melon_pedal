@@ -1,7 +1,7 @@
 """Linux framebuffer output (HDMI / laptop screen) for melon-display, used by Melon StudioFX on x86.
 
-Shows the same 320x240 pedal screens as the LCD, scaled up with sharp pixels and centred on the
-monitor. Works with the framebuffer that every PC gets at boot (efifb / simpledrm / the GPU driver's
+Shows the same 320x240 pedal screens as the LCD, scaled up and centred on the monitor: sharp pixels at
+whole steps (big monitors), smoothed in between (small screens such as a 480x320 SPI panel). Works with the framebuffer that every PC gets at boot (efifb / simpledrm / the GPU driver's
 fbdev emulation), so no X11 or Wayland is needed.
 
     python3 -m melon_display --fb /dev/fb0            # service
@@ -25,7 +25,7 @@ def _read(path):
 
 class FrameBuffer:
     def __init__(self, dev="/dev/fb0", scale=0):
-        """scale: 0 = largest that fits (whole steps when possible), else a fixed whole factor."""
+        """scale: 0 = largest that fits (whole steps from 2x up), else a fixed factor (may be fractional)."""
         sysd = os.path.join("/sys/class/graphics", os.path.basename(dev))
         self.bpp = int(_read(os.path.join(sysd, "bits_per_pixel")))
         if self.bpp not in (16, 24, 32):
@@ -45,11 +45,20 @@ class FrameBuffer:
         except (IndexError, ValueError):
             self.fw, self.fh = vw, vh
         self.width, self.height = 320, 240           # what the UI draws
+        # fbtft SPI panels (fb_ili9486, ...) send every line that was written, and a full 480x320 frame
+        # takes about 80 ms at 32 MHz: write only the lines that changed there. Their memory is normal RAM,
+        # so it is cheap to read back (a PC's video memory isn't).
+        try:
+            self.spi = _read(os.path.join(sysd, "name")).startswith("fb_")
+        except OSError:
+            self.spi = False
 
         if scale <= 0:
             s = min(self.fw / 320, self.fh / 240)
-            scale = int(s) if s >= 1 else s           # whole steps keep the pixel art sharp
-        self.sw, self.sh = max(1, int(320 * scale)), max(1, int(240 * scale))
+            scale = int(s) if s >= 2 else s           # whole steps keep the pixel art sharp
+        self.sw, self.sh = max(1, round(320 * scale)), max(1, round(240 * scale))
+        # nearest-neighbour at e.g. 1.33x doubles only every third pixel: text and lines look broken
+        self.resample = Image.NEAREST if float(scale).is_integer() else Image.LANCZOS
         self.x0, self.y0 = (self.fw - self.sw) // 2, (self.fh - self.sh) // 2
 
         self.fd = os.open(dev, os.O_RDWR)
@@ -84,19 +93,28 @@ class FrameBuffer:
 
     def _blit(self, px):
         b0 = self.x0 * self.Bpp
-        self.mem[self.y0:self.y0 + self.sh, b0:b0 + self.sw * self.Bpp] = px
+        if self.spi:
+            want = np.repeat(self._border, self.fh, axis=0)      # with the margins: the console may write there
+            want[self.y0:self.y0 + self.sh, b0:b0 + self.sw * self.Bpp] = px
+            area = self.mem[:self.fh, :self.fw * self.Bpp]
+            rows = np.flatnonzero((area != want).any(axis=1))
+            if rows.size:
+                area[rows] = want[rows]
+        else:
+            self.mem[self.y0:self.y0 + self.sh, b0:b0 + self.sw * self.Bpp] = px
 
     def _refresh(self):
         while not self._stop.wait(0.5):
             with self._lock:
                 if self._last is not None:
-                    self.clear()
+                    if not self.spi:                  # clearing would send the whole panel again
+                        self.clear()
                     self._blit(self._last)
 
     def show(self, img, x=0, y=0):
         """Push a full 320x240 PIL RGB frame (x, y kept for the LCD driver's signature)."""
         if img.size != (self.sw, self.sh):
-            img = img.resize((self.sw, self.sh), Image.NEAREST)
+            img = img.convert("RGB").resize((self.sw, self.sh), self.resample)
         px = self._pack(np.asarray(img.convert("RGB"), dtype=np.uint8))
         with self._lock:
             self._last = px
