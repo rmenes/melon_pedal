@@ -91,7 +91,8 @@ last (category PLAY), has its on/off, is saved in presets and scenes. See `softw
 - When two rules take the same message the first one in the list wins; the other is shown as "not used".
 - **Last message** on the app's MIDI screen shows what a button sends (type, number, value, channel, controller).
 
-**Browser:** turn A = move · press A = back · press B = presets → plugin presets → plugins → audio I/O → MIDI map → games · press D = load.
+**Browser:** turn A = move · press A = back · press B = presets → plugin presets → plugins → audio I/O → MIDI map → games (→ HDMI) · press D = load.
+The **HDMI** tab starts and stops a desktop on a monitor; it is there when `software/melon-desktop` is installed.
 In the **plugins** tab: turn B = maker · turn C = type (fuzz, drive, amp, ...) · press D = replace the selected block · press **C = add as a new block**
 (it goes to its category's place: Gate → Pitch/Synth → Comp → Drive → Amp → Cab → Mod → Delay → Reverb → EQ).
 **Save:** turn A = cursor · turn B = letter · turn C = slot (24 slots, 4 banks of 6) · press D = save · press A = cancel.

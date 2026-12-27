@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs the desktop (labwc). Started by melon-desktop.service; it ends when labwc is closed.
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+export PATH="$HERE/bin:$PATH" MELON_DESKTOP_DIR="$HERE"
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=labwc:wlroots
+export MOZ_ENABLE_WAYLAND=1 QT_QPA_PLATFORM="wayland;xcb"
+export GTK_THEME=Adwaita:dark
+
+# No program on the desktop may open the audio interface: JACK has it, and needs it back after a restart
+export ALSA_CONFIG_PATH="$HERE/config/asound.conf"
+
+# The Pi's keyboard layout (raspi-config > Localisation > Keyboard)
+if [ -r /etc/default/keyboard ]; then
+    . /etc/default/keyboard
+    export XKB_DEFAULT_MODEL="${XKBMODEL:-}" XKB_DEFAULT_LAYOUT="${XKBLAYOUT:-}"
+    export XKB_DEFAULT_VARIANT="${XKBVARIANT:-}" XKB_DEFAULT_OPTIONS="${XKBOPTIONS:-}"
+fi
+
+exec dbus-run-session -- labwc -C "$HERE/config/labwc"

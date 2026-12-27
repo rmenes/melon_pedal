@@ -13,7 +13,8 @@ Footswitch-knobs A-D (play screen):
   hold C     -> save preset
   hold D     -> preset / plugin browser
 
-Browser:  turn A = move · press A = back · press B = next tab (presets > plugin presets > plugins > audio > midi > games)
+Browser:  turn A = move · press A = back · press B = next tab (presets > plugin presets > plugins > audio > midi > games
+          > hdmi, when Melon Desktop is installed)
           presets tab: press D = load · press C = plugins tab
           plugin presets tab (presets of the selected block's plugin, like the plugin's preset row on
           the computer): press D = load (first row: save the block's sound as a new preset)
@@ -21,6 +22,7 @@ Browser:  turn A = move · press A = back · press B = next tab (presets > plugi
           plugins tab: press D = replace the selected block · press C = add as a new block
                        turn B = family (Melon, Guitarix, TooB, ...) · turn C = type (fuzz, drive, amp, ...) · turn A = move
           games tab: turn A = choose · press D = play (Breakout, Tempest, Kaboom, Snake)
+          hdmi tab: press D = start / stop the desktop on the HDMI monitor (hdmi.py)
 Game:     (drawn by melon-display) turn any knob = move / steer · press B/C/D = start / pause / play again
           (Tempest: D = zapper) · press A = quit. Footswitch: tap = bypass, hold = tuner (ends the game)
 Files:    (turning the Library Model / Library IR knob of Melon NAM / Melon Cab opens it)
@@ -59,7 +61,7 @@ import sys
 import threading
 import time
 
-from . import (arcade, audio_io, bt_midi, catalog, families, gamepad, gpio_input, hardware, level_meter, levels, library, midi_edit,
+from . import (arcade, audio_io, bt_midi, catalog, families, gamepad, gpio_input, hardware, hdmi, level_meter, levels, library, midi_edit,
                midi_input, midi_map, player, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views,
                web_auth, web_server)
 from .mixer import FADE_MS, ClipWatch, Mixer
@@ -88,7 +90,7 @@ WATCH_SECONDS = 1.5            # after adding a block: watch the live DSP load t
 TRAIL_SECONDS = 8.0            # a delay / reverb switched off with trails rings this long, then is bypassed
 TRAIL_CATEGORIES = ("delay", "reverb")
 # browser games tab: (id, name, what knob turns do). Played on melon-display (melon_display/<id>.py)
-TABS = ["presets", "pp", "plugins", "audio", "midi", "games"]      # browser tabs, in order
+TABS = ["presets", "pp", "plugins", "audio", "midi", "games", "hdmi"]      # browser tabs, in order (hdmi: when installed)
 GAMES = [("breakout", "Melon Breakout", "turn = paddle"), ("tempest", "Melon Tempest", "turn = ride the rind"),
          ("kaboom", "Melon Kaboom", "turn = catch"), ("snake", "Melon Snake", "turn = steer")]
 SETTLE_FILES = 0.6             # preset crossfade: time for NAM models / IRs of the new chain to load first
@@ -137,6 +139,7 @@ class Pedal:
         self.last_input = time.monotonic()  # screen protection: the last knob / footswitch / MIDI / app / pad input
         self.saver_state = None          # None, "saver" or "off" (LCD), see saver_check()
         self.ports = None                # audio_io.PortStore: remembered inputs/outputs per interface
+        self.hdmi = hdmi.Desktop(self)   # HDMI tab: the desktop on a monitor (software/melon-desktop)
         self.io_rows = []                # audio tab rows: ("in" | "out", option)
         self.sel = 0                     # browser selection
         self.save_name = []
@@ -1785,6 +1788,8 @@ class Pedal:
             return [None] + self.midi_map.rules + self.midi_builtin()    # row 0: add a mapping
         if self.tab == "games":
             return GAMES + ([arcade.GAME] if arcade.installed() else [])
+        if self.tab == "hdmi":
+            return self.hdmi.rows()
         return self.plugins
 
     # --- games (drawn and played on melon-display; the pedal only forwards the knobs) ---
@@ -1852,6 +1857,8 @@ class Pedal:
             return self.menu_press(1)
         i = TABS.index(self.tab) if self.tab in TABS else 0
         target = TABS[(i - 1) % len(TABS)]
+        if target == "hdmi" and not hdmi.installed():
+            target = "games"
         if target == "pp" and not self.chain:
             target = "presets"
         self.tab = TABS[(TABS.index(target) - 1) % len(TABS)]
@@ -1924,6 +1931,9 @@ class Pedal:
                 print(f"  > {o['label']}")
             elif self.tab == "games":
                 print(f"  > {self.browser_rows()[self.sel][1]}")
+            elif self.tab == "hdmi":
+                _, name, info = self.hdmi.rows()[self.sel]
+                print(f"  > {name}: {info}")
             elif self.tab == "midi":
                 rows = self.browser_rows()
                 self.sel = min(self.sel, len(rows) - 1)
@@ -2035,7 +2045,8 @@ class Pedal:
                 self.back()
             elif k == 1 or (k == 2 and self.tab == "presets"):
                 self.tab = {"presets": "pp", "pp": "plugins", "plugins": "audio", "audio": "midi",
-                            "midi": "games", "games": "presets"}[self.tab]
+                            "midi": "games", "games": "hdmi" if hdmi.installed() else "presets",
+                            "hdmi": "presets"}[self.tab]
                 if k == 2 or (self.tab == "pp" and not self.chain):
                     self.tab = "plugins"
                 if self.tab == "pp":
@@ -2050,6 +2061,9 @@ class Pedal:
                     self.sel = next((n for n, (_, o) in enumerate(self.io_rows) if o["id"] == cur_in), 0)
                 elif self.tab in ("midi", "games"):
                     self.sel = 0
+                elif self.tab == "hdmi":
+                    self.sel = 0
+                    self.hdmi.open()
                 else:
                     self.sel = self.slot or 0
                 print(f"\n[ {self.tab} ]" + {"plugins": "  turn B = family · turn C = type · "
@@ -2059,12 +2073,19 @@ class Pedal:
                                                    "press C = overwrite a user preset",
                                              "audio": "  turn A = move · press D = use this input / output",
                                              "midi": "  turn A = move · press D = edit / add a mapping",
-                                             "games": "  press D = play"
+                                             "games": "  press D = play",
+                                             "hdmi": "  press D = start / stop the desktop on the monitor"
                                              }.get(self.tab, ""))
                 self.show_menu()
             elif self.tab == "games":
                 if k == 3:
                     self.enter_game(self.browser_rows()[self.sel][0])
+            elif self.tab == "hdmi":
+                if k == 3 and self.hdmi.rows()[self.sel][0] == "desktop":
+                    message = self.hdmi.toggle()
+                    if message:
+                        self.notice(message)
+                    self.show_menu()
             elif self.tab == "midi":
                 if k == 3 and self.sel <= len(self.midi_map.rules):     # the built-in ones below are only shown
                     self.open_midi_edit(self.sel - 1 if self.sel else None)
