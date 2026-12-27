@@ -1,0 +1,17 @@
+* { font-family: "DejaVu Sans"; font-size: 13px; border: none; border-radius: 0; min-height: 0; }
+window#waybar.panel { background: #172A1F; color: #F3ECD6; }
+window#waybar.icons { background: transparent; color: #F3ECD6; }
+#custom-editor-icon {                    /* the icon on the desktop */
+  margin: 16px 8px; padding: 66px 4px 8px; border-radius: 8px;
+  background: url("../editor.png") no-repeat center 8px;
+}
+#custom-editor-icon:hover { background-color: #2E4A39; }
+#custom-editor, #custom-browser, #custom-files, #custom-terminal, #custom-close {
+  margin: 4px 2px; padding: 0 12px; background: #2E4A39; border-radius: 6px;
+}
+#custom-editor { margin-left: 6px; background: #A6E07A; color: #0D1610; }
+#custom-close { margin-right: 6px; }
+#cpu, #temperature, #clock { padding: 0 8px; color: #93AC9A; }
+#taskbar { margin-left: 10px; }
+#taskbar button { margin: 4px 2px; padding: 0 10px; color: #93AC9A; background: transparent; }
+#taskbar button.active { color: #F3ECD6; box-shadow: inset 0 -2px #A6E07A; }

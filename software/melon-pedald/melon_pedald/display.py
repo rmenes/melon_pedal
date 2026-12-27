@@ -7,7 +7,7 @@ import json
 import socket
 from collections import Counter
 
-from . import midi_map, views
+from . import hdmi, midi_map, views
 
 
 class Display:
@@ -186,7 +186,16 @@ class Display:
         elif pedal.tab == "games":
             rows = [{"n": "▶", "name": name, "meta": how.split(" = ")[-1]} for _, name, how in pedal.browser_rows()]
             lst = {"title": "Games", "right": f"{len(rows)} games",
-                   "hints": [["1", "move · back"], ["2", "presets"], ["4", "push: play", True]]}
+                   "hints": [["1", "move · back"], ["2", "HDMI" if hdmi.installed() else "presets"],
+                             ["4", "push: play", True]]}
+        elif pedal.tab == "hdmi":
+            d = pedal.hdmi
+            rows = [{"n": "•", "name": name, "meta": info} for _, name, info in d.rows()]
+            hints = [["1", "move · back"], ["2", "presets"]]
+            if pedal.sel == 0 and not d.busy:
+                hints.append(["4", "push: stop" if d.on else "push: start" if d.monitor else "plug in a monitor",
+                              d.on or bool(d.monitor)])
+            lst = {"title": "HDMI desktop", "right": d.state(), "hints": hints}
         elif pedal.tab == "audio":
             from . import audio_io
             cur_in, cur_out = pedal.io_current()

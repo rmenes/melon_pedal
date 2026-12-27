@@ -1,0 +1,23 @@
+[Unit]
+Description=Melon Desktop: a window manager on the HDMI monitor, started from the pedal's menu
+# seatd gives the desktop the monitor, keyboard and mouse without a login
+Requires=seatd.service
+After=seatd.service
+
+# No [Install] section on purpose: it never starts at boot, only when it is chosen on the pedal
+[Service]
+User=__USER__
+SupplementaryGroups=video render input
+RuntimeDirectory=melon-desktop
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/melon-desktop
+Environment=LIBSEAT_BACKEND=seatd
+WorkingDirectory=~
+ExecStart=/opt/melon-desktop/bin/melon-desktop-session
+Restart=no
+TimeoutStopSec=5
+# The guitar comes first: off the audio cores (2-3), behind the pedal's own programs on 0-1, and the first to
+# go when memory runs out
+CPUAffinity=0 1
+Nice=10
+OOMScoreAdjust=900

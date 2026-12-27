@@ -1,0 +1,25 @@
+[{
+  "name": "icons",
+  "layer": "bottom",
+  "position": "left",
+  "width": 120,
+  "exclusive": false,
+  "modules-left": ["custom/editor-icon"],
+  "custom/editor-icon": {"format": "Pedal editor", "tooltip": false, "on-click": "melon-browser --editor"}
+},
+{
+  "name": "panel",
+  "position": "bottom",
+  "height": 36,
+  "modules-left": ["custom/editor", "custom/browser", "custom/files", "custom/terminal", "wlr/taskbar"],
+  "modules-right": ["cpu", "temperature", "clock", "custom/close"],
+  "custom/editor": {"format": "Pedal", "tooltip": false, "on-click": "melon-browser --editor"},
+  "custom/browser": {"format": "Browser", "tooltip": false, "on-click": "melon-browser"},
+  "custom/files": {"format": "Files", "tooltip": false, "on-click": "pcmanfm"},
+  "custom/terminal": {"format": "Terminal", "tooltip": false, "on-click": "foot"},
+  "wlr/taskbar": {"format": "{title:.24}", "on-click": "activate", "on-click-middle": "close"},
+  "cpu": {"interval": 5, "format": "CPU {usage}%"},
+  "temperature": {"interval": 10, "format": "{temperatureC}°C"},
+  "clock": {"format": "{:%H:%M}", "tooltip": false},
+  "custom/close": {"format": "Close desktop", "tooltip": false, "on-click": "labwc --exit"}
+}]

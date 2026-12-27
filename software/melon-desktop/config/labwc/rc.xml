@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <theme>
+    <cornerRadius>6</cornerRadius>
+    <font><name>DejaVu Sans</name><size>11</size></font>
+  </theme>
+  <keyboard>
+    <default/>
+    <keybind key="W-Return"><action name="Execute" command="foot"/></keybind>
+  </keyboard>
+  <mouse><default/></mouse>
+  <windowRules>
+    <windowRule identifier="chrom*-localhost*"><action name="Maximize"/></windowRule>
+  </windowRules>
+</labwc_config>
