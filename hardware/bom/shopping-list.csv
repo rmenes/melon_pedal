@@ -3,11 +3,10 @@ Core,Raspberry Pi 4 Model B 8 GB,1,-,Already owned.
 Core,HiFiBerry DAC2 ADC Pro,1,Not on AliExpress: buy from hifiberry.com,Official store only; avoid clones. Check shipping to Brazil and import tax.
 Core,"USB 3 flash drive, 128 GB, low-profile (Samsung FIT Plus or SanDisk Ultra Fit)",1,Buy locally (official store),Bought (128 GB, room for growth). Replaces the microSD card: boot disk and file system. Use a blue USB 3 port. AliExpress USB sticks are very often fake.
 Core,"USB-C to USB-C cable, short, 3 A",1,USB-C to USB-C cable 30cm 3A right angle,V2 runs from the pedalboard supply's 5 V USB-C output (CIOKS DC7 v2). Any 5 V 3 A USB-C charger also works.
-Controls,"2.8"" TFT 320×240, ILI9341, SPI",1,2.8 inch TFT ILI9341 240x320 SPI module,"Board 86×50 mm, 14-pin header. Touch optional (not used yet). IPS version looks better. (Replaces the 2.0"" ST7789, v0.5.)"
+Controls,"Waveshare ESP32-S3-Touch-LCD-3.5B, 3.5"" touch screen board",1,ESP32-S3-Touch-LCD-3.5B,Already owned (cased 3.5B-C with camera). Use it out of its case.
 Controls,"EC11 rotary encoder with push switch, 20 mm D shaft",6,EC11 rotary encoder switch 20mm D shaft,4 + 2 spare.
 Controls,Knobs for 6 mm D shaft,4,guitar pedal knob 6mm D shaft,About 15 mm tall.
 Controls,"Soft-touch momentary footswitch, SPST",2,soft touch momentary footswitch guitar pedal,"Momentary, normally open (not latching). 1 spare."
-Controls,"MCP23017 I/O expander, DIP-28",2,MCP23017-E/SP DIP28,1 spare.
 Controls,3 mm red LED + chrome bezel holder,5,3mm LED holder bezel chrome,
 Audio,"OPA2134PA op-amp, DIP-8",3,OPA2134PA DIP8,Fakes are common: choose a well-rated store.
 Audio,"TL072CP op-amp, DIP-8",5,TL072CP DIP8,Backup in case the OPA2134s are fake.

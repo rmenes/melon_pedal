@@ -38,7 +38,7 @@ python3 hardware/enclosure/hifiberry-wedge/render_concept.py              # conc
 python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --footswitches 2 --preview
 python3 hardware/enclosure/hifiberry-wedge/render_concept.py --footswitches 2   # render-hero/back/top-2fs.png
 ```
-Writes `melon-pedal-lid-2fs.stl` (plus `preview-3d-2fs.png` and `preview-sections-2fs.png`), so the single-switch lid isn't overwritten. The two footswitches sit **50 mm apart** (x = ±25 mm, 25 mm from each side), each with its own LED straight behind it (A = left, B = right). Same 100 mm box: the tray doesn't change. `--foot-spacing` sets another spacing: 60 mm still fits the 100 mm box (switch bodies 13 mm inside the side walls, clear of the corner screw bosses, but the nuts end up ~11 mm from the edge). The script refuses spacings where the bodies would hit the walls. Wiring: footswitch B on GPIO 7 (pin 26), LED B on MCP23017 GPA4. In the render the MELON lettering moves between the two switches.
+Writes `melon-pedal-lid-2fs.stl` (plus `preview-3d-2fs.png` and `preview-sections-2fs.png`), so the single-switch lid isn't overwritten. The two footswitches sit **50 mm apart** (x = ±25 mm, 25 mm from each side), each with its own LED straight behind it (A = left, B = right). Same 100 mm box: the tray doesn't change. `--foot-spacing` sets another spacing: 60 mm still fits the 100 mm box (switch bodies 13 mm inside the side walls, clear of the corner screw bosses, but the nuts end up ~11 mm from the edge). The script refuses spacings where the bodies would hit the walls. Wiring: footswitch B on GPIO 7 (pin 26), LED B on GPIO 25 (pin 22). In the render the MELON lettering moves between the two switches.
 
 ### 3.5" touch screen version (2027-01-01)
 

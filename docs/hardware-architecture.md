@@ -23,8 +23,8 @@ Raspberry Pi 4 Model B (8 GB) running Raspberry Pi OS, hosting Melon Plugins (LV
 | Bypass | 2 × DPDT signal relays (one per channel), unpowered = true bypass |
 | MIDI | MIDI IN + MIDI OUT on 3.5 mm TRS **Type A** (Boss standard). Pi UART3, 31 250 baud. OUT = software OUT/THRU or hardware THRU (jumper) |
 | Knobs | 4 × EC11 rotary encoders with push switch |
-| Display | **2.8" SPI TFT 320×240, ILI9341** (active area 57.6 × 43.2 mm, board 86 × 50 × 8.7 mm), landscape. Same resolution as the old 2.0" ST7789, so the screen layouts don't change; melon-display needs the ILI9341 start-up sequence |
-| GPIO expander | MCP23017 (I2C) for encoder push switches + spares |
+| Display | **3.5" touch, 480×320:** Waveshare ESP32-S3-Touch-LCD-3.5B, out of its case. It draws the screen itself and talks to the Pi over USB (its program is not written yet) |
+| Control pins | Everything goes straight to Pi pins (§5). No MCP23017: the touch screen board uses USB, which frees the five pins of the old SPI screen |
 | Storage / boot | **128 GB low-profile USB 3 flash drive** (bought; room for growth) (Samsung FIT Plus or SanDisk Ultra Fit) in a blue USB 3 port. The Pi 4's micro-SD slot is broken and unused |
 | Power | **5 V / 3 A from USB-C** (worst case ≈ 1.9 A incl. USB drive); a small 5 → 9 V converter feeds the analog stages |
 | Enclosure | 3D-printed **wedge**, 100 W × 135 L mm, **40 mm high at the front → 65 mm at the back** (BOSS 200-series style): tray + sloped lid, side cut-out for USB. See [enclosure](../hardware/enclosure/hifiberry-wedge/README.md) |
@@ -50,7 +50,7 @@ Raspberry Pi 4 Model B (8 GB) running Raspberry Pi OS, hosting Melon Plugins (LV
 └───────────────┬────────────────────────────────────────────────────┘
                 │ ribbon/flat cable
 ┌───────────────▼────────────────────────────────────────────────────┐
-│ CONTROL BOARD (under lid): 4 encoders, MCP23017, 2.8" TFT, LED     │
+│ CONTROL BOARD (under lid): 4 encoders, 2 footswitches, 2 LEDs      │
 └────────────────────────────────────────────────────────────────────┘
    Front: soft-touch footswitch (wired to GPIO 12)
 ```
@@ -130,32 +130,37 @@ Reserved: GPIO 0/1 (HAT EEPROM), 2/3 (I2C), 18–21 (I2S). **Verify against the 
 
 | Function | GPIO | Header pin |
 |---|---|---|
-| I2C SDA / SCL (HiFiBerry + MCP23017) | 2 / 3 | 3 / 5 |
+| I2C SDA / SCL (HiFiBerry) | 2 / 3 | 3 / 5 |
 | MIDI TX / RX (UART3) | 4 / 5 | 7 / 29 |
-| LCD MOSI / SCLK / CS | 10 / 11 / 8 | 19 / 23 / 24 |
-| LCD DC / RST | 25 / 24 | 22 / 18 |
-| LCD backlight | 3V3 | 17 |
+| Encoder push switches 1 / 2 / 3 / 4 | 8 / 10 / 11 / 24 | 24 / 19 / 23 / 18 |
 | Encoder 1 A / B | 6 / 13 | 31 / 33 |
 | Encoder 2 A / B | 16 / 17 | 36 / 11 |
 | Encoder 3 A / B | 22 / 23 | 15 / 16 |
 | Encoder 4 A / B | 26 / 27 | 37 / 13 |
 | Footswitch | 12 | 32 |
-| Footswitch 2 (two-footswitch lid, optional: scenes) | 7 | 26 |
+| Footswitch 2 (scenes) | 7 | 26 |
+| LED 2 (on while a scene is in use) | 25 | 22 |
 | Relays + LED driver | 14 | 8 |
-| MCP23017 INT | 15 | 10 |
-| Spare | 9 (SPI MISO, free with `dtoverlay=spi0-1cs,no_miso`) | 21 |
+| Spare | 9, 15 | 21, 10 |
 | 5 V in (from the I/O board) | — | 2, 4 |
 | GND | — | 6, 9, 14, 20, 25, 30, 34, 39 |
 
-MCP23017 (0x20): GPA0–3 = encoder switches, GPA4 = LED 2 (two-footswitch lid: on while a scene is in use; melon-pedald can also drive a direct GPIO with `--gpio-led2`), rest spare. The footswitch 2 pin is GPIO 7, freed by `dtoverlay=spi0-1cs`; melon-pedald uses it with `--gpio-footswitch2 7`. Encoder A/B: 10 kΩ pull-ups + 10 nF. Serial console disabled.
+The switches connect their pin to GND and use the Pi's internal pull-ups. SPI must be **off** (`dtparam=spi=off`), because GPIO 7–11 are used as plain pins. Encoder A/B: 10 kΩ pull-ups + 10 nF. Serial console disabled. Start melon-pedald with these pins (no code change needed):
+
+```
+--gpio-encoders 6:13:8,16:17:10,22:23:11,26:27:24 --gpio-footswitch2 7 --gpio-led2 25
+```
+**Link to the touch screen board (to test):** the Pi's USB-A ports face out of the side wall, so use the Pi's own USB-C socket, which stays inside the box: `dtoverlay=dwc2,dr_mode=host` turns it into a USB port while the Pi is powered through the 5 V pins. The cable goes to the board's header pins 19 / 20 and GND. The fallback is a cable to one of the USB-A ports.
+
+These are not the V1 pins: V1 has its push switches on GPIO 18–21, which the HiFiBerry needs for audio on V2.
 
 ---
 
 ## 6. Controls & display
 - Encoders: Alps EC11 / Bourns PEC11R, 20–24 detents, push, 6 mm D-shaft, on the control board under the lid.
 - Footswitch: soft-touch momentary SPST (short = bypass, long = next preset).
-- LED: 3 mm. Display: 2.8" ILI9341 (320×240) behind a lid window (58 × 44 mm), board in a 70 × 51 mm pocket under the lid.
-- Display wiring: same SPI pins as before (§5: MOSI, SCLK, CS, DC, RST, backlight). MISO is not needed. A touch version (XPT2046) works too; its touch is not used yet (it could go on the spare CE1, GPIO 7).
+- LED: 3 mm. Display: the 3.5" touch screen board, its glass flush in the lid and held from below by two clamp bars ([enclosure](../hardware/enclosure/hifiberry-wedge/README.md)).
+- Display wiring: USB and 5 V only (§5).
 - Lid layout (v0.5), measured on the top surface from the centre: footswitch (0, −50), LED (0, −35), screen centre (0, −3), knobs 1/2 (∓24, 55) and 3/4 (∓24, 33) (renumbered 2026-12-08: knob 1 top-left, like tile K1 on the screen). Knob numbers are engraved beside each knob, on the outer side.
 
 ---
@@ -169,7 +174,7 @@ MCP23017 (0x20): GPA0–3 = encoder switches, GPA4 = LED 2 (two-footswitch lid: 
 | ESP32 touch screen (estimate) | 1.3 W |
 | HiFiBerry | 0.3 W |
 | 2 relays + LED | 0.3 W |
-| MCP23017, MIDI, encoders | 0.1 W |
+| MIDI, encoders | 0.1 W |
 | USB 3 flash drive (while writing) | ≈ 1.0 W |
 | 9V_A analog, incl. boost losses | 0.15 W |
 | **Total from 5 V** | **≈ 9.6 W → ≈ 1.9 A** |
@@ -224,7 +229,7 @@ External width 100 mm; jack centres measured from the **left** edge:
 - **Back zone (~30 mm):** I/O board on standoffs, horizontal, jacks protruding through the back wall.
 - **Middle zone (~60 mm):** Pi 4 rotated so its 85 mm side runs across the width, **GPIO header facing the back** (short wiring to the I/O board). The USB/Ethernet end faces the right side wall, which has a **required cut-out** for the USB ports. The Pi's port face sits ~1 mm inside the wall, so the USB boot drive is reachable from outside (re-flash or back up without opening the pedal) and sticks out only a few mm. Keep the drive in a recessed pocket so it isn't knocked on a pedalboard. The drive cannot go fully inside: Pi + ports + drive is wider than the ~94 mm internal width. No micro-SD access needed (slot is broken). HiFiBerry on its 12 mm spacers. **Check HiFiBerry RCA/3.5 mm connector clearance against the side wall.**
 - **Front zone (~35 mm):** footswitch (body ~25 mm deep) kept clear of the Pi stack.
-- **Lid:** control board (encoders, MCP23017, LCD, LED), flat cable to the Pi header area.
+- **Lid:** control board (encoders, footswitches, LEDs) and the touch screen board, flat cable to the Pi header area.
 - **Height check:** Pi + HAT stack ≈ 40 mm from floor; control board + encoders hang ≈ 15 mm below lid; internal height ≈ 60 mm → OK.
 - **Wedge (2026-11-17):** the lid slopes from 40 mm (front) to 65 mm (back).
 - **Clearance with the v0.5 layout** (`make_enclosure.py --preview`): encoders 3/4 15 mm above the HiFiBerry, encoders 1/2 22 mm above the 6.35 mm jacks, footswitch 11 mm above the floor. **Tightest spot: the screen board, 2 mm above the HiFiBerry's own RCA/3.5 mm jacks** (if they sit at the USB end, to verify). Those jacks are unused (audio goes through the headers): removing them gives ~13 mm. Use wires or a right-angle header on the screen board, not straight pins pointing down.
@@ -241,9 +246,8 @@ Full shopping list with AliExpress search terms and spares: [hardware/bom/shoppi
 | 1 | Raspberry Pi 4 B 8 GB | micro-SD slot broken |
 | 1 | 128 GB low-profile USB 3 flash drive (Samsung FIT Plus / SanDisk Ultra Fit) | boot + file system; bought |
 | 1 | HiFiBerry DAC2 ADC Pro | |
-| 1 | 2.8" ILI9341 SPI TFT 320×240 (14-pin header; touch optional) | 86 × 50 mm board; e.g. Waveshare, DFRobot DFR0665, Elecrow, generic |
+| 1 | Waveshare ESP32-S3-Touch-LCD-3.5B (owned as the cased 3.5B-C) | 3.5" touch screen, camera and speaker unplugged |
 | 4 | EC11 encoders with switch + knobs | |
-| 1 | MCP23017 | |
 | 1 | Soft-touch momentary footswitch | |
 | 2 | Panasonic TQ2-5V | |
 | 1 | BC337, 3 × 1N4148 | |
@@ -266,7 +270,7 @@ Full shopping list with AliExpress search terms and spares: [hardware/bom/shoppi
 1. Bench test Pi + HiFiBerry.
 2. Stereo buffers + relays on breadboard; noise test with the boost converter running and the pedalboard supply.
 3. MIDI IN/OUT + UART3 loopback.
-4. LCD, encoders, MCP23017, footswitch test scripts.
+4. Touch screen board over USB; encoders, switches and footswitches with melon-pedald.
 5. 5 V USB-C full-load test on the pedalboard supply (watch for the Pi's low-voltage warning).
 6. **KiCad: I/O board** (jacks + analog + MIDI + power, top-mount jack row) and **control board** (lid). Jack positions from §8.1 drive the PCB outline.
 7. Parametric enclosure CAD from the PCB outlines + measured parts.
