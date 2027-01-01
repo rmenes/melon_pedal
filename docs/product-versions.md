@@ -8,7 +8,7 @@ Three versions are planned, from the simplest to the most complete. Only V1 and 
 |---|---|---|---|
 | Size | 72 × 120 × 40 mm | 100 × 135 mm, 40 → 65 mm high | ≈ 240 × 170 mm, 45 → 70 mm (estimate) |
 | Audio | External USB interface (iOne, Zoom AMS-22/24, Audient Sono…) | HiFiBerry DAC2 ADC Pro + I/O board (buffers, relays, MIDI) | 6 in / 8 out multichannel board (option B), two balanced outputs |
-| Screen | 2.0" ST7789 | **2.8" ILI9341 320×240** (v0.5) | **5" touch** (Raspberry Pi Touch Display 2, 1280×720) |
+| Screen | 2.0" ST7789 | **2.8" ILI9341 320×240** (v0.5); next: **3.5" touch** (Waveshare ESP32-S3-Touch-LCD-3.5B, 480×320, [lid and tray](../hardware/enclosure/hifiberry-wedge/README.md)) | **5" touch** (Raspberry Pi Touch Display 2, 1280×720) |
 | Controls | 4 encoders (2 × 2 at the back), 1 footswitch | 4 encoders (2 × 2 at the back), 1 footswitch | 4 encoders, 4 footswitches, **output section: Volume + Bass / Mid / Treble** |
 | Power | USB-C | 9 V pedal supply | 9 V supply **or battery** |
 | Pi | Pi 4 | Pi 4 | **Pi 5** (multichannel board, 5" screen) |

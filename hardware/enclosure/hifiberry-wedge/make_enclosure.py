@@ -5,6 +5,7 @@ Variant: HIFIBERRY WEDGE (v0.2). Audio through the HiFiBerry DAC2 ADC Pro HAT on
     python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py            # STLs next to this script
     python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --preview  # + preview PNGs + clearance report
     python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --footswitches 2   # two-footswitch test lid
+    python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --screen esp32     # 3.5" touch screen (*-esp32.stl)
 
 Needs numpy, scipy and matplotlib (no CAD program).
 
@@ -36,6 +37,7 @@ import glob
 import math
 import os
 import struct
+import sys
 
 import numpy as np
 from matplotlib.path import Path as MplPath
@@ -195,6 +197,80 @@ def set_footswitches(n=FOOTSWITCHES, spacing=FOOT_SPACING):
 
 
 set_footswitches()
+
+# --- 3.5" touch screen: Waveshare ESP32-S3-Touch-LCD-3.5B, out of its case (--screen esp32) ---
+# Sizes from Waveshare's drawing (ESP32-S3-Touch-LCD-3.5B-details-size-1.jpg) unless marked "read off".
+# The picture area and the four standoffs are centred on the glass.
+# Depths are measured down from the front of the glass, which sits flush with the top of the lid.
+SCREEN = "ili9341"
+ESP_L = 148.0                     # box length with this screen (the width stays 100 mm)
+ESP_GLASS = (92.44, 61.0, 1.1)    # cover glass: width, height, thickness
+ESP_GLASS_R = 6.0
+ESP_VIEW = (73.44, 48.96)         # picture area
+ESP_STANDOFFS = (72.0, 48.5)      # M2 standoffs, centre to centre
+ESP_PCB_DEPTH = 7.5               # glass front to the back of the circuit board
+ESP_DEPTH = 11.5                  # glass front to the end of the standoffs
+ESP_PCB = (77.5, 54.4)            # circuit board (read off the drawing, +-0.5)
+ESP_HEADER = (22.5, 42.0, 5.0, 12.5)  # 2-row header: offset towards the back, length, width, depth of its end (read off)
+ESP_WIRES = 3.0                   # room behind the header for soldered wires (plug-in jumper wires need ~14)
+ESP_CLEAR = 0.25                  # gap around the glass, each side
+ESP_TAPE = 0.2                    # thin double-sided tape between the glass and its ledge
+ESP_OPENING = (89.6, 57.0)        # hole behind the glass; what is left is the ledge the glass rests on
+ESP_NOTCH = (91.4, 44.0)          # wider middle part: the screen's ribbon folds almost to the edge of the glass.
+                                  # On both sides, so the board can also be turned 180 degrees
+ESP_COLLAR = (93.0, 61.0, 3.0)    # stiffening rim under the lid: outside size, height (0.5 mm clear of each tray wall)
+# Two clamp bars hold the board: screwed to the standoffs from below, their feet push on the lid's underside.
+ESP_BAR = (8.0, 70.0, 3.0)        # width, length, thickness
+ESP_BAR_FOOT = 4.0                # foot length at each end
+ESP_BAR_HOLE = 2.4                # M2 x 5
+ESP_BAR_HEAD = (4.4, 1.4)         # counterbore for the M2 head
+
+
+def set_screen(name=SCREEN):
+    """"ili9341" = the 2.8" screen above; "esp32" = the 3.5" touch board, in a longer box.
+
+    Everything at the back (jacks, I/O board, Pi, vents) keeps its distance to
+    the back wall, so the extra length is free room at the front.
+    """
+    global SCREEN, L, HL, SLOPE, ALPHA, C, S, LID, KNOBS, FOOT_Y, LED_Y, LID_SCREWS, LCD_C
+    global LCD_VIEW, LCD_BEZEL, LCD_BEZEL_DEPTH, PI_Y0, USB_CUT_Y, VENT_YS, FLOOR_VENT_Y
+    if name == SCREEN:
+        return
+    if name != "esp32" or SCREEN != "ili9341":
+        raise ValueError("set_screen: can only switch from ili9341 to esp32")
+    SCREEN = name
+    back = (ESP_L - L) / 2        # how far the back wall moves
+    L, HL = ESP_L, ESP_L / 2
+    SLOPE = (H_BACK - H_FRONT) / L
+    ALPHA = math.atan(SLOPE)
+    C, S = math.cos(ALPHA), math.sin(ALPHA)
+    LID = Frame((0, -S, C), origin=(0, 0, z_top(0.0)))
+    # layout, from the front edge: footswitches, LEDs, glass, two knob rows
+    FOOT_Y, LED_Y = -HL + 17.5, -HL + 32.5
+    LCD_C = (0.0, -HL + 39.0 + ESP_GLASS[1] / 2 * C)
+    rows = (HL - 13.0, HL - 35.0)
+    KNOBS = [(x, y) for y in rows for x in (-24.0, 24.0)]
+    LID_SCREWS = [(x, y + math.copysign(back, y)) for x, y in LID_SCREWS]
+    LCD_VIEW = ESP_VIEW
+    LCD_BEZEL = (ESP_GLASS[0] + 2 * ESP_CLEAR, ESP_GLASS[1] + 2 * ESP_CLEAR)
+    LCD_BEZEL_DEPTH = ESP_GLASS[2] + ESP_TAPE
+    PI_Y0 += back
+    USB_CUT_Y = tuple(y + back for y in USB_CUT_Y)
+    FLOOR_VENT_Y = tuple(y + back for y in FLOOR_VENT_Y)
+    VENT_YS = [y + back for y in VENT_YS]
+    IO_BOARD["y"] = tuple(y + back for y in IO_BOARD["y"])
+    for k, (x0, x1, y0, y1, z0, z1) in FLOOR_PARTS.items():
+        FLOOR_PARTS[k] = (x0, x1, y0 + back, y1 + back, z0, z1)
+    for i, k in enumerate(KNOBS):
+        LID_PARTS[f"encoder {i + 1}"] = (*k, 13.6, 13.6, 13.0)
+    del LID_PARTS["LCD module"]
+    LID_PARTS["screen board"] = (*LCD_C, *ESP_PCB, ESP_DEPTH - LID_T)
+    LID_PARTS["screen header + wires"] = (LCD_C[0], LCD_C[1] + ESP_HEADER[0] * C, ESP_HEADER[1], ESP_HEADER[2],
+                                          ESP_HEADER[3] + ESP_WIRES - LID_T)
+    for sx, tag in ((-1, "left"), (1, "right")):
+        LID_PARTS[f"clamp bar {tag}"] = (LCD_C[0] + sx * ESP_STANDOFFS[0] / 2, LCD_C[1], ESP_BAR[0], ESP_BAR[1],
+                                         ESP_DEPTH + ESP_BAR[2] - LID_T)
+    set_footswitches(FOOTSWITCHES, FOOT_SPACING)
 
 
 # ======================================================= 2D geometry
@@ -447,8 +523,9 @@ def lid():
     P = lambda x, y: lid2d(x, y)
     through = [circle(*P(x, y), ENC_HOLE) for x, y in KNOBS]
     through += [circle(*P(*xy), FOOT_HOLE) for xy in FOOT_XYS] + [circle(*P(*xy), LED_HOLE) for xy in LED_XYS]
-    bezel = rrect(*P(*LCD_C), *LCD_BEZEL, 2.5)
-    view = rrect(*P(*LCD_C), *LCD_VIEW, 1.0)
+    esp = SCREEN == "esp32"
+    bezel = rrect(*P(*LCD_C), *LCD_BEZEL, ESP_GLASS_R + ESP_CLEAR if esp else 2.5)
+    view = esp_opening() if esp else rrect(*P(*LCD_C), *LCD_VIEW, 1.0)
     heads = [circle(*P(x, y), LID_SCREW_HEAD[0]) for x, y in LID_SCREWS]
     shanks = [circle(*P(x, y), LID_SCREW_HOLE) for x, y in LID_SCREWS]
     numbers = []
@@ -456,10 +533,12 @@ def lid():
         numbers += text_rings(str(i + 1), *P(x + math.copysign(KNOB_NUMBER_DX, x), y + KNOB_NUMBER_DY), 4.0)
     pockets = [rrect(*P(x, y), ENC_POCKET, ENC_POCKET, 1.5) for x, y in KNOBS]
     pockets += [circle(*P(*xy), FOOT_HOLE) for xy in FOOT_XYS] + [circle(*P(*xy), LED_HOLE) for xy in LED_XYS]
-    pockets += [rrect(*P(*LCD_C), *LCD_POCKET, 1.0)]
+    pockets += [view if esp else rrect(*P(*LCD_C), *LCD_POCKET, 1.0)]
     mx, my = LCD_C[0] + LCD_MOUNT_OFFSET[0], LCD_C[1] + LCD_MOUNT_OFFSET[1]
     standoffs = [circle(*P(mx + sx * LCD_MOUNT_HOLES[0] / 2, my + sy * LCD_MOUNT_HOLES[1] / 2), LCD_MOUNT_HOLE)
                  for sx in (-1, 1) for sy in (-1, 1)]     # through holes for the LCD standoffs
+    if esp:
+        standoffs = []                                    # held from below by the clamp bars, nothing shows on top
     through += standoffs
     pockets += standoffs
 
@@ -475,6 +554,61 @@ def lid():
     ]
     for (t0, t1), holes in layers:
         part.add(extrude([o] + holes, -t1, -t0, LID, vertical_edges=True))
+    if esp:
+        rim = rrect(*P(*LCD_C), *ESP_COLLAR[:2], 4.0)
+        part.add(extrude([rim, view], -LID_T - ESP_COLLAR[2], -LID_T + EPS, LID))
+    return part
+
+
+def esp_opening():
+    """Hole behind the 3.5" glass: a rounded rectangle with a wider middle part (lid sketch coordinates)."""
+    cx, cy = lid2d(*LCD_C)
+    o = rrect(0, 0, *ESP_OPENING, 2.0)
+    nx, ny, ox = ESP_NOTCH[0] / 2, ESP_NOTCH[1] / 2, ESP_OPENING[0] / 2
+    k = len(o) // 4               # points per corner, in the order back right, back left, front left, front right
+    left = [(-ox, ny), (-nx, ny), (-nx, -ny), (-ox, -ny)]
+    right = [(ox, -ny), (nx, -ny), (nx, ny), (ox, ny)]
+    return np.vstack([o[:2 * k], left, o[2 * k:], right]) + (cx, cy)
+
+
+def clamp_bar(cx, cy, d, frame):
+    """Shells of one clamp bar; d = height of its outer face along the frame normal."""
+    w, n, t = ESP_BAR
+    holes = [(cx, cy + sy * ESP_STANDOFFS[1] / 2) for sy in (-1, 1)]
+    body, top = rrect(cx, cy, w, n, 2.0), d + t + ESP_DEPTH - LID_T
+    yield extrude([body] + [circle(*h, ESP_BAR_HEAD[0]) for h in holes], d, d + ESP_BAR_HEAD[1], frame)
+    yield extrude([body] + [circle(*h, ESP_BAR_HOLE) for h in holes], d + ESP_BAR_HEAD[1] - EPS / 2, d + t, frame)
+    for sy in (-1, 1):
+        yield extrude([rrect(cx, cy + sy * (n - ESP_BAR_FOOT) / 2, w, ESP_BAR_FOOT, 1.9)], d + t - EPS, top, frame)
+
+
+def clamps(assembled=False):
+    """The two clamp bars, side by side as printed (feet up), or in place under the lid for the previews."""
+    part = Part("screen clamp")
+    for sx in (-1, 1):
+        if assembled:
+            a, b = lid2d(*LCD_C)
+            shells = clamp_bar(a + sx * ESP_STANDOFFS[0] / 2, b, -ESP_DEPTH - ESP_BAR[2], LID)
+        else:
+            shells = clamp_bar(sx * 8.0, 0.0, 0.0, FLAT)
+        for sh in shells:
+            part.add(sh)
+    return part
+
+
+def screen_dummy():
+    """Simplified screen board in its place, for the previews and the fit check."""
+    part = Part("screen")
+    a, b = lid2d(*LCD_C)
+    part.add(extrude([rrect(a, b, *ESP_GLASS[:2], ESP_GLASS_R)], -ESP_GLASS[2], 0, LID))
+    part.add(extrude([rrect(a, b, 80.0, 53.0, 1.0)], -ESP_PCB_DEPTH + 1.6, -ESP_GLASS[2], LID))
+    part.add(extrude([rrect(a, b, *ESP_PCB, 1.5)], -ESP_PCB_DEPTH, -ESP_PCB_DEPTH + 1.6, LID))
+    off, n, w, depth = ESP_HEADER
+    part.add(extrude([rrect(a, b + off, n, w, 0.3)], -depth, -ESP_PCB_DEPTH, LID))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            part.add(tube(a + sx * ESP_STANDOFFS[0] / 2, b + sy * ESP_STANDOFFS[1] / 2, 4.0, 1.8,
+                          -ESP_DEPTH, -ESP_PCB_DEPTH, LID))
     return part
 
 
@@ -584,23 +718,49 @@ def clearance_report():
     return lines
 
 
+def stack_limit():
+    """Highest point (above the underside of the Pi's board) that stays 2 mm below everything under the lid."""
+    x0, x1, y0, y1, z0, _ = FLOOR_PARTS["Pi 4 board"]
+    low = (1e9, "")
+    for name, (x, y, sa, sb, depth) in LID_PARTS.items():
+        a, b = lid2d(x, y)
+        ga, gb = np.meshgrid(np.linspace(a - sa / 2, a + sa / 2, 41), np.linspace(b - sb / 2, b + sb / 2, 41))
+        q = LID.to3d(np.c_[ga.ravel(), gb.ravel()], -LID_T - depth)
+        m = (q[:, 0] > x0) & (q[:, 0] < x1) & (q[:, 1] > y0) & (q[:, 1] < y1)
+        if m.any():
+            low = min(low, (q[m, 2].min() - z0 - 2.0, name))
+    return low
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--preview", action="store_true", help="also write preview PNGs")
     ap.add_argument("--out", default=OUT_DIR)
-    ap.add_argument("--footswitches", type=int, choices=(1, 2), default=FOOTSWITCHES,
-                    help="1 = centred (default), 2 = side by side; the 2-switch lid is written as melon-pedal-lid-2fs.stl")
+    ap.add_argument("--footswitches", type=int, choices=(1, 2), default=None,
+                    help="1 = centred (default), 2 = side by side (default with --screen esp32); "
+                         "the 2-switch lid is written as melon-pedal-lid-2fs.stl")
+    ap.add_argument("--screen", choices=("ili9341", "esp32"), default="ili9341",
+                    help='ili9341 = 2.8" screen (default), esp32 = 3.5" Waveshare touch board: own lid, tray and '
+                         "clamp bars, written as *-esp32.stl")
     ap.add_argument("--foot-spacing", type=float, default=FOOT_SPACING,
                     help=f"centre-to-centre distance with 2 footswitches (default {FOOT_SPACING:.0f} mm)")
     args = ap.parse_args()
-    set_footswitches(args.footswitches, args.foot_spacing)
-    suffix = "" if FOOTSWITCHES == 1 else "-2fs"
+    sys.modules["make_enclosure"] = sys.modules[__name__]   # enclosure_preview must see the settings made here
+    esp = args.screen == "esp32"
+    set_screen(args.screen)
+    set_footswitches(args.footswitches or (2 if esp else 1), args.foot_spacing)
+    if esp:
+        suffix = "-esp32" if FOOTSWITCHES == 2 else "-esp32-1fs"
+    else:
+        suffix = "" if FOOTSWITCHES == 1 else "-2fs"
     os.makedirs(args.out, exist_ok=True)
     print(f"label font: {FONT.get_file()}")
     print(f"slope: {math.degrees(ALPHA):.1f} deg, {H_FRONT:.0f} -> {H_BACK:.0f} mm")
     if FOOTSWITCHES == 2:
         print(f"footswitches: 2, {FOOT_SPACING:.0f} mm apart at x = {FOOT_XYS[0][0]:+.0f} / {FOOT_XYS[1][0]:+.0f}")
-    parts = [(tray(), "melon-pedal-tray.stl"), (lid(), f"melon-pedal-lid{suffix}.stl")]
+    parts = [(tray(), f"melon-pedal-tray{'-esp32' if esp else ''}.stl"), (lid(), f"melon-pedal-lid{suffix}.stl")]
+    if esp:
+        parts.append((clamps(), "melon-pedal-screen-clamps-esp32.stl"))
     for part, fname in parts:
         check_closed(part)
         n = part.write_stl(os.path.join(args.out, fname))
@@ -608,10 +768,12 @@ def main():
     print("clearance (lid part -> nearest part below):")
     for name, gap, below in clearance_report():
         flag = "  <-- TOO CLOSE" if gap < 2.0 else ""
-        print(f"  {name:12s} {gap:5.1f} mm above {below}{flag}")
+        print(f"  {name:21s} {gap:5.1f} mm above {below}{flag}")
+    limit, name = stack_limit()
+    print(f"room for the Pi stack: {limit:.1f} mm from the underside of the Pi board (2 mm below the {name})")
     if args.preview:
         from enclosure_preview import write_previews
-        write_previews([p for p, _ in parts], args.out, suffix)
+        write_previews([p for p, _ in parts[:2]], args.out, suffix, [clamps(True), screen_dummy()] if esp else [])
 
 
 if __name__ == "__main__":

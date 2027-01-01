@@ -6,6 +6,7 @@ No 3D software needed, only numpy + Pillow.
 
     python3 hardware/enclosure/hifiberry-wedge/render_concept.py [--res 1600x1000] [--ss 2]
     python3 hardware/enclosure/hifiberry-wedge/render_concept.py --footswitches 2   # *-2fs.png renders
+    python3 hardware/enclosure/hifiberry-wedge/render_concept.py --screen esp32     # 3.5" touch screen, *-esp32.png
 
 Coordinates are millimetres: x = width (player's left is -x), y = length
 (front is -y, back/jacks are +y), z = up. The ground is z = 0.
@@ -83,6 +84,7 @@ LCD_C = flat((0.0, -3.0))         # LCD window centre (flat frame)
 LCD_HALF = (31.0, 24.0)           # bezel recess half size
 WIN_HALF = (29.0, 22.0)           # window half size
 GLASS_HALF = (28.8, 21.6)         # active screen half size
+FLUSH_GLASS = False               # True: cover glass level with the lid (3.5" touch screen)
 JZ = Z0 + 17.0                    # jack centre height
 JACKS = [  # x, kind
     (-36.0, "big"), (-16.0, "dc"), (1.0, "mini"), (16.0, "mini"), (36.0, "big")]
@@ -90,6 +92,30 @@ USB_C = (HW, -8.0, Z0 + 18.2)     # USB cut-out centre on the right wall (both U
 USB_HALF = (3.0, 17.5, 10.2)
 USB_STICK = (HW - 1.7, 1.0, Z0 + 14.4)   # boot drive in the lower blue USB 3 port
 VENT_YS = [-20.0 + 5.0 * i for i in range(9)]
+
+
+
+def set_screen_esp32():
+    """The 3.5" touch screen version, with the sizes and positions from make_enclosure.py."""
+    global L, HL, SLOPE, CA, SA, HLF, KNOBS, FOOT_Y, LED_Y, LCD_C, LCD_HALF, WIN_HALF, GLASS_HALF
+    global FLUSH_GLASS, USB_C, USB_STICK, VENT_YS, BB_MIN, BB_MAX
+    import make_enclosure as me
+    me.set_screen("esp32")
+    back = me.HL - HL
+    L, HL, SLOPE, CA, SA = me.L, me.HL, me.SLOPE, me.C, me.S
+    HLF = HL / CA
+    KNOBS = [flat(k) for k in me.KNOBS]
+    FOOT_Y, LED_Y, LCD_C = me.FOOT_Y, me.LED_Y, flat(me.LCD_C)
+    LCD_HALF = tuple(v / 2 for v in me.LCD_BEZEL)
+    WIN_HALF = tuple(v / 2 for v in me.ESP_GLASS[:2])
+    GLASS_HALF = tuple(v / 2 for v in me.ESP_VIEW)
+    FLUSH_GLASS = True
+    USB_C = (USB_C[0], USB_C[1] + back, USB_C[2])
+    USB_STICK = (USB_STICK[0], USB_STICK[1] + back, USB_STICK[2])
+    VENT_YS = [y + back for y in VENT_YS]
+    BB_MIN = np.array([-HW - 6, -HL - 6, 0.0], F)
+    BB_MAX = np.array([HW + 6, HL + 10, ZB + 20], F)
+
 
 # material ids
 M_GROUND, M_BODY, M_METAL, M_KNOB, M_GLASS, M_LED, M_HOLE, M_RUBBER, M_USB, M_BEZEL = range(10)
@@ -108,6 +134,14 @@ def sd_round_box(p, c, h, r):
     out = np.sqrt(np.maximum(qx, 0) ** 2 + np.maximum(qy, 0) ** 2 + np.maximum(qz, 0) ** 2)
     inn = np.minimum(np.maximum(np.maximum(qx, qy), qz), 0)
     return out + inn - r
+
+
+def sd_plate(p, c, h, r, z0, z1):
+    """Flat plate with corner radius r (seen from above), from z0 to z1."""
+    qx, qy = np.abs(p[:, 0] - c[0]) - (h[0] - r), np.abs(p[:, 1] - c[1]) - (h[1] - r)
+    d2 = length2(np.maximum(qx, 0), np.maximum(qy, 0)) + np.minimum(np.maximum(qx, qy), 0) - r
+    dz = np.abs(p[:, 2] - (z0 + z1) / 2) - (z1 - z0) / 2
+    return np.minimum(np.maximum(d2, dz), 0) + length2(np.maximum(d2, 0), np.maximum(dz, 0))
 
 
 def sd_cyl(p, c, axis, r, h, rr=0.0):
@@ -148,6 +182,8 @@ def body_sdf(p, pf):
     # LCD bezel recess + window
     rec = sd_round_box(pf, (LCD_C[0], LCD_C[1], ZT), (LCD_HALF[0], LCD_HALF[1], 1.0), 1.5)
     win = sd_round_box(pf, (LCD_C[0], LCD_C[1], ZT), (WIN_HALF[0], WIN_HALF[1], 3.0), 0.8)
+    if FLUSH_GLASS:
+        rec = win = sd_plate(pf, LCD_C, LCD_HALF, 6.25, ZT - 1.3, ZT + 5)
     d = np.maximum(d, -np.minimum(rec, win))
     # vertical vent slots on the left wall
     for y in VENT_YS:
@@ -195,7 +231,10 @@ def scene(p, want_mat=False):
         knob = kd if knob is None else np.minimum(knob, kd)
     ds.append(knob)
     # LCD glass (under the window, behind the 3 mm lid)
-    ds.append(sd_round_box(p, (LCD_C[0], LCD_C[1], ZT - 3.3), (WIN_HALF[0] + 1.0, WIN_HALF[1] + 1.0, 0.3), 0.4))
+    if FLUSH_GLASS:
+        ds.append(sd_plate(p, LCD_C, WIN_HALF, 6.0, ZT - 1.1, ZT))
+    else:
+        ds.append(sd_round_box(p, (LCD_C[0], LCD_C[1], ZT - 3.3), (WIN_HALF[0] + 1.0, WIN_HALF[1] + 1.0, 0.3), 0.4))
     # LED dome
     led = None
     for lx, ly in LED_XYS:
@@ -264,9 +303,9 @@ def make_top_texture():
         gap = FOOT_SPACING - 2 * FOOT_RING - 8.0    # clear of the nuts, also in perspective
         f_name = fit("Bold", 7.0, "MELON", gap)
         f_tag = fit("Medium", 2.6, tagline, gap + 8.0)
-        cx, cy = xy(0.0, -48.5 / CA)
+        cx, cy = xy(0.0, (FOOT_Y + 1.5) / CA)
         dr.text((cx, cy), "MELON", font=f_name, fill=cream, anchor="mm")
-        cx, cy = xy(0.0, -57.5 / CA)
+        cx, cy = xy(0.0, (FOOT_Y - 7.5) / CA)
         dr.text((cx, cy), tagline, font=f_tag, fill=CREAM + (200,), anchor="mm")
     # knob numbers + tick arcs
     f_num = font("SemiBold", int(3.2 * TEX_PX))
@@ -334,6 +373,28 @@ def make_screen_texture():
         dr.text((x0 + 210, y0), f"{int(val * 100)}", font=font("Bold", 26), fill=accent, anchor="rm")
         dr.rounded_rectangle((x0, y0 + 24, x0 + 210, y0 + 38), radius=7, fill=(35, 48, 58))
         dr.rounded_rectangle((x0, y0 + 24, x0 + int(210 * val), y0 + 38), radius=7, fill=accent)
+    return np.asarray(img).astype(F) / 255
+
+
+def make_screen_texture_35():
+    w, h = 960, 640
+    img = Image.new("RGB", (w, h), (8, 12, 18))
+    dr = ImageDraw.Draw(img)
+    accent = (0x7F, 0xD6, 0x8A)
+    dr.rectangle((0, 0, w, 84), fill=(22, 34, 44))
+    dr.text((32, 42), "P01", font=font("Bold", 48), fill=accent, anchor="lm")
+    dr.text((w - 32, 42), "48 kHz  \u00b7  3.2 ms", font=font("Medium", 36), fill=(150, 170, 185), anchor="rm")
+    dr.text((w / 2, 158), "Melon Drive", font=font("Bold", 84), fill=(235, 240, 245), anchor="mm")
+    for x, sx in ((60, -1), (w - 60, 1)):
+        dr.line((x - sx * 12, 130, x + sx * 12, 158, x - sx * 12, 186), fill=accent, width=9, joint="curve")
+    params = [("Gain", 0.62), ("Tone", 0.45), ("Mix", 0.30), ("Level", 0.75)]
+    for i, (name, val) in enumerate(params):
+        x0, y0 = 28 + (i % 2) * 462, 236 + (i // 2) * 196
+        dr.rounded_rectangle((x0, y0, x0 + 442, y0 + 176), radius=22, fill=(22, 34, 44))
+        dr.text((x0 + 26, y0 + 60), f"{i + 1}  {name}", font=font("SemiBold", 52), fill=(210, 220, 228), anchor="lm")
+        dr.text((x0 + 416, y0 + 60), f"{int(val * 100)}", font=font("Bold", 52), fill=accent, anchor="rm")
+        dr.rounded_rectangle((x0 + 26, y0 + 116, x0 + 416, y0 + 142), radius=13, fill=(45, 60, 72))
+        dr.rounded_rectangle((x0 + 26, y0 + 116, x0 + 26 + int(390 * val), y0 + 142), radius=13, fill=accent)
     return np.asarray(img).astype(F) / 255
 
 
@@ -629,14 +690,23 @@ def tonemap(c):
     return c ** (1 / 2.2)
 
 
+def _work(sl):
+    ro, rd = _W[0][sl], _W[1][sl]
+    t, hit = march(ro, rd)
+    return shade(ro, rd, t, hit)
+
+
 def render(name, res, ss, eye, target, fov, chunk=200_000):
     t0 = time.time()
     ro, rd = camera_rays(res, ss, eye, target, fov)
     out = np.zeros_like(rd)
-    for s in range(0, rd.shape[0], chunk):
-        sl = slice(s, s + chunk)
-        t, hit = march(ro[sl], rd[sl])
-        out[sl] = shade(ro[sl], rd[sl], t, hit)
+    global _W
+    _W = (ro, rd)
+    import multiprocessing as mp
+    sls = [slice(s, s + chunk) for s in range(0, rd.shape[0], chunk)]
+    with mp.get_context("fork").Pool() as pool:
+        for sl, o in zip(sls, pool.imap(_work, sls)):
+            out[sl] = o
     img = tonemap(out * 0.85).reshape(res[1] * ss, res[0] * ss, 3)
     im = Image.fromarray((img * 255).astype(np.uint8))
     if ss > 1:
@@ -652,12 +722,18 @@ if __name__ == "__main__":
     ap.add_argument("--res", default="1600x1000")
     ap.add_argument("--ss", type=int, default=2)
     ap.add_argument("--only", default="")
-    ap.add_argument("--footswitches", type=int, choices=(1, 2), default=1)
+    ap.add_argument("--footswitches", type=int, choices=(1, 2), default=None)
+    ap.add_argument("--screen", choices=("ili9341", "esp32"), default="ili9341")
     ap.add_argument("--foot-spacing", type=float, default=50.0)
     a = ap.parse_args()
+    esp = a.screen == "esp32"
+    if esp:
+        set_screen_esp32()
+        SIDE_TEX, SCREEN_TEX = make_side_texture(), make_screen_texture_35()
+    a.footswitches = a.footswitches or (2 if esp else 1)
     set_footswitches(a.footswitches, a.foot_spacing)
     TOP_TEX = make_top_texture()
-    suffix = "" if a.footswitches == 1 else "-2fs"
+    suffix = ("-esp32" if a.footswitches == 2 else "-esp32-1fs") if esp else ("" if a.footswitches == 1 else "-2fs")
     res = tuple(int(x) for x in a.res.split("x"))
     os.makedirs(OUT_DIR, exist_ok=True)
     views = {
@@ -665,6 +741,9 @@ if __name__ == "__main__":
         "render-back.png": dict(eye=(-150, 250, 130), target=(-6, 22, 26), fov=27),
         "render-top.png": dict(eye=(0, -45, 380), target=(0, -3, 40), fov=29),
     }
+    if esp:                       # the box is longer: a little more room around it
+        for v in views.values():
+            v["fov"] += 1.8
     for name, v in views.items():
         if a.only and a.only not in name:
             continue
