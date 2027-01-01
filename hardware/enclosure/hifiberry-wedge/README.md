@@ -38,7 +38,45 @@ python3 hardware/enclosure/hifiberry-wedge/render_concept.py              # conc
 python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --footswitches 2 --preview
 python3 hardware/enclosure/hifiberry-wedge/render_concept.py --footswitches 2   # render-hero/back/top-2fs.png
 ```
-Writes `melon-pedal-lid-2fs.stl` (plus `preview-3d-2fs.png` and `preview-sections-2fs.png`), so the single-switch lid isn't overwritten. The two footswitches sit **50 mm apart** (x = ±25 mm, 25 mm from each side), each with its own LED straight behind it (A = left, B = right). Same 100 mm box: the tray doesn't change. `--foot-spacing` sets another spacing: 60 mm still fits the 100 mm box (switch bodies 13 mm inside the side walls, clear of the corner screw bosses, but the nuts end up ~11 mm from the edge). The script refuses spacings where the bodies would hit the walls. Wiring: footswitch B on GPIO 7 (pin 26), LED B on MCP23017 GPA4. In the render the MELON lettering moves between the two switches.
+Writes `melon-pedal-lid-2fs.stl` (plus `preview-3d-2fs.png` and `preview-sections-2fs.png`), so the single-switch lid isn't overwritten. The two footswitches sit **50 mm apart** (x = ±25 mm, 25 mm from each side), each with its own LED straight behind it (A = left, B = right). Same 100 mm box: the tray doesn't change. `--foot-spacing` sets another spacing: 60 mm still fits the 100 mm box (switch bodies 13 mm inside the side walls, clear of the corner screw bosses, but the nuts end up ~11 mm from the edge). The script refuses spacings where the bodies would hit the walls. Wiring: footswitch B on GPIO 7 (pin 26), LED B on GPIO 25 (pin 22). In the render the MELON lettering moves between the two switches.
+
+### 3.5" touch screen version (2027-01-01)
+
+![Render, 3.5" touch screen](render-hero-esp32.png)
+
+For the **Waveshare ESP32-S3-Touch-LCD-3.5B**. The cased **-3.5B-C** has the same board inside: take it out of its case, and unplug the camera and the speaker.
+
+```
+python3 hardware/enclosure/hifiberry-wedge/make_enclosure.py --screen esp32 --preview
+python3 hardware/enclosure/hifiberry-wedge/render_concept.py --screen esp32
+```
+
+| File | Part | Print orientation |
+|---|---|---|
+| `melon-pedal-lid-esp32.stl` | Lid for the 3.5" screen, 4 knobs, 2 footswitches | **Upside down**. Supports **only under the ledge around the screen** (it ends up hidden under the glass) |
+| `melon-pedal-tray-esp32.stl` | Tray, **100 × 148 mm** (13 mm longer than the 2.8" one, so the two trays and lids don't mix) | Upright, no supports |
+| `melon-pedal-screen-clamps-esp32.stl` | Two bars that hold the screen board | As exported, feet up, no supports |
+
+How the screen is held: the glass lies level with the lid in a 92.9 × 61.5 mm recess, on a ledge with thin (0.2 mm) double-sided tape. From below, the two clamp bars are screwed to the board's four brass standoffs with **M2 × 5** screws, and their feet push against the lid. Nothing shows on top. Tighten them finger-tight only: they pull on the glass.
+
+- Put the board's **2-row header towards the knobs**: there is more height there. Solder the wires or use a low connector; plug-in jumper wires are too tall above the HiFiBerry's jacks.
+- The USB-C plug can't be used once the board is in the lid (it faces the side wall, about 6 mm away). Power and USB go through the header.
+- **Power is USB-C, 5 V / 3 A** (no 9 V jack): a round USB-C power socket in the same spot, hole 12.2 mm (`ESP_POWER`; these sockets need 11–12 mm, so measure yours). It must have two 5.1 kΩ resistors on its CC pins, or a USB-C to USB-C cable may give no power. See [Power](../../../docs/hardware-architecture.md#7-power).
+- Room for the Pi stack: nothing on the Pi may be higher than **23.7 mm** above the underside of its board, or it gets within 2 mm of the clamp bars. Estimated HiFiBerry stack: 17.5 mm.
+
+| Part under the lid | Gap to the part below (estimate) |
+|---|---|
+| Screen board | 3.9 mm above the HiFiBerry's RCA/3.5 mm jacks (position to verify) |
+| Header with soldered wires | 5.2 mm above the same jacks |
+| Clamp bars | 8.4 mm above the HiFiBerry, 8.5 mm above the Pi's USB ports |
+| Encoders | 15.7 mm (front row), 21.9 mm (back row) |
+| Footswitches | 11.2 mm above the floor |
+
+The glass, picture area, standoffs and depth come from Waveshare's [drawing](https://www.waveshare.com/img/devkit/ESP32-S3-Touch-LCD-3.5B/ESP32-S3-Touch-LCD-3.5B-details-size-1.jpg); the circuit board outline, the header and the ribbon at the edge of the glass are read off the picture (`ESP_*` in the script). Nothing has been test-printed yet.
+
+![Back: IN, MIDI IN, MIDI OUT, USB-C power, OUT](render-back-esp32.png)
+
+![3D preview, 3.5" touch screen](preview-3d-esp32.png)
 
 Needs `numpy`, `scipy` and `matplotlib`. All dimensions are in the PARAMETERS block at the top of the script (`H_FRONT` and `H_BACK` set the wedge).
 

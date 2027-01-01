@@ -17,6 +17,8 @@ from matplotlib.patches import PathPatch, Polygon, Rectangle
 import make_enclosure as me
 
 TRAY_COL = np.array([0x1E, 0x3A, 0x2B]) / 255     # brand deep green
+CLAMP_COL = np.array([0xF2, 0x8C, 0x28]) / 255
+SCREEN_COL = np.array([0.45, 0.47, 0.52])
 LID_COL = np.array([0x4C, 0xB3, 0x5A]) / 255      # brand rind green (only to tell the parts apart)
 
 
@@ -149,8 +151,11 @@ def shade(parts, colors, view_dir, up, size=(900, 700), light=(0.4, -0.5, 0.8), 
     return img
 
 
-def write_previews(parts, out_dir, suffix=""):
+def write_previews(parts, out_dir, suffix="", screen_parts=()):
+    """parts = tray, lid; screen_parts = clamp bars and screen board in place (3.5" touch screen only)."""
     tray, lid = parts
+    screen_parts = list(screen_parts)
+    extra_cols = [CLAMP_COL, SCREEN_COL]
     tcol, lcol = TRAY_COL * 1.9, np.clip(TRAY_COL * 2.6, 0, 1)
     lift = me.LID.n * 30                      # exploded view: lid lifted along its normal
     views = [
@@ -161,9 +166,16 @@ def write_previews(parts, out_dir, suffix=""):
         ("Lid underside (encoder + LCD pockets)", [lid], (0.15, 0.35, 0.9), (0, 1, 0), None),
         ("Right side (USB cut-out)", [tray, lid], (-0.95, 0.15, -0.25), (0, 0, 1), None),
     ]
+    if screen_parts:
+        down = me.LID.n * -34
+        views[0] = (views[0][0], [tray, lid] + screen_parts, *views[0][2:])
+        views[1] = ("Exploded: screen, lid, clamp bars, tray", [tray, lid] + screen_parts, *views[1][2:4],
+                    [2.4 * down, 0 * lift, down, lift])
+        views[4] = ("Lid underside: screen held by the clamp bars", [lid] + screen_parts, *views[4][2:])
+    colour = {id(tray): tcol, id(lid): lcol, **{id(p): c for p, c in zip(screen_parts, extra_cols)}}
     fig, axs = plt.subplots(2, 3, figsize=(15, 9.4))
     for ax, (title, ps, d, up, off) in zip(axs.flat, views):
-        cols = [tcol if p is tray else lcol for p in ps]
+        cols = [colour[id(p)] for p in ps]
         ax.imshow(shade(ps, cols, d, up, size=(800, 600), offsets=off))
         ax.set_title(title, fontsize=10)
         ax.axis("off")
@@ -175,11 +187,14 @@ def write_previews(parts, out_dir, suffix=""):
     fig, axs = plt.subplots(3, 3, figsize=(16, 13.5))
     axs = axs.flat
     # side sections with the parts inside
-    for ax, x, title in ((axs[0], -30.0, "x = -30: knobs 1 + 3, Pi + HiFiBerry"),
+    x0, t0 = (-36.0, "x = -36: clamp bar, screen standoffs") if screen_parts else (-30.0, "x = -30: knobs 1 + 3, Pi + HiFiBerry")
+    for ax, x, title in ((axs[0], x0, t0),
                          (axs[1], 30.0, "x = +30: knobs 2 + 4, Pi USB ports, HAT jacks"),
                          (axs[2], me.FOOT_XYS[0][0], f"x = {me.FOOT_XYS[0][0]:g}: footswitch, LED, LCD")):
         draw_cut(ax, tray, 0, x, TRAY_COL)
         draw_cut(ax, lid, 0, x, LID_COL)
+        for p, c in zip(screen_parts, extra_cols):
+            draw_cut(ax, p, 0, x, c)
         draw_parts_x(ax, x)
         finish(ax, title)
     # lid sketch-plane sections (seen from above, along the slope)

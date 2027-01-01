@@ -38,11 +38,11 @@ Goal for the first version: **one LV2 plugin loaded at a time**, controlled from
   Phone/laptop ──┼─► Wi-Fi ─► melon-pedald ──── web UI (HTTP + WebSocket)     │
                  │              │  ▲                                          │
    4 encoders ───┼─► evdev ─────┤  │  event bus (single source of truth)     │
-   enc. switches ┼─► MCP23017 ──┤  │                                          │
+   enc. switches ┼─► GPIO ──────┤  │                                          │
    footswitch ───┼─► GPIO ──────┤  │                                          │
    MIDI IN ──────┼─► UART3 ─────┤  │                                          │
    MIDI OUT ◄────┼── UART3 ◄────┤  │                                          │
-   LCD ◄─────────┼── SPI ◄──────┤  │                                          │
+   touch LCD ◄───┼─► USB ───────┤  │                                          │
    bypass relays ┼── GPIO ◄─────┤  │                                          │
                  │              │  │ TCP :5555 commands / :5556 feedback      │
                  │              ▼  │                                          │
@@ -103,7 +103,7 @@ Python 3.13 (Trixie's version), `asyncio`, one process. Modules:
 | `catalog` | Scan installed LV2 bundles and read both kinds of controls: **control ports** and **LV2 parameters** (`lv2:Parameter` / `patch:writable`, which JUCE uses), with symbol/URI, name, min/max/default, unit, toggled, integer, enumeration, logarithmic → JSON cache | `python3-lilv` |
 | `profiles` | Optional per-plugin "pedal profile": which parameters go on which page/knob, short labels, display style. Without one, profiles are generated automatically (4 params per page, in port order) | JSON files |
 | `presets` | Preset = plugin URI + parameter values + profile + name. Banks of presets. Program Change → preset | JSON in `/data/presets` |
-| `controls` | Encoders (kernel `rotary-encoder` overlay → evdev, with acceleration), encoder switches (MCP23017 on I2C, INT pin), footswitch (short/long press), relays + LED | `python-evdev`, `smbus2`, `gpiod` |
+| `controls` | Encoders (kernel `rotary-encoder` overlay → evdev, with acceleration), encoder switches (direct GPIO), footswitch (short/long press), relays + LED | `python-evdev`, `smbus2`, `gpiod` |
 | `display` | Draws screens with Pillow at 320 × 240 and pushes them over SPI to the ST7789; redraws only on change, max ~30 fps | `Pillow`, `spidev` |
 | `midi` | UART3 at 31 250 baud: CC → parameter (with MIDI learn), PC → preset, clock → tempo; software THRU | `pyserial` |
 | `web` | REST + WebSocket API and the static web app; bundle upload | `aiohttp` (or FastAPI) |
