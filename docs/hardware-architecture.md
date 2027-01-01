@@ -2,7 +2,7 @@
 
 Raspberry Pi 4 Model B (8 GB) running Raspberry Pi OS, hosting Melon Plugins (LV2).
 
-**Power change (2027-01-01):** V2 takes **5 V from USB-C** (pedalboard supply such as the CIOKS DC7 v2) instead of a 9 V jack. §7 is updated; the 3.5" touch screen board replaces the 2.8" screen in the [enclosure](../hardware/enclosure/hifiberry-wedge/README.md).
+**Power change (2027-01-01):** V2 takes **5 V from USB-C** (its own 5.1 V / 3 A supply) instead of a 9 V jack. §7 is updated; the 3.5" touch screen board replaces the 2.8" screen in the [enclosure](../hardware/enclosure/hifiberry-wedge/README.md).
 **v0.5 changes (2026-11-24):** bigger **2.8" ILI9341 SPI screen (320×240, same resolution as before)** in the middle of the lid · the **four knobs move to a 2 × 2 grid at the back** (like the PoC) · footswitch and LED move forward. Enclosure generator updated (`hardware/enclosure/hifiberry-wedge`, v0.3 layout).
 **v0.4 changes (2026-11-17):** the Pi's micro-SD slot is broken → **boot + file system on a low-profile USB 3 flash drive (128 GB, bought)** · USB ports now reached through a **required side-wall cut-out** · power budget updated.
 **v0.3:** all connectors **top-mounted** (back edge) for pedalboard use: IN, OUT, MIDI IN, MIDI OUT, DC · new **I/O board** carrying all jacks + analog + MIDI + power · Pi rotated 90° · enclosure ~100 W × 135 L × 65 H mm.
@@ -179,16 +179,15 @@ These are not the V1 pins: V1 has its push switches on GPIO 18–21, which the H
 | 9V_A analog, incl. boost losses | 0.15 W |
 | **Total from 5 V** | **≈ 9.6 W → ≈ 1.9 A** |
 
-A 5 V / 3 A USB-C output (15 W) covers this average, but the regulator of §7.2 adds its losses (≈ 2.1 A in all) and short peaks can get close to 3 A. The CIOKS DC7 v2 has one; its 9 V outlets give only 660 mA each. The screen figure is an estimate: measure it.
+V2 gets **its own USB-C supply: 5.1 V, 3 A or more**, such as the official Raspberry Pi 4 supply. The pedalboard supply's (CIOKS) USB-C output is too weak: with the ESP32 connected, V1 kept logging low voltage on it. The screen figure is an estimate: measure it.
 
 ### 7.2 Circuit (I/O board, left end)
 - Round panel-mount **USB-C socket, power only, with 5.1 kΩ from CC1 and from CC2 to GND** (or a USB-C breakout that has them). Without them a USB-C to USB-C cable may give no power. Nothing asks for a higher voltage, so the supply stays at 5 V.
 - **5 A mini blade fuse in a holder**, 5 V TVS (SMBJ5.0A) and 470 µF. No resettable (PPTC) fuse: see §7.3. **No series diode:** it would drop about 0.4 V.
-- **5 V step-up/step-down regulator** (Pololu S13V30F5) between the fuse and the Pi, right beside the Pi. It feeds the Pi only. The screen board, relays and 5 → 9 V boost connect before it.
 - Wires to the Pi: 22 AWG, **one wire per pin: 5 V on pins 2 and 4, GND on pins 6 and 9**, at most 15 cm, not through the ribbon cable or thin jumper wires. Cut the socket's own leads to about 5 cm.
 - Use a short cable rated for 3 A.
 - **Analog 9 V:** small 5 → 9 V boost module (e.g. MT3608, set to 9 V before connecting it), then an LC filter (47–100 µH + 220 µF + 100 nF) before the 100 Ω of §3.1. Its job is headroom: 5 V op-amps would clip on a hot guitar signal.
-- **Noise (to test):** the supply's USB-C output may not be isolated from its other outlets, and the Pi shares it. Listen with high gain and the other pedals connected before the PCB is drawn. If it hums, try an isolated 5 → 9 V module for the analog side.
+- **Noise (to test):** the USB supply may not be isolated from the other pedals' supply, and the Pi shares it. Listen with high gain and the other pedals connected before the PCB is drawn. If it hums, try an isolated 5 → 9 V module for the analog side.
 - Storage safety (USB drive): overlay (read-only) filesystem + small writable preset partition, so pulling the plug can't corrupt the OS.
 
 ### 7.3 Voltage drop from the socket to the Pi (calculated, not measured)
@@ -204,7 +203,7 @@ The Pi 4 warns and slows down below **4.63 V ± 5 %**, so a given board may do i
 | Solder joints (estimate) | 5 mΩ | 5 mΩ |
 | **Total** | **108–168 mΩ** | **89 mΩ** |
 
-The TVS sits across the supply, so it adds no drop. Voltage at the Pi, all loads through this path and no regulator:
+The TVS sits across the supply, so it adds no drop. Voltage at the Pi, all loads through this path:
 
 | Source | Load | First plan | Without PPTC |
 |---|---|---|---|
@@ -213,9 +212,8 @@ The TVS sits across the supply, so it adds no drop. Voltage at the Pi, all loads
 | 5.1 V at the plug (official Pi supply) | 1.9 A | 4.78–4.90 V | 4.93 V |
 | | 2.5 A peak | 4.68–4.83 V | **4.88 V** |
 
-- With the official supply, the better parts are enough. With a 5.0 V source there is no margin left at peaks.
-- V1, plugged straight into the CIOKS USB-C output with a good cable, still logged two low-voltage events in about two minutes. V2 has a similar load and a longer path, so better parts alone won't fix it.
-- The regulator holds 5 V ± 3 % from any input above 2.8 V. After it only the wires and pins are left (≈ 30 mΩ), so the Pi sees about 4.9 V (4.8 V worst case). It can't add power: if the output itself cuts off near 3 A, V2 needs another supply.
+- With a 5.1 V supply the blade fuse and doubled wires are enough. With a 5.0 V source there is no margin left at peaks, so don't use one.
+- Tested on V1, plugged straight in: the CIOKS USB-C output gave about 30 low-voltage events in 8 minutes with the ESP32 and the iOne connected. A 60 W supply gave none (before the ESP32 was added).
 - Before closing the box: run the DSP at full load for 10 minutes and check that `vcgencmd get_throttled` says `0x0`.
 
 ---
@@ -287,7 +285,6 @@ Full shopping list with AliExpress search terms and spares: [hardware/bom/shoppi
 | 1 | H11L1, 74LVC1G125, 3-pin header + jumper | MIDI |
 | 1 | 5 → 9 V boost module (MT3608) + 47–100 µH inductor | analog supply only |
 | 1 | 5 A mini blade fuse + holder, SMBJ5.0A | no PPTC (§7.3) |
-| 1 | 5 V 3 A step-up/step-down regulator, Pololu S13V30F5 | 23 × 23 × 10 mm, next to the Pi |
 | — | Resistors: 2.2M ×4, 100k ×5, 10k ×10, 3.3k ×2, 1.5k, 1k ×4, 470 ×2, 220, 100 ×3, 33, 10 | |
 | — | Caps: 100n film ×2, 4.7µ ×2, 10µ ×4, 47µ, 220µ, 470µ, 100n ceramic ×8, 100p ×2, 10n ×8 | |
 | — | Heatsink, M2.5/M3 standoffs, 40-pin flat cable / IDC, shielded wire, copper tape, aluminium plate | |
@@ -298,10 +295,10 @@ Full shopping list with AliExpress search terms and spares: [hardware/bom/shoppi
 ## 10. Build plan
 0. **USB boot test first:** flash Raspberry Pi OS (64-bit) to the USB drive with Raspberry Pi Imager, plug it into a blue USB 3 port, power on with no SD card. Newer Pi 4 bootloaders try USB after SD by default (BOOT_ORDER 0xf41). If it doesn't boot, the bootloader EEPROM is too old and must be updated once; that is normally done from an SD card, so it needs a workaround.
 1. Bench test Pi + HiFiBerry.
-2. Stereo buffers + relays on breadboard; noise test with the boost converter running and the pedalboard supply.
+2. Stereo buffers + relays on breadboard; noise test with the boost converter running and the other pedals connected.
 3. MIDI IN/OUT + UART3 loopback.
 4. Touch screen board over USB; encoders, switches and footswitches with melon-pedald.
-5. 5 V USB-C full-load test on the pedalboard supply (watch for the Pi's low-voltage warning).
+5. 5 V USB-C full-load test on the supply V2 will use (watch for the Pi's low-voltage warning).
 6. **KiCad: I/O board** (jacks + analog + MIDI + power, top-mount jack row) and **control board** (lid). Jack positions from §8.1 drive the PCB outline.
 7. Parametric enclosure CAD from the PCB outlines + measured parts.
 8. Software phase.

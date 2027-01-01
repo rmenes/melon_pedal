@@ -224,7 +224,7 @@ ESP_BAR = (8.0, 70.0, 3.0)        # width, length, thickness
 ESP_BAR_FOOT = 4.0                # foot length at each end
 ESP_BAR_HOLE = 2.4                # M2 x 5
 ESP_BAR_HEAD = (4.4, 1.4)         # counterbore for the M2 head
-# Power (2027-01-01): a round USB-C power socket in place of the 9 V jack (pedalboard supply, 5 V / 3 A).
+# Power (2027-01-01): a round USB-C power socket in place of the 9 V jack (own 5.1 V / 3 A supply).
 # Sockets of this type need an 11-12 mm hole: measure yours.
 ESP_POWER = (-16.0, 12.2, 17.0, "USB-C")
 
