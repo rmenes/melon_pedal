@@ -68,8 +68,9 @@ def footswitch(sc, x, y, slope):
 def led(sc, x, y, slope):
     cylinder(sc, x, y, None, 2.2, 1.5, LIME, "#5f8a45", n=14, slope=slope)
 
-def screen(sc, cx, cy, w, h, slope, ui=True):
-    lid_rect(sc, cx - w / 2 - 3, cx + w / 2 + 3, cy - h / 2 - 3, cy + h / 2 + 3, slope, "#0A120D", ec="#3a4a3f", layer=1)
+def screen(sc, cx, cy, w, h, slope, ui=True, glass=None):
+    gw, gh = glass or (w + 6, h + 6)
+    lid_rect(sc, cx - gw / 2, cx + gw / 2, cy - gh / 2, cy + gh / 2, slope, "#0A120D", ec="#3a4a3f", layer=1)
     lid_rect(sc, cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2, slope, "#11241A", ec=LIME, layer=2)
     if ui:   # a few UI blocks, like the chain strip
         n = 5; bw = (w - 10) / n
@@ -101,17 +102,22 @@ def v1(sc, dx=0):
     return W, L
 
 def v2(sc, dx=0):
-    W, L, hf, hb = 100, 135, 40, 65
+    W, L, hf, hb = 100, V2_L, 40, 65
     y0, y1 = -L / 2, L / 2
     s = (y0, y1, hf, hb)
     wedge(sc, dx - W / 2, dx + W / 2, y0, y1, hf, hb)
-    footswitch(sc, dx, -48, s); led(sc, dx, -33, s)
-    screen(sc, dx, -2, 57.6, 43.2, s)                      # 2.8" ILI9341, landscape
+    for x in V2_FEET:
+        footswitch(sc, dx + x, V2_FOOT_Y, s); led(sc, dx + x, V2_FOOT_Y + 15, s)
+    screen(sc, dx, V2_SCREEN_Y, *V2_VIEW, s, glass=V2_GLASS)
     for x, y in V2_KNOBS:
         knob(sc, dx + x, y, s)
     return W, L
 
-V2_KNOBS = [(-24, 33), (24, 33), (-24, 55), (24, 55)]
+# sizes and positions from hardware/enclosure/hifiberry-wedge/make_enclosure.py --screen esp32
+V2_L = 148
+V2_KNOBS = [(-24, 39), (24, 39), (-24, 61), (24, 61)]
+V2_FEET, V2_FOOT_Y = (-25, 25), -56.5
+V2_SCREEN_Y, V2_VIEW, V2_GLASS = -4.9, (73.4, 49), (92.4, 61)     # 3.5" touch: picture, cover glass (level with the lid)
 
 V3 = dict(W=240, L=170, hf=45, hb=70)
 def v3(sc, dx=0):
@@ -139,7 +145,7 @@ sc = Scene(); v1(sc); sc.draw(ax, dx=-305)
 sc = Scene(); v2(sc); sc.draw(ax, dx=-90)
 sc = Scene(); v3(sc); sc.draw(ax, dx=190, dy=-22)
 for x, t, sub in [(-300, "V1 · Proof of concept", "72 × 120 × 40 mm + external USB interface"),
-                  (-90, "V2 · HiFiBerry wedge (new layout)", "100 × 135 mm · 40 → 65 mm · 2.8\" screen, knobs at the back"),
+                  (-90, "V2 · HiFiBerry wedge", "100 × 148 mm · 40 → 65 mm · 3.5\" touch screen, 2 footswitches"),
                   (190, "V3 · 5\" touch screen, output section, battery", "240 × 170 mm · 45 → 70 mm high (estimate)")]:
     ax.text(x, 128, t, color=CREAM, fontsize=14, fontweight="bold", ha="center")
     ax.text(x, 117, sub, color=GHOST, fontsize=10, ha="center")
@@ -175,17 +181,18 @@ axt.text(cx, -78, "no battery · USB-C power", color=GHOST, fontsize=8.5, ha="ce
 
 # V2
 cx = -90
-axt.add_patch(Rectangle((cx - 50, -67.5), 100, 135, facecolor=TOP, edgecolor=CREAM))
-axt.add_patch(Circle((cx, -48), 7.5, color=METAL)); axt.add_patch(Circle((cx, -33), 2.2, color=LIME))
-axt.add_patch(Rectangle((cx - 43, -27), 86, 50, facecolor="#0A120D", edgecolor="#3a4a3f"))
-axt.add_patch(Rectangle((cx - 28.8, -23.6), 57.6, 43.2, facecolor="#11241A", edgecolor=LIME))
-axt.text(cx, -2, '2.8"\n320 × 240', color=LIME, fontsize=7.5, ha="center", va="center")
-axt.add_patch(Rectangle((cx - 21, -18), 42, 32, fill=False, edgecolor=GHOST, ls="--", lw=0.8))
+axt.add_patch(Rectangle((cx - 50, -V2_L / 2), 100, V2_L, facecolor=TOP, edgecolor=CREAM))
+for x in V2_FEET:
+    axt.add_patch(Circle((cx + x, V2_FOOT_Y), 7.5, color=METAL))
+    axt.add_patch(Circle((cx + x, V2_FOOT_Y + 15), 2.2, color=LIME))
+axt.add_patch(FancyBboxPatch((cx - V2_GLASS[0] / 2 + 6, V2_SCREEN_Y - V2_GLASS[1] / 2 + 6), V2_GLASS[0] - 12, V2_GLASS[1] - 12,
+                             boxstyle="round,pad=6,rounding_size=6", facecolor="#0A120D", edgecolor="#3a4a3f"))
+axt.add_patch(Rectangle((cx - V2_VIEW[0] / 2, V2_SCREEN_Y - V2_VIEW[1] / 2), *V2_VIEW, facecolor="#11241A", edgecolor=LIME))
+axt.text(cx, V2_SCREEN_Y, '3.5" touch\n480 × 320', color=LIME, fontsize=8, ha="center", va="center")
 for x, y in V2_KNOBS:
     axt.add_patch(Circle((cx + x, y), 7, color=CREAM))
-dims(cx, -67.5, 67.5, 100)
-axt.text(cx, -85, "no battery · 9 V pedal supply", color=GHOST, fontsize=8.5, ha="center")
-axt.text(cx, -95, "dashed = today's 2\" screen", color=GHOST, fontsize=8, ha="center")
+dims(cx, -V2_L / 2, V2_L / 2, 100)
+axt.text(cx, -V2_L / 2 - 17, "no battery · USB-C power", color=GHOST, fontsize=8.5, ha="center")
 
 # V3
 cx = 190; W, L = V3["W"], V3["L"]

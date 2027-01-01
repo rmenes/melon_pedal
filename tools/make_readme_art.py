@@ -237,7 +237,7 @@ def product_renders():
     src = os.path.join(ROOT, "docs", "images", "renders")
     save(framed_render(os.path.join(src, "melon-v1.webp"), (190, 240, 2000, 1200), 1600), "hero-v1.webp")
     save(framed_render(os.path.join(src, "melon-v1.webp"), (280, 180, 2000, 1327), 960), "v1.webp")
-    save(framed_render(os.path.join(src, "melon-v2.webp"), (0, 50, 1845, 1280), 960), "v2.webp")
+    save(framed_render(os.path.join(src, "melon-v2-touch.webp"), (45, 50, 1890, 1280), 960), "v2-touch.webp")
     save(framed_render(os.path.join(src, "melon-v3.webp"), (170, 175, 1790, 1255), 960), "v3.webp")
 
 
