@@ -61,7 +61,9 @@ How the screen is held: the glass lies level with the lid in a 92.9 × 61.5 mm r
 
 - Put the board's **2-row header towards the knobs**: there is more height there. Solder the wires or use a low connector; plug-in jumper wires are too tall above the HiFiBerry's jacks.
 - The USB-C plug can't be used once the board is in the lid (it faces the side wall, about 6 mm away). Power and USB go through the header.
-- **Power is USB-C, 5 V / 3 A** (no 9 V jack): a round USB-C power socket in the same spot, hole 12.2 mm (`ESP_POWER`; these sockets need 11–12 mm, so measure yours). It must have two 5.1 kΩ resistors on its CC pins, or a USB-C to USB-C cable may give no power. See [Power](../../../docs/hardware-architecture.md#7-power).
+- **Power is USB-C, 5 V / 3 A** from its own supply (no 9 V jack): a round USB-C power socket in the same spot, hole 12.2 mm (`ESP_POWER`; these sockets need 11–12 mm, so measure yours). It must have two 5.1 kΩ resistors on its CC pins, or a USB-C to USB-C cable may give no power. See [Power](../../../docs/hardware-architecture.md#7-power).
+- **HDMI on the right wall, in front of the USB ports.** The Pi's own HDMI sockets face forward inside the box, so a short cable joins them: **micro HDMI plug to HDMI panel socket with two screws**, 30 cm or shorter if you can find it, thin and flexible. Use the Pi's HDMI 0, the one next to its USB-C socket. The screw slots fit sockets with 25 to 30 mm between the screws. The wall is 1.6 mm thick there, so the plug still goes in fully (`HDMI_*` in the script).
+- **Measure before printing:** the HDMI socket sits partly under the right footswitch. With the estimated sizes (switch 25 mm deep below the lid, socket 12 mm high) the gap is only 0.2 mm, and the script flags it. A switch at most 23 mm deep, terminals and wires included, leaves about 2 mm.
 - Room for the Pi stack: nothing on the Pi may be higher than **23.7 mm** above the underside of its board, or it gets within 2 mm of the clamp bars. Estimated HiFiBerry stack: 17.5 mm.
 
 | Part under the lid | Gap to the part below (estimate) |
@@ -70,7 +72,8 @@ How the screen is held: the glass lies level with the lid in a 92.9 × 61.5 mm r
 | Header with soldered wires | 5.2 mm above the same jacks |
 | Clamp bars | 8.4 mm above the HiFiBerry, 8.5 mm above the Pi's USB ports |
 | Encoders | 15.7 mm (front row), 21.9 mm (back row) |
-| Footswitches | 11.2 mm above the floor |
+| Left footswitch | 11.2 mm above the floor |
+| Right footswitch | **0.2 mm above the HDMI socket**: measure both (see above) |
 
 The glass, picture area, standoffs and depth come from Waveshare's [drawing](https://www.waveshare.com/img/devkit/ESP32-S3-Touch-LCD-3.5B/ESP32-S3-Touch-LCD-3.5B-details-size-1.jpg); the circuit board outline, the header and the ribbon at the edge of the glass are read off the picture (`ESP_*` in the script). Nothing has been test-printed yet.
 

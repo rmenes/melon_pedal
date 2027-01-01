@@ -227,6 +227,15 @@ ESP_BAR_HEAD = (4.4, 1.4)         # counterbore for the M2 head
 # Power (2027-01-01): a round USB-C power socket in place of the 9 V jack (own 5.1 V / 3 A supply).
 # Sockets of this type need an 11-12 mm hole: measure yours.
 ESP_POWER = (-16.0, 12.2, 17.0, "USB-C")
+# HDMI (2027-01-01): the Pi's HDMI sockets face forward, 54 mm behind the front wall, so a short "micro HDMI plug to
+# HDMI panel socket" cable brings HDMI 0 to the right wall. Only in the esp32 tray. The slots fit 25-30 mm screw spacing.
+HDMI = None                       # (y, z) of the opening's centre on the right wall
+ESP_HDMI = (-39.0, 9.5)
+HDMI_HOLE = (15.4, 6.4)           # opening for the plug's metal part
+HDMI_SLOT = (10.9, 16.6, 3.2)     # screw slots: inner end, outer end (from the centre), height (#4-40 or M3)
+HDMI_POCKET = (38.0, 13.0)        # thin area inside, for the socket's flange
+HDMI_WALL_T = 1.6                 # wall left there, so that the plug still goes in all the way
+HDMI_LABEL_Z = 20.5
 
 
 def set_screen(name=SCREEN):
@@ -236,7 +245,7 @@ def set_screen(name=SCREEN):
     the back wall, so the extra length is free room at the front.
     """
     global SCREEN, L, HL, SLOPE, ALPHA, C, S, LID, KNOBS, FOOT_Y, LED_Y, LID_SCREWS, LCD_C
-    global JACKS, LCD_VIEW, LCD_BEZEL, LCD_BEZEL_DEPTH, PI_Y0, USB_CUT_Y, VENT_YS, FLOOR_VENT_Y
+    global HDMI, JACKS, LCD_VIEW, LCD_BEZEL, LCD_BEZEL_DEPTH, PI_Y0, USB_CUT_Y, VENT_YS, FLOOR_VENT_Y
     if name == SCREEN:
         return
     if name != "esp32" or SCREEN != "ili9341":
@@ -265,6 +274,10 @@ def set_screen(name=SCREEN):
     IO_BOARD["y"] = tuple(y + back for y in IO_BOARD["y"])
     for k, (x0, x1, y0, y1, z0, z1) in FLOOR_PARTS.items():
         FLOOR_PARTS[k] = (x0, x1, y0 + back, y1 + back, z0, z1)
+    HDMI = ESP_HDMI
+    hy, hz = HDMI
+    FLOOR_PARTS["HDMI panel socket (size to verify)"] = (18.0, HW - HDMI_WALL_T, hy - 11, hy + 11, hz - 6, hz + 6)
+    FLOOR_PARTS["micro HDMI plug in the Pi (size to verify)"] = (PI_X0 + 20, PI_X0 + 32, PI_Y0 - 24, PI_Y0, _PZ - 1, _PZ + 7)
     for i, k in enumerate(KNOBS):
         LID_PARTS[f"encoder {i + 1}"] = (*k, 13.6, 13.6, 13.0)
     del LID_PARTS["LCD module"]
@@ -641,12 +654,24 @@ def tray():
     # front wall (normal -y)
     part.add(extrude([wall_rect], HL - WALL, HL, Frame((0, -1, 0)), to_top=True))
 
-    # right wall (normal +x): a = y. USB cut-out.
+    # right wall (normal +x): a = y. USB cut-out, HDMI opening.
     span_y = HL - R_CORNER + EPS
     side_rect = rect(-span_y, 0, span_y, TOPFLAG)
     (y0, y1), (z0, z1) = USB_CUT_Y, USB_CUT_Z
     usb = rrect((y0 + y1) / 2, (z0 + z1) / 2, y1 - y0, z1 - z0, USB_CUT_R)
-    part.add(extrude([side_rect, usb], HW - WALL, HW, Frame((1, 0, 0)), to_top=True))
+    right = Frame((1, 0, 0))
+    if HDMI:
+        hy, hz = HDMI
+        s0, s1, sh = HDMI_SLOT
+        holes = [usb, rrect(hy, hz, *HDMI_HOLE, 1.0)]
+        holes += [rrect(hy + k * (s0 + s1) / 2, hz, s1 - s0, sh, sh / 2) for k in (-1, 1)]
+        label = text_rings("HDMI", hy, HDMI_LABEL_Z, LABEL_CAP)
+        part.add(extrude([side_rect] + holes + label, HW - ENGRAVE, HW, right, to_top=True))
+        part.add(extrude([side_rect] + holes, HW - HDMI_WALL_T, HW - ENGRAVE + EPS / 2, right, to_top=True))
+        part.add(extrude([side_rect, usb, rrect(hy, hz, *HDMI_POCKET, 1.0)], HW - WALL, HW - HDMI_WALL_T + EPS / 2,
+                         right, to_top=True))
+    else:
+        part.add(extrude([side_rect, usb], HW - WALL, HW, right, to_top=True))
 
     # left wall (normal -x): a = -y. Vent slots.
     vents = [rrect(-y, sum(VENT_Z) / 2, VENT_W, VENT_Z[1] - VENT_Z[0], VENT_W / 2) for y in VENT_YS]

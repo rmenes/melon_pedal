@@ -164,7 +164,7 @@ def write_previews(parts, out_dir, suffix="", screen_parts=()):
         ("Back (jacks), from behind", [tray, lid], (-0.35, -0.9, -0.3), (0, 0, 1), None),
         ("Tray from above (Pi + I/O standoffs)", [tray], (0.2, 0.45, -0.85), (0, 1, 0), None),
         ("Lid underside (encoder + LCD pockets)", [lid], (0.15, 0.35, 0.9), (0, 1, 0), None),
-        ("Right side (USB cut-out)", [tray, lid], (-0.95, 0.15, -0.25), (0, 0, 1), None),
+        ("Right side (USB cut-out" + (", HDMI)" if me.HDMI else ")"), [tray, lid], (-0.95, 0.15, -0.25), (0, 0, 1), None),
     ]
     if screen_parts:
         down = me.LID.n * -34
@@ -209,7 +209,7 @@ def write_previews(parts, out_dir, suffix="", screen_parts=()):
     axs[7].invert_xaxis()
     finish(axs[7], "back wall (seen from behind): jacks, pockets")
     draw_cut(axs[8], tray, 0, me.HW - 1.5, TRAY_COL)
-    finish(axs[8], "right wall: USB cut-out, sloped top edge")
+    finish(axs[8], "right wall: USB cut-out" + (", HDMI opening" if me.HDMI else "") + ", sloped top edge")
     fig.tight_layout()
     p2 = os.path.join(out_dir, f"preview-sections{suffix}.png")
     fig.savefig(p2, dpi=100)
