@@ -15,7 +15,7 @@ Audio,DIP-8 IC sockets,10,DIP8 IC socket,
 Audio,Panasonic TQ2-5V DPDT signal relay,3,TQ2-5V relay,Alternative: Omron G5V-2-H1 5VDC. 2 + 1 spare.
 Audio,"BC337 NPN transistor, TO-92",10,BC337 transistor,
 Audio,1N4148 signal diode,20,1N4148,
-Audio,"6.35 mm stereo (TRS) jack, PCB mount with nut",3,6.35mm stereo jack socket PCB mount nut,Measure before the PCB layout. 1 spare.
+Audio,"6.35 mm stereo (TRS) jack, Neutrik NMJ6HCD2, PCB mount with nut",3,Neutrik NMJ6HCD2,"IN and OUT, 1 spare. The box is drawn for this jack."
 Audio,"100 nF polyester film capacitor, 63 V",10,100nF 104 polyester film capacitor 63V,
 Audio,Shielded 2-core audio cable (1 m),1,shielded audio cable 2 core thin,
 MIDI,"3.5 mm stereo jack, panel mount with nut (PJ-392 type)",3,PJ-392 3.5mm stereo jack nut,1 spare.

@@ -111,7 +111,7 @@ def set_screen_esp32():
     WIN_HALF = tuple(v / 2 for v in me.ESP_GLASS[:2])
     GLASS_HALF = tuple(v / 2 for v in me.ESP_VIEW)
     FLUSH_GLASS = True
-    JACKS = [(x, "usbc" if kind == "dc" else kind) for x, kind in JACKS]   # USB-C power instead of 9 V
+    JACKS = [(j[0], "usbc" if kind == "dc" else kind) for j, (_, kind) in zip(me.JACKS, JACKS)]   # USB-C power instead of 9 V
     USB_C = (USB_C[0], USB_C[1] + back, USB_C[2])
     USB_STICK = (USB_STICK[0], USB_STICK[1] + back, USB_STICK[2])
     VENT_YS = [y + back for y in VENT_YS]
@@ -358,13 +358,13 @@ def make_back_texture():
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
     f = font("SemiBold", int(3.6 * TEX_PX))
-    labels = {-36.0: "OUT", -16.0: "9V", 1.0: "OUT", 16.0: "IN", 36.0: "IN"}   # same as the STL engraving
-    for x, kind in JACKS:
+    labels = ("OUT", "9V", "OUT", "IN", "IN")   # same as the STL engraving
+    for (x, kind), label in zip(JACKS, labels):
         # back face seen from behind: player's left (-x) appears on the right
         px = (HW - x) * TEX_PX
         py = (ZB - (Z0 + 29.0)) * TEX_PX
-        dr.text((px, py), "USB-C" if kind == "usbc" else labels[x], font=f, fill=LABEL + (235,), anchor="mm")
-    dr.text(((HW - 8.5) * TEX_PX, (ZB - (Z0 + 35.0)) * TEX_PX), "MIDI", font=f, fill=LABEL + (235,), anchor="mm")
+        dr.text((px, py), "USB-C" if kind == "usbc" else label, font=f, fill=LABEL + (235,), anchor="mm")
+    dr.text(((HW - (JACKS[2][0] + JACKS[3][0]) / 2) * TEX_PX, (ZB - (Z0 + 35.0)) * TEX_PX), "MIDI", font=f, fill=LABEL + (235,), anchor="mm")
     return np.asarray(img.filter(ImageFilter.GaussianBlur(0.6))).astype(F) / 255
 
 

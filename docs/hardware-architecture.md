@@ -228,10 +228,10 @@ External width 100 mm; jack centres measured from the **left** edge:
  │   (OUT)     (USB-C)   (MIDI OUT) (MIDI IN)       (IN)        │
  │  6.35 TRS    5 V       3.5 TRS    3.5 TRS      6.35 TRS      │
  └──────────────────────────────────────────────────────────────┘
-     14 mm      34 mm      51 mm      66 mm        86 mm
+     21 mm     38.5 mm     52 mm     63.5 mm       79 mm
 ```
 - Gaps sized for **right-angle / pancake plugs** (pedalboard standard): 6.35 plug body ≤ 20 mm Ø, USB-C plug ≤ 13 mm wide, 3.5 mm plug bodies ≤ 10 mm Ø.
-- Jack centre height ≈ 15–18 mm above the enclosure floor (set by the I/O board standoffs) so plugs clear the pedalboard.
+- Jack centre height 17 mm above the underside of the box (I/O board on 4.3 mm standoffs, for the NMJ6HCD2) so plugs clear the pedalboard.
 - Engrave labels above each jack on the print.
 
 ### 8.2 Top view (~100 W × 135 L mm)
@@ -279,7 +279,7 @@ Full shopping list with AliExpress search terms and spares: [hardware/bom/shoppi
 | 2 | Panasonic TQ2-5V | |
 | 1 | BC337, 3 × 1N4148 | |
 | 2 | OPA2134 (or TL072) | |
-| 2 | **PCB-mount 6.35 mm stereo (TRS) jacks** with threaded bushing | e.g. Neutrik NMJ6HCD2 or Lumberg/Cliff PCB type |
+| 2 | **PCB-mount 6.35 mm stereo (TRS) jacks** with threaded bushing | Neutrik NMJ6HCD2; the box is drawn for it (11.4 mm nose) |
 | 2 | **PCB-mount 3.5 mm stereo jacks** with threaded bushing | e.g. Lumberg 1503 09 / CUI SJ1-355x panel-nut type |
 | 1 | **Round panel-mount USB-C socket**, power only, with CC resistors | 11–12 mm hole |
 | 1 | H11L1, 74LVC1G125, 3-pin header + jumper | MIDI |
