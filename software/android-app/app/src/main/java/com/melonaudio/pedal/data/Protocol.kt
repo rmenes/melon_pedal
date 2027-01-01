@@ -371,6 +371,7 @@ data class MidiRule(
     val hi: Int = 100,
     val text: String = "",
     val unused: Boolean = false,
+    val otherCh: Boolean = false,             // unused because the pedal listens to another channel
 )
 
 /** What MIDI does without a rule (shown, not edited), e.g. [trigger] "CC 57", [text] "Turn knob 1", [src] "NexFoot". */
@@ -380,7 +381,8 @@ data class MidiBuiltin(val trigger: String, val text: String, val src: String)
 data class MidiArg(val key: String, val kind: String, val label: String)
 
 /** The last MIDI message the pedal received (ev "midi_in", only while the MIDI screen is open). */
-data class MidiIn(val src: String, val type: String, val ch: Int, val num: Int, val value: Int, val seq: Long)
+data class MidiIn(val src: String, val type: String, val ch: Int, val num: Int, val value: Int, val seq: Long,
+                  val own: Boolean = true)     // false: on a channel the pedal ignores
 
 /** MIDI controllers and what they do (ev "midi"; Bluetooth fields like the Wi-Fi ones: only when changed). */
 data class MidiState(
@@ -393,6 +395,11 @@ data class MidiState(
     val ccOnly: Set<String> = emptySet(),     // actions that follow a CC's value
     val params: Map<String, List<Pair<String, String>>> = emptyMap(),   // plugin URI -> control key, label
     val slots: Int = 24,
+    val ch: Int = 0,                          // the pedal's own channel (0 = any)
+    val out: String = "",                     // the MIDI output the other channels go to ("" = off)
+    val outs: List<Pair<String, String>> = emptyList(),      // outputs: id -> name (empty = older pedal)
+    val outOk: Boolean = false,
+    val outWhy: String = "",
     val saved: List<MidiDevice> = emptyList(),
     val found: List<MidiFound>? = null,       // null until a scan
     val btAvailable: Boolean = true,
@@ -540,6 +547,8 @@ object Protocol {
     fun hwWatch(on: Boolean, learn: Boolean) = op("hw_watch").put("on", on).put("learn", learn).toString()
 
     fun hwPc(mode: String) = op("hw_set").put("pc", mode).toString()
+    fun hwMidiChannel(ch: Int) = op("hw_set").put("midi_ch", ch).toString()
+    fun hwMidiOut(id: String) = op("hw_set").put("midi_out", id).toString()
     fun hwTrails(on: Boolean) = op("hw_set").put("trails", on).toString()
     /** LCD screen protection: minutes to the saver (0/2/5/10/30) and panel off (0/15/30/60), pixel shift. */
     fun hwScreen(saver: Int? = null, screenOff: Int? = null, shift: Boolean? = null) = op("hw_set").apply {
@@ -614,6 +623,7 @@ object Protocol {
                         plugin = r.optString("plugin", ""), param = r.optString("param", ""),
                         lo = r.optInt("lo", 0), hi = r.optInt("hi", 100),
                         text = r.optString("text", ""), unused = r.optBoolean("unused"),
+                        otherCh = r.optBoolean("other_ch"),
                     )
                 }
             })
@@ -640,6 +650,10 @@ object Protocol {
             )
         }
         if (o.has("slots")) n = n.copy(slots = o.optInt("slots", 24))
+        o.optJSONArray("outs")?.let { arr ->
+            n = n.copy(ch = o.optInt("ch"), out = o.optString("out"), outOk = o.optBoolean("out_ok"), outWhy = o.optString("out_why"),
+                       outs = (0 until arr.length()).map { arr.getJSONArray(it).let { a -> a.optString(0) to a.optString(1) } })
+        }
         o.optJSONArray("saved")?.let { arr ->
             n = n.copy(saved = (0 until arr.length()).map {
                 arr.getJSONObject(it).let { d ->
@@ -1122,7 +1136,7 @@ object Protocol {
             }
             "midi_in" -> s.copy(
                 midiIn = MidiIn(o.optString("src"), o.optString("type"), o.optInt("ch"), o.optInt("num"),
-                                o.optInt("value"), (s.midiIn?.seq ?: 0L) + 1),
+                                o.optInt("value"), (s.midiIn?.seq ?: 0L) + 1, o.optBoolean("own", true)),
             )
             "error" -> s.copy(error = o.optString("msg"))
             else -> s

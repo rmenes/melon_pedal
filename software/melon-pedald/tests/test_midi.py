@@ -14,7 +14,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from melon_pedald import bt_midi, midi_input, midi_map                   # noqa: E402
+from melon_pedald import bt_midi, midi_input, midi_map, midi_output                   # noqa: E402
 from melon_pedald.__main__ import Pedal                                  # noqa: E402
 from melon_pedald.display import Display                                 # noqa: E402
 from melon_pedald.presets import PresetStore                             # noqa: E402
@@ -177,8 +177,8 @@ class PedalMidiTest(unittest.TestCase):
         self.pedal.midi_listener = got.append
         self.pedal.midi(cc(3, 64, 99), "CHOCOLATE")
         self.pedal.midi(pc(16, 4), "CHOCOLATE")
-        self.assertEqual(got, [{"src": "CHOCOLATE", "type": "cc", "ch": 3, "num": 64, "value": 99},
-                               {"src": "CHOCOLATE", "type": "pc", "ch": 16, "num": 4, "value": 0}])
+        self.assertEqual(got, [{"src": "CHOCOLATE", "type": "cc", "ch": 3, "num": 64, "value": 99, "own": True},
+                               {"src": "CHOCOLATE", "type": "pc", "ch": 16, "num": 4, "value": 0, "own": True}])
 
 
     # ---- functions beyond presets / scenes / bypass
@@ -282,6 +282,143 @@ class PedalMidiTest(unittest.TestCase):
         self.assertFalse(m.shadowed(0))
 
 
+    def test_only_the_pedals_own_channel_acts(self):
+        p = self.pedal
+        seen = []
+        p.midi_listener = seen.append
+        p.midi_map.set_rules([{"type": "cc", "ch": 2, "num": 20, "action": "bypass"},
+                              {"type": "cc", "num": 21, "action": "bypass"}])
+        p.hw.set_midi(1)
+        slot = p.slot
+        p.midi(pc(2, 5), "CHOCOLATE")
+        p.midi(cc(2, 20, 127), "CHOCOLATE")
+        p.midi(cc(3, 21, 127), "CHOCOLATE")
+        self.assertEqual((p.slot, p.bypassed), (slot, False))
+        self.assertEqual([e["own"] for e in seen], [False] * 3)
+        self.assertEqual([p.midi_unused(0), p.midi_unused(1)], [True, False])
+        p.midi(cc(2, 25, 127), "Nexfoot MIDI")            # knob A pressed, on another channel
+        self.assertFalse(p.down[0])
+        p.midi(cc(1, 21, 127), "CHOCOLATE")
+        self.assertTrue(p.bypassed)
+        p.midi(pc(1, 5), "CHOCOLATE")
+        self.assertEqual(p.slot, 5)
+
+
+class MidiOutTest(unittest.TestCase):
+    """What goes on to the next pedals. The output is a pseudo terminal / a FIFO instead of a MIDI port."""
+
+    def setUp(self):
+        self.old = (midi_output.PROC, midi_output.DEV, midi_output.SYS_TTY, midi_output.RETRY)
+        d = tempfile.mkdtemp()
+        midi_output.PROC, midi_output.DEV, midi_output.SYS_TTY = (os.path.join(d, x) for x in ("proc", "dev", "tty"))
+        midi_output.RETRY = 0.0
+        os.makedirs(os.path.join(d, "proc", "card2"))
+        os.makedirs(os.path.join(d, "proc", "card3"))
+        os.makedirs(midi_output.DEV)
+        with open(os.path.join(d, "proc", "card2", "midi0"), "w") as f:
+            f.write("UM-ONE\n\nOutput 0\n  Tx bytes     : 0\nInput 0\n  Rx bytes     : 0\n")
+        with open(os.path.join(d, "proc", "card3", "midi0"), "w") as f:
+            f.write("Input only\n\nInput 0\n  Rx bytes     : 0\n")
+        self.fifo = os.path.join(midi_output.DEV, "midiC2D0")
+        os.mkfifo(self.fifo)
+        self.rd = os.open(self.fifo, os.O_RDONLY | os.O_NONBLOCK)
+
+    def tearDown(self):
+        midi_output.PROC, midi_output.DEV, midi_output.SYS_TTY, midi_output.RETRY = self.old
+        if self.rd is not None:
+            os.close(self.rd)
+
+    def test_every_message_keeps_its_bytes(self):
+        e = midi_output.encode
+        for line, want in ((cc(3, 7, 100), (3, "b20764")), (pc(16, 127), (16, "cf7f")),
+                           (" 20:0   Note on                 1, note 60, velocity 90", (2, "913c5a")),
+                           (" 20:0   Note off                1, note 60, velocity 64", (2, "813c40")),
+                           (" 20:0   Note off                1, note 60", (2, "813c00")),
+                           ("128:0   Polyphonic aftertouch   0, note 60, value 5", (1, "a03c05")),
+                           ("128:0   Channel aftertouch      0, value 5", (1, "d005")),
+                           ("128:0   Pitch bend              0, value -8192", (1, "e00000")),
+                           ("128:0   Pitch bend              0, value 0", (1, "e00040")),
+                           ("128:0   Pitch bend              0, value 8191", (1, "e07f7f")),
+                           (" 20:0   Clock", (None, "f8")), (" 20:0   Start", (None, "fa")),
+                           (" 20:0   Continue", (None, "fb")), (" 20:0   Stop", (None, "fc")),
+                           (" 20:0   Song position pointer      value 300", (None, "f22c02")),
+                           (" 20:0   Song select                value 3", (None, "f303"))):
+            self.assertEqual(e(line), (want[0], bytes.fromhex(want[1])), line)
+        for line in ("Waiting for data. Press Ctrl+C to end.", "Source  Event                  Ch  Data", "",
+                     " 20:0   Active Sensing", " 20:0   System exclusive           F0 7E 7F 09 01 F7",
+                     "  0:1   Port subscribed            20:0 -> 128:0", "  0:0   Queue start                queue 0",
+                     " 20:0   Control change          0, controller 7, value 300"):
+            self.assertIsNone(e(line), line)
+
+    def test_other_channels_go_out_own_channel_stays(self):
+        ch = [1]
+        out = midi_output.MidiOut(lambda: ch[0])
+        self.assertEqual(out.options(), [("", "Off"), ("usb:UM-ONE", "UM-ONE")])
+        self.assertFalse(out.forward(pc(2, 9)))                   # off
+        out.select("usb:UM-ONE")
+        self.assertTrue(out.status()["out_ok"])
+        for line in (pc(1, 4), pc(2, 9), cc(3, 80, 127), " 20:0   Clock"):
+            out.forward(line)
+        self.assertEqual(os.read(self.rd, 100).hex(), "c109" "b2507f" "f8")
+        ch[0] = 0                                                  # any: everything
+        out.forward(pc(1, 4))
+        self.assertEqual(os.read(self.rd, 100).hex(), "c004")
+        out.close()
+
+    def test_unplugged_and_plugged_in_again(self):
+        out = midi_output.MidiOut()
+        out.select("usb:UM-ONE")
+        os.close(self.rd)
+        self.rd = None
+        self.assertFalse(out.forward(pc(2, 9)))                   # the write fails
+        st = out.status()
+        self.assertFalse(st["out_ok"])
+        self.assertTrue(st["out_why"])
+        self.rd = os.open(self.fifo, os.O_RDONLY | os.O_NONBLOCK)
+        self.assertTrue(out.forward(pc(2, 9)))
+        self.assertEqual(os.read(self.rd, 9).hex(), "c109")
+        out.close()
+
+    def test_a_busy_pedal_does_not_hold_up_the_others(self):
+        out = midi_output.MidiOut(lambda: 1)
+        out.select("usb:UM-ONE")
+        lines = out.tee(iter([("CHOCOLATE", pc(1, 4)), ("CHOCOLATE", pc(2, 9))]))
+        self.assertEqual(next(lines), ("CHOCOLATE", pc(1, 4)))    # the pedal is now "loading" this one
+        t = time.time() + 2
+        got = b""
+        while not got and time.time() < t:
+            try:
+                got = os.read(self.rd, 9)
+            except BlockingIOError:
+                time.sleep(0.01)
+        self.assertEqual(got.hex(), "c109")
+        self.assertEqual(list(lines), [("CHOCOLATE", pc(2, 9))])
+        out.close()
+
+    def test_jack_speed(self):
+        import fcntl
+        import pty
+        import struct
+        master, slave = pty.openpty()
+        try:
+            midi_output.set_midi_baud(slave)
+            t = struct.unpack("4IB19s2I", fcntl.ioctl(slave, 0x802C542A, bytes(44)))
+            self.assertEqual(t[6:], (31250, 31250))
+            os.write(slave, b"\xc1\x0a\x0d\x11")                # no newline / flow control translation
+            self.assertEqual(os.read(master, 9), b"\xc1\x0a\x0d\x11")
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    def test_jack_is_offered_only_with_uart3(self):
+        self.assertIsNone(midi_output.jack_device())
+        real = os.path.join(midi_output.SYS_TTY, "platform", "fe201600.serial", "tty", "ttyAMA3")
+        os.makedirs(real)
+        os.symlink(real, os.path.join(midi_output.SYS_TTY, "ttyAMA3"))
+        self.assertEqual(midi_output.jack_device(), "/dev/ttyAMA3")
+        self.assertIn(("jack", "MIDI OUT jack"), midi_output.MidiOut().options())
+
+
 class LcdEditorTest(unittest.TestCase):
     """The MIDI tab of the pedal's browser."""
 
@@ -340,17 +477,36 @@ class LcdEditorTest(unittest.TestCase):
         while p.tab != "midi":
             p.menu_press(1)
         rows = self.sent[-1]["list"]["rows"]
-        self.assertEqual(len(rows), 2 + 4 + 7 + 1)
+        self.assertEqual(len(rows), 2 + 1 + 4 + 7 + 1)
         self.assertIn({"n": "•", "name": "Open browser", "meta": "NexFoot CC 27 hold"}, rows)
-        self.assertEqual((rows[2]["name"], rows[2]["meta"]), ("Turn knob 1", "NexFoot CC 57"))
+        self.assertEqual((rows[2]["name"], rows[2]["meta"]), ("Channel & OUT", "ch any · OUT off"))
+        self.assertEqual((rows[3]["name"], rows[3]["meta"]), ("Turn knob 1", "NexFoot CC 57"))
         self.assertEqual(rows[-1]["name"], "Load preset (0-23)")
-        p.sel = 2
+        p.sel = 3
         p.show_menu()
         self.assertEqual(self.sent[-1]["list"]["right"], "built in")
         p.menu_press(3)
         self.assertEqual(p.mode, "browse")
         p.hw.set_pc("scene")
         self.assertEqual(p.midi_builtin()[-1]["text"], "Scene A-D")
+
+    def test_channel_and_output_on_the_lcd(self):
+        p = self.pedal
+        p.midi_out.options = lambda: [("", "Off"), ("usb:UM-ONE", "UM-ONE")]
+        self.open(1)
+        self.assertEqual(self.sent[-1]["list"]["title"], "Channel & MIDI OUT")
+        self.choose("ch", "2")
+        self.choose("out", "UM-ONE")
+        p.midi(cc(5, 1, 127), "CHOCOLATE")               # does nothing here
+        p.menu_press(0)
+        self.assertEqual((p.hw.midi_ch, p.hw.midi_out), (0, ""))
+        self.assertEqual((p.mode, p.sel), ("browse", 1))
+        p.menu_press(3)
+        self.choose("ch", "2")
+        self.choose("out", "UM-ONE")
+        p.menu_press(3)
+        self.assertEqual((p.hw.midi_ch, p.hw.midi_out), (2, "usb:UM-ONE"))
+        self.assertEqual(self.sent[-1]["list"]["rows"][1]["meta"], "ch 2 · UM-ONE")
 
     def test_expression_pedal_on_a_parameter(self):
         p = self.pedal
@@ -477,6 +633,14 @@ class RemoteMidiTest(unittest.TestCase):
         send({"op": "hw_set", "pc": "off"})
         m = until(lambda m: m.get("ev") == "midi", "midi after the Program Change setting")
         self.assertEqual(m["builtin"][-1]["text"], "Nothing (off)")
+
+        send({"op": "hw_set", "midi_ch": 3})
+        m = until(lambda m: m.get("ev") == "midi", "midi after the channel")
+        self.assertEqual((m["ch"], m["out"], m["outs"][0]), (3, "", ["", "Off"]))
+        send({"op": "hw_set", "midi_ch": 17})
+        until(lambda m: m.get("ev") == "error", "refused channel")
+        send({"op": "hw_set", "midi_ch": 0})
+        until(lambda m: m.get("ev") == "midi" and m["ch"] == 0, "any channel again")
 
         send({"op": "midi_map_set", "rules": [{"type": "cc", "num": 20, "action": "bypass"}]})
         m = until(lambda m: m.get("ev") == "midi", "midi after set")
