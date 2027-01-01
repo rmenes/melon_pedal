@@ -24,6 +24,7 @@ You need the file `melon-panel-flash.bin` and a **USB-C data cable**. The factor
    If it is not in the list or the connection fails: hold **BOOT** on the board, press and release **RESET**, release **BOOT**, and try again.
 4. Set **Flash Address** to `0x0`, choose `melon-panel-flash.bin`, and press **Program**. Wait until the text says that it is done.
 5. Press **RESET** on the board. The screen shows **Melon Pedal, Waiting for the pedal**.
+   The picture is upright with the USB-C socket on the **left**: that is how the board sits in the V2 lid, with its pin header towards the knobs.
 6. Press **BOOT** once: a sample screen appears. Press it again to go back.
 
 If the picture works at this point, the board is fine and the rest is about the Pi.

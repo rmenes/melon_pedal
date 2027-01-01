@@ -26,7 +26,9 @@ enum { LCD_W = 320, LCD_H = 480, ROWS = 40 };       // ROWS panel lines per tran
 static esp_lcd_panel_io_handle_t io;
 static SemaphoreHandle_t free_bufs;                 // transfer buffers that are not being sent
 static uint16_t *bufs[2];
-static volatile bool flipped;
+// Normal = the board's pin header at the top of the picture, as it sits in V2's lid (header towards the knobs,
+// USB-C on the left). Checked on a real board: without this turn the header is at the bottom.
+static volatile bool turned = true;
 
 // ---------------------------------------------------------------- I2C: reset line and power chip
 static esp_err_t reg_write(i2c_master_dev_handle_t d, uint8_t reg, uint8_t v)
@@ -112,7 +114,7 @@ void board_show(const uint16_t *fb)
 {
     // Over QSPI the controller only takes whole pictures from the top: "write" (2C), then "write on" (3C).
     static int b;
-    const bool f = flipped;
+    const bool f = turned;
     cmd(0x2A, (uint8_t[]){0, 0, (LCD_W - 1) >> 8, (LCD_W - 1) & 255}, 4);
     for (int y0 = 0; y0 < LCD_H; y0 += ROWS) {
         xSemaphoreTake(free_bufs, portMAX_DELAY);
@@ -131,7 +133,7 @@ void board_show(const uint16_t *fb)
     }
 }
 
-void board_flip(bool on) { flipped = on; }
+void board_flip(bool on) { turned = !on; }
 
 // ---------------------------------------------------------------- backlight, button
 static void light_init(void)

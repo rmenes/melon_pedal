@@ -8,7 +8,7 @@
 #define PANEL_W 480
 #define PANEL_H 320
 #define PANEL_PROTO 1
-#define PANEL_VERSION "0.1.0"
+#define PANEL_VERSION "0.1.1"
 
 typedef struct {
     void (*send)(const char *line);      // one JSON line for the Pi, without the newline
