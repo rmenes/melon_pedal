@@ -57,7 +57,7 @@ Layout grid: header 20–24 px · preset band 56 px · tiles 2×2 with 6 px gaps
 
 ### 3.1 Themes (2026-12-12)
 
-The screen has **9 colour themes, one per melon** of the Melon branding (`E:\melon-branding`): Watermelon (default, the tokens above, unchanged), Canary Melon, Honeydew, Cantaloupe, Santa Claus Melon, Charentais Melon, Blood Melon, Gothic Melon, Synthwave Melon (added later the same day: purple night cards, cyan accent, pink text; its boot animation has the outrun sky and scrolling neon grid). Chosen in the app (**Setup › Screen theme**), saved on the pedal (`hardware.json` → `theme`) and remembered by melon-display, so the next boot is already in that melon.
+The screen has **9 colour themes, one per melon** of the Melon branding (`E:\ai-projects\melon-branding`): Watermelon (default, the tokens above, unchanged), Canary Melon, Honeydew, Cantaloupe, Santa Claus Melon, Charentais Melon, Blood Melon, Gothic Melon, Synthwave Melon (added later the same day: purple night cards, cyan accent, pink text; its boot animation has the outrun sky and scrolling neon grid). Chosen in the app (**Setup › Screen theme**), saved on the pedal (`hardware.json` → `theme`) and remembered by melon-display, so the next boot is already in that melon.
 
 How a melon's palette becomes the tokens (`melon-display/melon_display/themes.py`):
 

@@ -1,0 +1,5 @@
+file(GLOB FONTS ${CMAKE_CURRENT_LIST_DIR}/fonts/*.c)
+if(NOT FONTS AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+    message(FATAL_ERROR "No fonts: run software/melon-panel/tools/prepare.sh first")
+endif()
+idf_component_register(SRCS panel.c ${FONTS} INCLUDE_DIRS "." REQUIRES lvgl json)

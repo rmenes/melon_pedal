@@ -11,6 +11,8 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import families
+
 MAX_BLOCKS = 10
 SPLIT_INST = MAX_BLOCKS     # mod-host instance of the split-output cab (never a chain block)
 TUNER_INST = MAX_BLOCKS + 1 # mod-host instance of the footswitch tuner (Melon Tuner, only while tuning)
@@ -19,17 +21,22 @@ TUNER_INST = MAX_BLOCKS + 1 # mod-host instance of the footswitch tuner (Melon T
 CHAIN_INSTS = list(range(MAX_BLOCKS)) + list(range(MAX_BLOCKS + 2, 2 * MAX_BLOCKS + 2))
 
 # --- categories: where "add block" puts a plugin --------------------------------------------------
-CATEGORY_ORDER = ["gate", "pitch", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq", "player"]
-CATEGORY_LABEL = {"gate": "GATE", "pitch": "PITCH", "dynamics": "COMP", "drive": "DRIVE", "amp": "AMP",
+CATEGORY_ORDER = ["gate", "pitch", "filter", "dynamics", "fuzz", "drive", "amp", "cab", "mod", "delay", "reverb", "eq",
+                  "player"]
+CATEGORY_LABEL = {"gate": "GATE", "pitch": "PITCH", "filter": "WAH", "dynamics": "COMP", "fuzz": "FUZZ", "drive": "DRIVE", "amp": "AMP",
                   "cab": "CAB", "mod": "MOD", "delay": "DLY", "reverb": "REV", "eq": "EQ", "player": "PLAY",
                   "other": "FX", "tuner": "TUNE"}
+CATEGORY_NAME = {"gate": "Gate", "pitch": "Pitch", "filter": "Wah", "dynamics": "Compressor", "fuzz": "Fuzz",
+                 "drive": "Drive", "amp": "Amp", "cab": "Cab", "mod": "Modulation", "delay": "Delay", "reverb": "Reverb",
+                 "eq": "EQ", "player": "Player", "other": "Other", "tuner": "Tuner"}       # the type chips (app, web)
 
-# plugin URI slug (after "melon", letters and digits only) -> category. One line per plugin.
+# Melon Plugins: plugin URI slug (after "melon", letters and digits only) -> category. One line per plugin.
+# Plugins of other makers (Guitarix, TAP, Poly, ...) have theirs in families.THIRD_PARTY, by full URI.
 CATEGORIES = {
     "gatesofdoom": "gate", "simplegate": "gate",
     "shifter": "pitch", "guitarsynth": "pitch", "monolithicsynthesis": "pitch",
     "comp": "dynamics",
-    "dirt": "drive", "muffs": "drive",
+    "dirt": "drive", "muffs": "fuzz",
     "nam": "amp",
     "cab": "cab",
     "chorus": "mod", "flanger": "mod", "multimod": "mod", "trem": "mod",
@@ -48,12 +55,12 @@ def _slug(uri):
 
 
 def category(plugin):
-    cat = CATEGORIES.get(_slug(plugin.uri))
+    cat = families.known_category(plugin.uri) or CATEGORIES.get(_slug(plugin.uri))
     if cat:
         return cat
     if plugin.is_tuner:
         return "tuner"
-    return "other"
+    return families.class_category(plugin) or "other"
 
 
 def rank(cat):
@@ -63,6 +70,11 @@ def rank(cat):
     if cat in CATEGORY_ORDER:
         return CATEGORY_ORDER.index(cat)
     return CATEGORY_ORDER.index("delay") - 0.5
+
+
+def type_rank(cat):
+    """Position of a type in the plugin lists: chain order, the rest at the end."""
+    return CATEGORY_ORDER.index(cat) if cat in CATEGORY_ORDER else len(CATEGORY_ORDER) + (cat == "tuner")
 
 
 @dataclass(eq=False)
@@ -106,7 +118,10 @@ DEFAULT_COST = 10.0     # % for a plugin that was never benched (cautious)
 # Desktop estimates (docs/dsp-budget.md) for plugins not benched on the Pi yet, when they cost more than DEFAULT_COST.
 # A real bench in plugin_costs.json always wins.
 ESTIMATED_COST = {"monolithicsynthesis": 15.0,   # Melon Monolithic Synthesis: ~12-15 % by mode (§10)
-                  "player": 1.0}                 # Melon Player: a copy and an add per sample
+                  "player": 1.0,                 # Melon Player: a copy and an add per sample
+                  # The heaviest of ToobAmp and GxPlugins, guessed from their relative cost off the Pi (2026-12-22)
+                  "toobnam": 41.2, "toobpowerstage2": 20.0, "toobconvolutionreverb": 20.0,
+                  "toobconvolutionreverbstereo": 35.0, "gxguvnorguvnor": 15.0, "gxplexiplexi": 15.0}
 NAM_COST = {"full": 41.2, "light": 9.1, "none": 0.9}   # Melon NAM by Model Size (bench 2026-11-22)
 
 COST_PATHS = ["/data/plugin_costs.json", os.path.expanduser("~/plugin_costs.json")]

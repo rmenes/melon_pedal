@@ -1,0 +1,61 @@
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index cd728dd..48ee7e3 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -192,19 +192,19 @@ static gamepad_layout_t gp_modern = { // Based on Original XBOX Doom 3 Collectio
+ 		{ 0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X, "Turn" },
+ 		{ 0 },
+ 	},
+-	{	// gamekey,             menukey
+-		{ &key_enter,           &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_B
+-		{ &key_use,             &key_menu_enter },     // RETRO DEVICE_ID_JOYPAD_Y
++	{	// gamekey,             menukey  (Melon Arcade: controller, knobs and footswitch)
++		{ &key_use,             &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_B
++		{ &key_fire,            &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_Y
+ 		{ &key_map,             &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_SELECT
+ 		{ &key_menu_escape,     &key_menu_escape },    // RETRO_DEVICE_ID_JOYPAD_START
+-		{ &key_map_up,          &key_menu_up },        // RETRO_DEVICE_ID_JOYPAD_UP
+-		{ &key_map_down,        &key_menu_down },      // RETRO_DEVICE_ID_JOYPAD_DOWN
+-		{ &key_map_left,        &key_menu_left },      // RETRO_DEVICE_ID_JOYPAD_LEFT
+-		{ &key_map_right,       &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_RIGHT
+-		{ &key_weaponcycleup,   &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_A
+-		{ &key_weaponcycledown, &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_X
+-		{ &key_quickload,       &key_menu_left },      // RETRO_DEVICE_ID_JOYPAD_L1
+-		{ &key_quicksave,       &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_R1
++		{ &key_up,              &key_menu_up },        // RETRO_DEVICE_ID_JOYPAD_UP
++		{ &key_down,            &key_menu_down },      // RETRO_DEVICE_ID_JOYPAD_DOWN
++		{ &key_left,            &key_menu_left },      // RETRO_DEVICE_ID_JOYPAD_LEFT
++		{ &key_right,           &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_RIGHT
++		{ &key_speed,           &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_A
++		{ &key_map,             &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_X
++		{ &key_weaponcycledown, &key_menu_left },      // RETRO_DEVICE_ID_JOYPAD_L1
++		{ &key_weaponcycleup,   &key_menu_right },     // RETRO_DEVICE_ID_JOYPAD_R1
+ 		{ &key_speed,           &key_menu_backspace }, // RETRO_DEVICE_ID_JOYPAD_L2
+ 		{ &key_fire,            &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_R2
+ 		{ &key_autorun,         &key_menu_enter },     // RETRO_DEVICE_ID_JOYPAD_L3
+diff --git a/src/m_menu.c b/src/m_menu.c
+index 6df86cb..57e705f 100644
+--- a/src/m_menu.c
++++ b/src/m_menu.c
+@@ -485,7 +485,8 @@ void M_FinishHelp(int choice)        // killough 10/98
+ void M_DrawReadThis1(void)
+ {
+   inhelpscreens = TRUE;
+-  if (gamemode == shareware)
++  if (gamemode == shareware ||
++      W_CheckNumForName("MELOOM") >= 0) /* Meloom: the controls */
+     V_DrawNamePatch(0, 0, 0, "HELP2", CR_DEFAULT, VPT_STRETCH);
+   else
+     M_DrawCredits();
+@@ -4119,6 +4120,11 @@ dbool M_Responder (event_t* ev) {
+   // Take care of any messages that need input
+ 
+   if (messageToPrint) {
++    /* Melon Arcade: a controller has no Y / N keys */
++    if (messageNeedsInput == TRUE && ch == key_menu_enter)
++      ch = 'y';
++    else if (messageNeedsInput == TRUE && ch == key_menu_backspace)
++      ch = 'n';
+     if (messageNeedsInput == TRUE &&
+   !(ch == ' ' || ch == 'n' || ch == 'y' || ch == key_escape)) // phares
+       return FALSE;

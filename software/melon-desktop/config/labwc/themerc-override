@@ -1,0 +1,14 @@
+# Watermelon theme of the pedal's screen (melon-display/melon_display/themes.py)
+window.active.title.bg.color: #1E3A2B
+window.inactive.title.bg.color: #172A1F
+window.active.label.text.color: #F3ECD6
+window.inactive.label.text.color: #93AC9A
+window.active.button.unpressed.image.color: #A6E07A
+window.inactive.button.unpressed.image.color: #7A9582
+window.active.border.color: #2E4A39
+window.inactive.border.color: #21392B
+menu.items.bg.color: #172A1F
+menu.items.text.color: #F3ECD6
+menu.items.active.bg.color: #A6E07A
+menu.items.active.text.color: #0D1610
+menu.separator.color: #2E4A39

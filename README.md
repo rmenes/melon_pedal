@@ -385,6 +385,7 @@ Settings: `/etc/default/melon-pedal` (interface, buffer, controller options such
 | `software/melon-mix/` | Output stage (C): preset crossfades, scene level, clip meter |
 | `software/melon-player/` | Player / looper block (LV2 plugin, C) |
 | `software/melon-display/` | LCD service: screens, melon themes, boot animation |
+| `software/melon-panel/` | ESP32-S3 touch screen for V2 (Waveshare 3.5B): screen program, and the service that feeds it over USB |
 | `software/melon-ble/` | Bluetooth bridge for the app |
 | `software/android-app/` | Android app (Kotlin, Jetpack Compose) |
 | `software/system/` | Boot services, `melon-audio` (interface auto-detection), install script |

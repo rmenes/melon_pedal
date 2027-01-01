@@ -1,0 +1,10 @@
+#!/bin/sh
+# Chromium for the desktop.   melon-browser [address]   or   melon-browser --editor (the pedal's web editor)
+EDITOR_URL=http://localhost:8080
+for b in chromium chromium-browser; do command -v "$b" >/dev/null && break; done
+case "${1:-}" in
+    --editor) set -- --app="$EDITOR_URL" ;;
+esac
+# small disk cache: with the read-only system it lives in memory
+exec "$b" --ozone-platform=wayland --no-first-run --no-default-browser-check --password-store=basic \
+    --disk-cache-size=50000000 "$@"

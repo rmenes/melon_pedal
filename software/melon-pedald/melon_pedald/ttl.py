@@ -68,6 +68,7 @@ class Graph:
         self.by_subject = {}
         self.first_seen = {}
         self._order = 0
+        self._bnodes = 0        # over all files of a bundle: a counter per file would merge their ports
 
     def add(self, s, p, o):
         self.triples.append((s, p, o))
@@ -95,7 +96,6 @@ class _Parser:
         self.i = 0
         self.base = base
         self.prefixes = {}
-        self.bn = 0
 
     # --- helpers ---
     def peek(self):
@@ -112,8 +112,8 @@ class _Parser:
             raise ValueError(f"expected {value!r}, got {t[1]!r}")
 
     def new_bnode(self):
-        self.bn += 1
-        return BNode(f"_:b{id(self.g)}_{self.bn}")
+        self.g._bnodes += 1
+        return BNode(f"_:b{id(self.g)}_{self.g._bnodes}")
 
     def iri(self, raw):
         v = raw[1:-1]

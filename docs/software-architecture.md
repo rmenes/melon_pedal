@@ -19,7 +19,7 @@ Goal for the first version: **one LV2 plugin loaded at a time**, controlled from
 | LV2 host | **mod-host** (from MOD Audio, GPL-3), headless, controlled over a TCP socket | Proven on Raspberry Pi pedals (MODEP, pi-Stomp); loads, connects and controls plugins by text commands |
 | Pedal logic | **`melon-pedald`**, our own Python 3 (asyncio) daemon | Owns the "one plugin" rule, presets, LCD, encoders, footswitch, relays, MIDI and the web UI |
 | Plugin GUI on the LCD | **Generated from the plugin's LV2 metadata** (port names, ranges, units, enums), with optional per-plugin "pedal profiles" | Works with any LV2 plugin; no custom GUI code per plugin. The plugins' own desktop GUIs are not used |
-| Web UI | Served by `melon-pedald` (HTTP + WebSocket) at `http://melon.local` | Phone/laptop editing over Wi-Fi |
+| Web UI | Served by `melon-pedald` (HTTP + server-sent events) at `http://melon-pedal.local:8080` | Phone/laptop editing over Wi-Fi |
 | Wi-Fi | Joins a known network; falls back to its own hotspot **"Melon-Pedal"** | Always reachable, at home or on stage |
 | Storage | Read-only root filesystem + writable **`/data`** partition (presets, plugins, settings) | Pulling the plug can't corrupt the OS |
 
@@ -153,9 +153,10 @@ Full screen design, tokens and control patterns: **[lcd-gui-design.md](lcd-gui-d
 ---
 
 ## 6. Web UI
-- Address `http://melon.local` (mDNS via Avahi), or `http://10.42.0.1` on the hotspot.
+Built (2026-12): see `software/melon-pedald/README.md`, Web interface. Not built yet: the hotspot, plugin upload, system page.
+- Address `http://melon-pedal.local:8080` (mDNS via Avahi), login melon / melon until changed.
 - Pages: **Play** (live sliders, synced with the knobs), **Presets** (create, rename, reorder banks), **Plugins** (list, upload an `.lv2` bundle as `.zip`, edit pedal profile), **MIDI** (channel, learn, PC map), **System** (Wi-Fi, CPU/temperature, xruns, reboot, update).
-- Plain HTML/JS + WebSocket, small enough to load quickly on a phone.
+- Plain HTML/JS + server-sent events, small enough to load quickly on a phone.
 
 ---
 

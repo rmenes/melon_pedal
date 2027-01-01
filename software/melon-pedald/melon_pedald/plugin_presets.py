@@ -27,6 +27,13 @@ DEFAULT_ROOT = os.path.expanduser("~/Documents/Melon Plugins/Presets")
 EXT = ".melonpreset"
 MAX_USER = 64                      # same limit as the desktop plugins
 EXTRA_ATTR = {"model_index": "model", "ir_index": "ir"}   # library control -> attribute in the preset file
+
+
+def _attr(c):
+    """Attribute that keeps the file of a library control ("" = not saved: Melon Player's take)."""
+    return EXTRA_ATTR.get(c.short_id) or (f"file_{c.short_id}" if c.kind == "path" else "")
+
+
 _ILLEGAL = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 
@@ -89,7 +96,7 @@ class PluginPresets:
         for c in plugin.controls:
             lib = libs.get(c.short_id)
             if lib is not None:
-                attr = EXTRA_ATTR.get(c.short_id, "")
+                attr = _attr(c)
                 if attr and attr in extras:            # no attribute: keep the current file
                     files[c.key] = match_file(lib, extras[attr])
                 continue
@@ -115,7 +122,7 @@ class PluginPresets:
                 continue
             lib = libs.get(c.short_id)
             if lib is not None:
-                attr = EXTRA_ATTR.get(c.short_id, "")
+                attr = _attr(c)
                 rel = (files or {}).get(c.key)
                 if attr:
                     root.set(attr, os.path.join(str(lib.root), rel) if rel else "")

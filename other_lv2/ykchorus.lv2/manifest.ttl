@@ -1,0 +1,28 @@
+@prefix lv2:  <http://lv2plug.in/ns/lv2core#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix pset: <http://lv2plug.in/ns/ext/presets#> .
+
+<https://chrisarndt.de/plugins/ykchorus>
+    a lv2:Plugin ;
+    lv2:binary <ykchorus_dsp.so> ;
+    rdfs:seeAlso <ykchorus_dsp.ttl> .
+
+<https://chrisarndt.de/plugins/ykchorus#preset001>
+    a pset:Preset ;
+    lv2:appliesTo <https://chrisarndt.de/plugins/ykchorus> ;
+    rdfs:label "Type 1" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<https://chrisarndt.de/plugins/ykchorus#preset002>
+    a pset:Preset ;
+    lv2:appliesTo <https://chrisarndt.de/plugins/ykchorus> ;
+    rdfs:label "Type 2" ;
+    rdfs:seeAlso <presets.ttl> .
+
+<https://chrisarndt.de/plugins/ykchorus#preset003>
+    a pset:Preset ;
+    lv2:appliesTo <https://chrisarndt.de/plugins/ykchorus> ;
+    rdfs:label "Type 1+2" ;
+    rdfs:seeAlso <presets.ttl> .
+
+

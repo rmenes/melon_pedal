@@ -1,4 +1,4 @@
-"""Colour themes for the pedal's screen, one per melon in the Melon branding (E:\\melon-branding).
+"""Colour themes for the pedal's screen, one per melon in the Melon branding (E:\\ai-projects\\melon-branding).
 
 Each theme fills the same design tokens (docs/lcd-gui-design.md §3). Watermelon is the original
 design, token for token. The others are worked out from the melon's palette

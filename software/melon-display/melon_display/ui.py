@@ -241,6 +241,9 @@ def header(c, st):
         col = BYPASS_RED if st["temp"] >= 80 else AMBER if st["temp"] >= 70 else SAGE
         c.text(x, 14.5, s, f, col, anchor="rs")
         x -= c.textw(s, f) + 8
+    if st.get("pad"):                             # game controller connected (melon-pedald gamepad.py)
+        c.text(x, 14.5, "PAD", f, SAGE, anchor="rs")
+        x -= c.textw("PAD", f) + 8
     if st.get("midi") is not None:
         c.text(x, 14.5, "MIDI", f, SAGE, anchor="rs")
         x -= c.textw("MIDI", f) + 3
@@ -634,11 +637,15 @@ def footer(c, hints):
     c.rect(0, 218, W, 1, fill=RULE)
     f, fb = font("barlow", 600, 12), font("barlow", 700, 10)
     n = len(hints)
+    widths = [14 + 4 + c.textw(str(h[1]), f) for h in hints]
+    gap = (W - 16 - sum(widths)) / max(1, n - 1)          # four hints: the same space between all of them
     for i, h in enumerate(hints):
         num, text = str(h[0]), str(h[1])
         col = LIME if len(h) > 2 and h[2] else SAGE
-        w = 14 + 4 + c.textw(text, f)
+        w = widths[i]
         x = 8 if i == 0 else W - 8 - w if i == n - 1 else (W - w) / 2
+        if n > 3:
+            x = 8 + sum(widths[:i]) + i * gap
         c.circle(x + 7, 229, 6.25, outline=col, width=1.5)
         c.center(x + 7, 229, num, fb, col)
         c.text(x + 18, 233.5, text, f, SAGE)
@@ -652,6 +659,7 @@ def list_screen(st):
     vis = 6
     start = max(0, min(sel - 2, len(rows) - vis))
     fn, fname, fm = font("barlow", 700, 15), font("fredoka", 500, 17), font("barlow", 600, 12)
+    fv = font("barlow", 700, 16)
     x, rw = 6, W - 6 - 13
     for i, r in enumerate(rows[start:start + vis]):
         y = 28 + i * 31
@@ -664,6 +672,12 @@ def list_screen(st):
         meta = str(r.get("meta", ""))
         mark = str(r.get("mark", ""))
         right = x + rw - (20 if mark else 8)
+        if L.get("big_meta"):                    # an editor: the value matters as much as its name
+            meta = c.fit(meta, fv, rw - 125)
+            mw = c.textw(meta, fv)
+            c.text(right, y + 20, meta, fv, GROUND if on else LIME, anchor="rs")
+            c.text(x + 8, y + 20.5, c.fit(str(r.get("name", "")), fname, right - mw - 18 - x), fname, sub)
+            continue
         mw = c.textw(meta, fm)
         if meta:
             c.text(right, y + 19.5, meta, fm, sub, anchor="rs")

@@ -44,9 +44,12 @@ private val SWATCHES = mapOf(
     "synthwave-melon" to Swatch(0xFF1A0B2E, 0xFF2DE2E6, 0xFF2B0F54, 0xFFFF2E97, 0xFF2DE2E6),
 )
 
+/** The pedal's games (melon-display/melon_display/<id>.py), as in the pedal's Games tab. */
+private val GAMES = listOf("breakout" to "Breakout", "tempest" to "Tempest", "kaboom" to "Kaboom", "snake" to "Snake")
+
 /** Theme of the pedal's screen: one per melon. Tap = the pedal switches at once (and boots in it). */
 @Composable
-fun ThemeCard(h: HardwareState, onPick: (String) -> Unit, onPreview: () -> Unit) {
+fun ThemeCard(h: HardwareState, onPick: (String) -> Unit, onPreview: () -> Unit, onGame: (String) -> Unit = {}) {
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp)
             .background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp),
@@ -55,8 +58,8 @@ fun ThemeCard(h: HardwareState, onPick: (String) -> Unit, onPreview: () -> Unit)
             Column(Modifier.weight(1f)) {
                 Text("Screen theme", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "Colours of the pedal's screen and its boot animation. Status colours (in tune, " +
-                        "edited, bypass) keep their meaning in every melon.",
+                    "Colours of the pedal's screen, its boot animation and this app. Status colours " +
+                        "(in tune, edited, bypass) keep their meaning in every melon.",
                     color = Melon.dim, fontSize = 12.sp,
                 )
             }
@@ -72,6 +75,22 @@ fun ThemeCard(h: HardwareState, onPick: (String) -> Unit, onPreview: () -> Unit)
             Spacer(Modifier.height(8.dp))
         }
         TextButton(onClick = onPreview) { Text("▶ Play the boot animation on the pedal", color = Melon.lime) }
+        Text(
+            "Games on the pedal", color = Melon.cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 12.dp, top = 6.dp),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            GAMES.forEach { (id, name) ->
+                TextButton(onClick = { onGame(id) }, modifier = Modifier.weight(1f)) {
+                    Text("▶ $name", color = Melon.lime, fontSize = 13.sp, maxLines = 1)
+                }
+            }
+        }
+        Text(
+            "Played with the pedal's knobs: turn to move or steer, press 4 to start, press 1 to quit. " +
+                "The footswitch still bypasses.",
+            color = Melon.dim, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp),
+        )
     }
 }
 

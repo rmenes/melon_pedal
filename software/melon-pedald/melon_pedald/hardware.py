@@ -13,6 +13,9 @@
   previous, the default) or "player" (press = play / stop, hold = switch once / loop).
 - theme: the screen's colours and boot animation, one per melon of the Melon branding (melon-display
   themes.py). Not touched by "reset" (that is about wiring).
+- saver / screen_off: minutes without any input before the LCD shows the screen saver (a slice drifting on
+  black) / turns the panel off (0 = never); shift: move the picture by a pixel every few minutes. All three
+  keep the LCD from holding a picture (image retention). Not touched by "reset".
 
 File: ~/.config/melon-pedald/hardware.json
 """
@@ -31,6 +34,8 @@ THEMES = (("watermelon", "Watermelon"), ("canary-melon", "Canary Melon"), ("hone
           ("synthwave-melon", "Synthwave Melon"))
 THEME_KEYS = tuple(k for k, _ in THEMES)
 DEFAULT_THEME = "watermelon"
+SAVER_MINUTES = (0, 2, 5, 10, 30)          # 0 = off
+SCREEN_OFF_MINUTES = (0, 15, 30, 60)
 
 
 def default_knobs():
@@ -45,6 +50,7 @@ class HardwareSettings:
         self.pc = "chain"
         self.trails = True
         self.theme = DEFAULT_THEME
+        self.saver, self.screen_off, self.shift = 5, 30, True
         self.fs1 = "bypass"
         self.fs2 = "scenes"
         self.load()
@@ -68,6 +74,10 @@ class HardwareSettings:
         self.trails = bool(data.get("trails", True))
         if data.get("theme") in THEME_KEYS:
             self.theme = data["theme"]
+        try:
+            self.set_screen(data.get("saver"), data.get("screen_off"), data.get("shift"))
+        except ValueError:
+            pass
         if data.get("fs1") in FS1_MODES:
             self.fs1 = data["fs1"]
         if data.get("fs2") in FS2_MODES:
@@ -123,6 +133,19 @@ class HardwareSettings:
             raise ValueError(f"theme must be one of {', '.join(THEME_KEYS)}")
         self.theme = key
 
+    def set_screen(self, saver=None, screen_off=None, shift=None):
+        """Screen protection: minutes to the saver / panel off (choices above, 0 = never), pixel shift."""
+        if saver is not None:
+            if int(saver) not in SAVER_MINUTES:
+                raise ValueError(f"saver must be one of {SAVER_MINUTES} minutes")
+            self.saver = int(saver)
+        if screen_off is not None:
+            if int(screen_off) not in SCREEN_OFF_MINUTES:
+                raise ValueError(f"screen_off must be one of {SCREEN_OFF_MINUTES} minutes")
+            self.screen_off = int(screen_off)
+        if shift is not None:
+            self.shift = bool(shift)
+
     def reset(self):
         self.flip = False
         self.knobs = default_knobs()
@@ -132,4 +155,5 @@ class HardwareSettings:
 
     def to_dict(self):
         return {"flip": self.flip, "knobs": [dict(m) for m in self.knobs], "pc": self.pc, "trails": self.trails,
-                "theme": self.theme, "fs1": self.fs1, "fs2": self.fs2}
+                "theme": self.theme, "saver": self.saver, "screen_off": self.screen_off, "shift": self.shift,
+                "fs1": self.fs1, "fs2": self.fs2}

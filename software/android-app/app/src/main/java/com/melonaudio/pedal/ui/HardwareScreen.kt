@@ -112,9 +112,20 @@ fun HardwareScreen(
         LazyColumn(Modifier.weight(1f)) {
             onLevels?.let { open -> item { LevelsCard(s, open) } }
             onMidi?.let { open -> item { MidiControllersCard(s, open) } }
+            if (s.webSupported) item { WebCard(s.web, vm) }
             item { ScreenCard(h) { vm.setFlip(it) } }
             if (h.theme != null && h.themes.isNotEmpty()) {
-                item { ThemeCard(h, onPick = { vm.setTheme(it) }, onPreview = { vm.previewBoot() }) }
+                item { ThemeCard(h, onPick = { vm.setTheme(it) }, onPreview = { vm.previewBoot() }, onGame = { vm.playGame(it) }) }
+            }
+            if (h.saver != null) {
+                item {
+                    ScreenSaverCard(
+                        h,
+                        onSaver = { vm.setScreenSaver(saver = it) },
+                        onOff = { vm.setScreenSaver(screenOff = it) },
+                        onShift = { vm.setScreenSaver(shift = it) },
+                    )
+                }
             }
             if (h.pc != null) item { MidiCard(h, onPc = { vm.setPc(it) }, onTrails = { vm.setTrails(it) }) }
             if (h.fs1 != null || h.fs2 != null) item { FootswitchCard(h) { n, mode -> vm.setFootswitch(n, mode) } }
@@ -304,6 +315,36 @@ private fun EncoderRow(label: String, selected: Int, count: Int, onPick: (Int) -
     }
 }
 
+/** LCD screen protection against image retention: screen saver, panel off, pixel shift (hardware.py). */
+@Composable
+private fun ScreenSaverCard(h: HardwareState, onSaver: (Int) -> Unit, onOff: (Int) -> Unit, onShift: (Boolean) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp).background(Melon.surface, RoundedCornerShape(8.dp)).padding(12.dp)) {
+        Text("Screen saver", color = Melon.cream, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "Keeps the pedal's screen from holding a picture (image retention). With no knob, footswitch, MIDI, " +
+                "app or pad input for a while, a slice drifts over black; later the screen turns off. " +
+                "The first knob turn or press only wakes it; the footswitch always works.",
+            color = Melon.dim, fontSize = 12.sp,
+        )
+        Text("Screen saver after", color = Melon.cream, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
+        Choices(listOf(0 to "Off", 2 to "2 min", 5 to "5 min", 10 to "10 min", 30 to "30 min"), h.saver, onSaver)
+        Text("Screen off after", color = Melon.cream, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
+        Choices(listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 60 to "60 min"), h.screenOff, onOff)
+        if (h.shift != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Pixel shift", color = Melon.cream, fontSize = 16.sp)
+                    Text("Moves the picture by a pixel every few minutes. You won't see it.", color = Melon.dim, fontSize = 12.sp)
+                }
+                Switch(
+                    checked = h.shift, onCheckedChange = onShift,
+                    colors = SwitchDefaults.colors(checkedThumbColor = Melon.ground, checkedTrackColor = Melon.lime),
+                )
+            }
+        }
+    }
+}
+
 /** What the footswitches do: footswitch 1 bypass or player, footswitch 2 scenes or player (looper). */
 @Composable
 private fun FootswitchCard(h: HardwareState, onSet: (Int, String) -> Unit) {
@@ -325,6 +366,21 @@ private fun FootswitchCard(h: HardwareState, onSet: (Int, String) -> Unit) {
                 if (fs2 == "player") "Press = play / stop · hold = once ↔ loop" else "Press = next scene · hold = previous scene",
                 listOf("scenes" to "Scenes", "player" to "Player"), fs2,
             ) { onSet(2, it) }
+        }
+    }
+}
+
+@Composable
+private fun Choices(options: List<Pair<Int, String>>, current: Int?, onPick: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for ((value, label) in options) {
+            val on = current == value
+            Box(
+                Modifier.weight(1f).height(36.dp)
+                    .background(if (on) Melon.lime else Melon.ground, RoundedCornerShape(6.dp))
+                    .clickable { onPick(value) },
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = if (on) Melon.ground else Melon.sage, fontSize = 13.sp, maxLines = 1) }
         }
     }
 }

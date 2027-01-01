@@ -1,0 +1,2 @@
+swaybg -c '#0D1610' -i "$MELON_DESKTOP_DIR/config/wallpaper.png" -m center >/dev/null 2>&1 &
+waybar -c "$MELON_DESKTOP_DIR/config/waybar/config" -s "$MELON_DESKTOP_DIR/config/waybar/style.css" >/dev/null 2>&1 &

@@ -52,14 +52,11 @@ import java.util.Locale
 
 const val MAX_BLOCKS = 10
 
-/** Default chain order, same as melon-pedald's chain.CATEGORY_ORDER (unknown plugins sit before Delay). */
-private val CATEGORY_ORDER = listOf("gate", "pitch", "dynamics", "drive", "amp", "cab", "mod", "delay", "reverb", "eq")
+/** Default chain order, same as melon-pedald's chain.CATEGORY_ORDER. */
+private val CATEGORY_ORDER = listOf("gate", "pitch", "filter", "dynamics", "fuzz", "drive", "amp", "cab", "mod", "delay", "reverb", "eq", "player")
 
-private fun categoryRank(cat: String): Float = when (cat) {
-    "tuner" -> -1f
-    in CATEGORY_ORDER -> CATEGORY_ORDER.indexOf(cat).toFloat()
-    else -> CATEGORY_ORDER.indexOf("delay") - 0.5f
-}
+/** Order of the types in the plugin lists: chain order, the rest at the end (chain.type_rank on the pedal). */
+fun typeRank(cat: String): Int = CATEGORY_ORDER.indexOf(cat).let { if (it >= 0) it else CATEGORY_ORDER.size + (if (cat == "tuner") 1 else 0) }
 
 private fun pct(v: Float): String = String.format(Locale.US, "%.0f%%", v)
 
@@ -275,7 +272,14 @@ private fun SmallAction(text: String, enabled: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun AddBlockDialog(s: PedalState, onDismiss: () -> Unit, onAdd: (Int) -> Unit) {
-    val list = s.plugins.filter { it.cat != "tuner" }.sortedWith(compareBy({ categoryRank(it.cat) }, { it.name }))
+    val all = s.plugins.filter { it.cat != "tuner" }
+    val families = remember(all) { pluginFamilies(all) }
+    var fam by remember { mutableStateOf<String?>(null) }
+    var cat by remember { mutableStateOf<String?>(null) }
+    val mine = all.inFamily(fam)
+    val types = pluginTypes(mine)
+    if (cat != null && types.none { it.cat == cat }) cat = null
+    val list = mine.ofType(cat).sortedWith(compareBy({ typeRank(it.cat) }, { it.name }))
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Melon.surface,
@@ -288,12 +292,29 @@ private fun AddBlockDialog(s: PedalState, onDismiss: () -> Unit, onAdd: (Int) ->
             }
         },
         text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
-                items(list, key = { it.uri }) { p -> AddRow(p, s.dsp) { onAdd(p.index) } }
+            Column {
+                FamilyChips(families, fam) { fam = it }
+                TypeChips(types, cat) { cat = it }
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                    list.forEachIndexed { n, p ->
+                        if (cat == null && (n == 0 || list[n - 1].cat != p.cat)) {
+                            item(key = "type-" + p.cat) { ListHeading(p.heading("", null, 1)) }
+                        }
+                        item(key = p.uri) { AddRow(p, s.dsp) { onAdd(p.index) } }
+                    }
+                }
             }
         },
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+fun ListHeading(text: String) {
+    Text(
+        text.uppercase(), color = Melon.lime, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
     )
 }
 
@@ -318,7 +339,8 @@ private fun AddRow(p: PluginInfo, dsp: Dsp?, onClick: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(p.name.removePrefix("Melon "), color = if (canAdd) Melon.cream else Melon.dim, fontSize = 16.sp)
-            Text("${p.tag.ifEmpty { "FX" }} · DSP $costText", color = Melon.sage, fontSize = 12.sp)
+            val maker = if (p.famLabel.isNotEmpty()) "${p.famLabel} · " else ""
+            Text("$maker${p.tag.ifEmpty { "FX" }} · DSP $costText", color = Melon.sage, fontSize = 12.sp)
         }
         when {
             !canAdd -> Note("won't fit", Melon.bypass)
