@@ -98,7 +98,7 @@ VENT_YS = [-20.0 + 5.0 * i for i in range(9)]
 def set_screen_esp32():
     """The 3.5" touch screen version, with the sizes and positions from make_enclosure.py."""
     global L, HL, SLOPE, CA, SA, HLF, KNOBS, FOOT_Y, LED_Y, LCD_C, LCD_HALF, WIN_HALF, GLASS_HALF
-    global FLUSH_GLASS, USB_C, USB_STICK, VENT_YS, BB_MIN, BB_MAX
+    global JACKS, FLUSH_GLASS, USB_C, USB_STICK, VENT_YS, BB_MIN, BB_MAX
     import make_enclosure as me
     me.set_screen("esp32")
     back = me.HL - HL
@@ -110,6 +110,7 @@ def set_screen_esp32():
     WIN_HALF = tuple(v / 2 for v in me.ESP_GLASS[:2])
     GLASS_HALF = tuple(v / 2 for v in me.ESP_VIEW)
     FLUSH_GLASS = True
+    JACKS = [(x, "usbc" if kind == "dc" else kind) for x, kind in JACKS]   # USB-C power instead of 9 V
     USB_C = (USB_C[0], USB_C[1] + back, USB_C[2])
     USB_STICK = (USB_STICK[0], USB_STICK[1] + back, USB_STICK[2])
     VENT_YS = [y + back for y in VENT_YS]
@@ -213,6 +214,11 @@ def scene(p, want_mat=False):
     p = p_world
     hole = None
     for x, kind in JACKS:
+        if kind == "usbc":
+            metal = np.minimum(metal, sd_cyl(p, (x, HL, JZ), 1, 7.5, 2.0, 0.5))
+            hd = sd_round_box(p, (x, HL + 2.0, JZ), (4.5, 1.6, 1.65), 1.55)
+            hole = hd if hole is None else np.minimum(hole, hd)
+            continue
         nut_r, bush_r, hole_r = {"big": (7.0, 4.8, 3.2), "dc": (6.0, 4.0, 2.9), "mini": (4.2, 3.0, 1.7)}[kind]
         metal = np.minimum(metal, sd_hex(p, (x, HL, JZ), 1, nut_r, 2.4))
         metal = np.minimum(metal, sd_cyl(p, (x, HL, JZ), 1, bush_r, 4.2, 0.4))
@@ -245,6 +251,10 @@ def scene(p, want_mat=False):
     # jack holes: dark material, placed as a thin disc deep in the hole
     hb = None
     for x, kind in JACKS:
+        if kind == "usbc":
+            hd = sd_round_box(p, (x, HL + 0.5, JZ), (4.6, 0.3, 1.75), 0.25)
+            hb = hd if hb is None else np.minimum(hb, hd)
+            continue
         hole_r = {"big": 3.2, "dc": 2.9, "mini": 1.7}[kind]
         hd = sd_cyl(p, (x, HL + 0.2, JZ), 1, hole_r + 0.1, 0.6)
         hb = hd if hb is None else np.minimum(hb, hd)
@@ -339,7 +349,7 @@ def make_back_texture():
         # back face seen from behind: player's left (-x) appears on the right
         px = (HW - x) * TEX_PX
         py = (ZB - (Z0 + 29.0)) * TEX_PX
-        dr.text((px, py), labels[x], font=f, fill=LABEL + (235,), anchor="mm")
+        dr.text((px, py), "USB-C" if kind == "usbc" else labels[x], font=f, fill=LABEL + (235,), anchor="mm")
     dr.text(((HW - 8.5) * TEX_PX, (ZB - (Z0 + 35.0)) * TEX_PX), "MIDI", font=f, fill=LABEL + (235,), anchor="mm")
     return np.asarray(img.filter(ImageFilter.GaussianBlur(0.6))).astype(F) / 255
 
@@ -729,7 +739,7 @@ if __name__ == "__main__":
     esp = a.screen == "esp32"
     if esp:
         set_screen_esp32()
-        SIDE_TEX, SCREEN_TEX = make_side_texture(), make_screen_texture_35()
+        SIDE_TEX, BACK_TEX, SCREEN_TEX = make_side_texture(), make_back_texture(), make_screen_texture_35()
     a.footswitches = a.footswitches or (2 if esp else 1)
     set_footswitches(a.footswitches, a.foot_spacing)
     TOP_TEX = make_top_texture()

@@ -61,6 +61,7 @@ How the screen is held: the glass lies level with the lid in a 92.9 × 61.5 mm r
 
 - Put the board's **2-row header towards the knobs**: there is more height there. Solder the wires or use a low connector; plug-in jumper wires are too tall above the HiFiBerry's jacks.
 - The USB-C plug can't be used once the board is in the lid (it faces the side wall, about 6 mm away). Power and USB go through the header.
+- **Power is USB-C, 5 V / 3 A** (no 9 V jack): a round USB-C power socket in the same spot, hole 12.2 mm (`ESP_POWER`; these sockets need 11–12 mm, so measure yours). It must have two 5.1 kΩ resistors on its CC pins, or a USB-C to USB-C cable may give no power. See [Power](../../../docs/hardware-architecture.md#7-power).
 - Room for the Pi stack: nothing on the Pi may be higher than **23.7 mm** above the underside of its board, or it gets within 2 mm of the clamp bars. Estimated HiFiBerry stack: 17.5 mm.
 
 | Part under the lid | Gap to the part below (estimate) |
@@ -72,6 +73,8 @@ How the screen is held: the glass lies level with the lid in a 92.9 × 61.5 mm r
 | Footswitches | 11.2 mm above the floor |
 
 The glass, picture area, standoffs and depth come from Waveshare's [drawing](https://www.waveshare.com/img/devkit/ESP32-S3-Touch-LCD-3.5B/ESP32-S3-Touch-LCD-3.5B-details-size-1.jpg); the circuit board outline, the header and the ribbon at the edge of the glass are read off the picture (`ESP_*` in the script). Nothing has been test-printed yet.
+
+![Back: IN, MIDI IN, MIDI OUT, USB-C power, OUT](render-back-esp32.png)
 
 ![3D preview, 3.5" touch screen](preview-3d-esp32.png)
 

@@ -2,7 +2,7 @@ Section,Part,Qty,Search on AliExpress,Notes
 Core,Raspberry Pi 4 Model B 8 GB,1,-,Already owned.
 Core,HiFiBerry DAC2 ADC Pro,1,Not on AliExpress: buy from hifiberry.com,Official store only; avoid clones. Check shipping to Brazil and import tax.
 Core,"USB 3 flash drive, 128 GB, low-profile (Samsung FIT Plus or SanDisk Ultra Fit)",1,Buy locally (official store),Bought (128 GB, room for growth). Replaces the microSD card: boot disk and file system. Use a blue USB 3 port. AliExpress USB sticks are very often fake.
-Core,"9 V 1.5 A power adapter, centre-negative, 5.5×2.1 mm",1,9V 1.5A power supply center negative 5.5x2.1 guitar pedal,Bivolt 100–240 V with Brazilian plug. 2 A is also fine.
+Core,"USB-C to USB-C cable, short, 3 A",1,USB-C to USB-C cable 30cm 3A right angle,V2 runs from the pedalboard supply's 5 V USB-C output (CIOKS DC7 v2). Any 5 V 3 A USB-C charger also works.
 Controls,"2.8"" TFT 320×240, ILI9341, SPI",1,2.8 inch TFT ILI9341 240x320 SPI module,"Board 86×50 mm, 14-pin header. Touch optional (not used yet). IPS version looks better. (Replaces the 2.0"" ST7789, v0.5.)"
 Controls,"EC11 rotary encoder with push switch, 20 mm D shaft",6,EC11 rotary encoder switch 20mm D shaft,4 + 2 spare.
 Controls,Knobs for 6 mm D shaft,4,guitar pedal knob 6mm D shaft,About 15 mm tall.
@@ -22,10 +22,10 @@ MIDI,"3.5 mm stereo jack, panel mount with nut (PJ-392 type)",3,PJ-392 3.5mm ste
 MIDI,"H11L1 optocoupler, DIP-6",3,H11L1 DIP6,
 MIDI,"74HC125 buffer, DIP-14",2,74HC125 DIP14,For the prototype; the PCB may use a smaller SMD part.
 MIDI,"TRS-MIDI Type A cable/adapter, 3.5 mm to DIN-5",2,TRS MIDI Type A 3.5mm to DIN 5 pin,Must say Type A (Boss BMIDI-5-35 compatible).
-Power,"DC jack 5.5×2.1 mm, panel mount with nut (DC-022B)",2,DC-022B 5.5x2.1 panel mount,
-Power,Mini560 5 V step-down module (or MP1584EN),2,Mini560 5V step down 5A,Fixed 5 V output. 1 spare.
-Power,"1N5822 Schottky diode, 3 A",5,1N5822,Reverse-polarity protection.
-Power,P6KE15A TVS diode,5,P6KE15A,Surge protection on the 9 V input.
+Power,"USB-C socket, round panel mount with nut, power only",2,USB type C panel mount socket 2 wire waterproof 5.1k,"11-12 mm hole. Must have 5.1 kΩ CC resistors, or a USB-C to USB-C cable may give no power. 1 spare."
+Power,MT3608 step-up module,2,MT3608 boost module,Set to 9 V before connecting: feeds the analog stages only. 1 spare.
+Power,3 A fuse with holder (or 3 A polyfuse),2,3A resettable fuse PPTC,5 V input. No series diode: it would drop too much voltage for the Pi.
+Power,P6KE6.8A TVS diode,5,P6KE6.8A,Surge protection on the 5 V input.
 Kits,"Electrolytic capacitor kit (1–470 µF, 25 V)",1,electrolytic capacitor assortment kit 1uF-470uF,Check it includes 470 µF 25 V.
 Kits,Ceramic capacitor kit (10 pF–100 nF),1,ceramic capacitor assortment kit,"Covers 100 pF, 10 nF and 100 nF."
 Kits,"Metal film resistor kit, 1/4 W 1% (10 Ω–2.2 MΩ)",1,metal film resistor kit 1/4W 1%,"Check it includes 2.2 MΩ, 33 Ω and 10 Ω."

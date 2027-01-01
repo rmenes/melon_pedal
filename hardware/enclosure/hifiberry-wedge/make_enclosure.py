@@ -224,6 +224,9 @@ ESP_BAR = (8.0, 70.0, 3.0)        # width, length, thickness
 ESP_BAR_FOOT = 4.0                # foot length at each end
 ESP_BAR_HOLE = 2.4                # M2 x 5
 ESP_BAR_HEAD = (4.4, 1.4)         # counterbore for the M2 head
+# Power (2027-01-01): a round USB-C power socket in place of the 9 V jack (pedalboard supply, 5 V / 3 A).
+# Sockets of this type need an 11-12 mm hole: measure yours.
+ESP_POWER = (-16.0, 12.2, 17.0, "USB-C")
 
 
 def set_screen(name=SCREEN):
@@ -233,7 +236,7 @@ def set_screen(name=SCREEN):
     the back wall, so the extra length is free room at the front.
     """
     global SCREEN, L, HL, SLOPE, ALPHA, C, S, LID, KNOBS, FOOT_Y, LED_Y, LID_SCREWS, LCD_C
-    global LCD_VIEW, LCD_BEZEL, LCD_BEZEL_DEPTH, PI_Y0, USB_CUT_Y, VENT_YS, FLOOR_VENT_Y
+    global JACKS, LCD_VIEW, LCD_BEZEL, LCD_BEZEL_DEPTH, PI_Y0, USB_CUT_Y, VENT_YS, FLOOR_VENT_Y
     if name == SCREEN:
         return
     if name != "esp32" or SCREEN != "ili9341":
@@ -254,6 +257,7 @@ def set_screen(name=SCREEN):
     LCD_VIEW = ESP_VIEW
     LCD_BEZEL = (ESP_GLASS[0] + 2 * ESP_CLEAR, ESP_GLASS[1] + 2 * ESP_CLEAR)
     LCD_BEZEL_DEPTH = ESP_GLASS[2] + ESP_TAPE
+    JACKS = [ESP_POWER if label == "9V" else (x, d, p, label) for x, d, p, label in JACKS]
     PI_Y0 += back
     USB_CUT_Y = tuple(y + back for y in USB_CUT_Y)
     FLOOR_VENT_Y = tuple(y + back for y in FLOOR_VENT_Y)
