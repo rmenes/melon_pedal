@@ -92,13 +92,14 @@ USB_C = (HW, -8.0, Z0 + 18.2)     # USB cut-out centre on the right wall (both U
 USB_HALF = (3.0, 17.5, 10.2)
 USB_STICK = (HW - 1.7, 1.0, Z0 + 14.4)   # boot drive in the lower blue USB 3 port
 VENT_YS = [-20.0 + 5.0 * i for i in range(9)]
+HDMI_C = None                     # HDMI opening on the right wall (y, z)
 
 
 
 def set_screen_esp32():
     """The 3.5" touch screen version, with the sizes and positions from make_enclosure.py."""
     global L, HL, SLOPE, CA, SA, HLF, KNOBS, FOOT_Y, LED_Y, LCD_C, LCD_HALF, WIN_HALF, GLASS_HALF
-    global JACKS, FLUSH_GLASS, USB_C, USB_STICK, VENT_YS, BB_MIN, BB_MAX
+    global HDMI_C, JACKS, FLUSH_GLASS, USB_C, USB_STICK, VENT_YS, BB_MIN, BB_MAX
     import make_enclosure as me
     me.set_screen("esp32")
     back = me.HL - HL
@@ -110,10 +111,11 @@ def set_screen_esp32():
     WIN_HALF = tuple(v / 2 for v in me.ESP_GLASS[:2])
     GLASS_HALF = tuple(v / 2 for v in me.ESP_VIEW)
     FLUSH_GLASS = True
-    JACKS = [(x, "usbc" if kind == "dc" else kind) for x, kind in JACKS]   # USB-C power instead of 9 V
+    JACKS = [(j[0], "usbc" if kind == "dc" else kind) for j, (_, kind) in zip(me.JACKS, JACKS)]   # USB-C power instead of 9 V
     USB_C = (USB_C[0], USB_C[1] + back, USB_C[2])
     USB_STICK = (USB_STICK[0], USB_STICK[1] + back, USB_STICK[2])
     VENT_YS = [y + back for y in VENT_YS]
+    HDMI_C = (me.HDMI[0], Z0 + me.HDMI[1])
     BB_MIN = np.array([-HW - 6, -HL - 6, 0.0], F)
     BB_MAX = np.array([HW + 6, HL + 10, ZB + 20], F)
 
@@ -193,6 +195,8 @@ def body_sdf(p, pf):
     # USB cut-out on the right wall
     pocket = sd_round_box(p, USB_C, USB_HALF, 2.0)
     d = np.maximum(d, -pocket)
+    if HDMI_C:
+        d = np.maximum(d, -sd_round_box(p, (HW, *HDMI_C), (1.6, 7.7, 3.2), 1.0))
     return d
 
 
@@ -225,6 +229,13 @@ def scene(p, want_mat=False):
         hd = sd_cyl(p, (x, HL + 0.5, JZ), 1, hole_r, 6.0)
         hole = hd if hole is None else np.minimum(hole, hd)
     metal = np.maximum(metal, -hole)
+    if HDMI_C:                    # two screw heads and the socket's metal rim
+        y, z = HDMI_C
+        for s in (-1, 1):
+            metal = np.minimum(metal, sd_cyl(p, (HW, y + s * 15.0, z), 0, 2.7, 1.4, 0.5))
+        rim = np.maximum(sd_round_box(p, (HW - 1.6, y, z), (0.9, 7.6, 3.1), 0.6),
+                         -sd_round_box(p, (HW - 1.6, y, z), (3.0, 6.9, 2.4), 0.5))
+        metal = np.minimum(metal, rim)
     ds.append(metal)
     p = pf
     # knobs (black, knurled skirt)
@@ -270,7 +281,10 @@ def scene(p, want_mat=False):
     usb = sd_round_box(p, USB_STICK, (4.4, 7.9, 3.6), 1.2)
     ds.append(usb)
     # dark inside of the USB cut-out (the Pi's ports)
-    ds.append(sd_round_box(p, (HW - 3.2, USB_C[1], USB_C[2]), (0.4, USB_HALF[1] - 0.3, USB_HALF[2] - 0.3), 0.3))
+    dark = sd_round_box(p, (HW - 3.2, USB_C[1], USB_C[2]), (0.4, USB_HALF[1] - 0.3, USB_HALF[2] - 0.3), 0.3)
+    if HDMI_C:
+        dark = np.minimum(dark, sd_round_box(p, (HW - 1.7, *HDMI_C), (0.3, 7.0, 2.5), 0.2))
+    ds.append(dark)
     D = np.stack(ds, axis=1)
     d = D.min(axis=1)
     if want_mat:
@@ -344,13 +358,13 @@ def make_back_texture():
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     dr = ImageDraw.Draw(img)
     f = font("SemiBold", int(3.6 * TEX_PX))
-    labels = {-36.0: "OUT", -16.0: "9V", 1.0: "OUT", 16.0: "IN", 36.0: "IN"}   # same as the STL engraving
-    for x, kind in JACKS:
+    labels = ("OUT", "9V", "OUT", "IN", "IN")   # same as the STL engraving
+    for (x, kind), label in zip(JACKS, labels):
         # back face seen from behind: player's left (-x) appears on the right
         px = (HW - x) * TEX_PX
         py = (ZB - (Z0 + 29.0)) * TEX_PX
-        dr.text((px, py), "USB-C" if kind == "usbc" else labels[x], font=f, fill=LABEL + (235,), anchor="mm")
-    dr.text(((HW - 8.5) * TEX_PX, (ZB - (Z0 + 35.0)) * TEX_PX), "MIDI", font=f, fill=LABEL + (235,), anchor="mm")
+        dr.text((px, py), "USB-C" if kind == "usbc" else label, font=f, fill=LABEL + (235,), anchor="mm")
+    dr.text(((HW - (JACKS[2][0] + JACKS[3][0]) / 2) * TEX_PX, (ZB - (Z0 + 35.0)) * TEX_PX), "MIDI", font=f, fill=LABEL + (235,), anchor="mm")
     return np.asarray(img.filter(ImageFilter.GaussianBlur(0.6))).astype(F) / 255
 
 
@@ -363,6 +377,8 @@ def make_side_texture():
     px = (USB_C[1] + HL) * TEX_PX
     py = (ZB - (USB_C[2] + USB_HALF[2] + 4.0)) * TEX_PX
     dr.text((px, py), "USB · BOOT", font=f, fill=LABEL + (220,), anchor="mm")
+    if HDMI_C:
+        dr.text(((HDMI_C[0] + HL) * TEX_PX, (ZB - (Z0 + 20.5)) * TEX_PX), "HDMI", font=f, fill=LABEL + (220,), anchor="mm")
     return np.asarray(img.filter(ImageFilter.GaussianBlur(0.6))).astype(F) / 255
 
 

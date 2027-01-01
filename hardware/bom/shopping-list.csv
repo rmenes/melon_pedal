@@ -4,6 +4,7 @@ Core,HiFiBerry DAC2 ADC Pro,1,Not on AliExpress: buy from hifiberry.com,Official
 Core,"USB 3 flash drive, 128 GB, low-profile (Samsung FIT Plus or SanDisk Ultra Fit)",1,Buy locally (official store),Bought (128 GB, room for growth). Replaces the microSD card: boot disk and file system. Use a blue USB 3 port. AliExpress USB sticks are very often fake.
 Core,"USB-C power supply, 5.1 V, 3 A or more",1,Raspberry Pi 4 official USB-C power supply 5.1V 3A,"V2's own supply, with a fixed cable. Not the CIOKS USB-C output: it is too weak."
 Controls,"Waveshare ESP32-S3-Touch-LCD-3.5B, 3.5"" touch screen board",1,ESP32-S3-Touch-LCD-3.5B,Already owned (cased 3.5B-C with camera). Use it out of its case.
+Core,"Micro HDMI plug to HDMI panel socket cable, 30 cm or shorter",1,micro HDMI male to HDMI female panel mount cable screw 30cm,"Brings the Pi's HDMI to the right wall. Two screws, 25-30 mm apart. Thin, flexible cable."
 Controls,"EC11 rotary encoder with push switch, 20 mm D shaft",6,EC11 rotary encoder switch 20mm D shaft,4 + 2 spare.
 Controls,Knobs for 6 mm D shaft,4,guitar pedal knob 6mm D shaft,About 15 mm tall.
 Controls,"Soft-touch momentary footswitch, SPST",2,soft touch momentary footswitch guitar pedal,"Momentary, normally open (not latching). 1 spare."
@@ -14,7 +15,7 @@ Audio,DIP-8 IC sockets,10,DIP8 IC socket,
 Audio,Panasonic TQ2-5V DPDT signal relay,3,TQ2-5V relay,Alternative: Omron G5V-2-H1 5VDC. 2 + 1 spare.
 Audio,"BC337 NPN transistor, TO-92",10,BC337 transistor,
 Audio,1N4148 signal diode,20,1N4148,
-Audio,"6.35 mm stereo (TRS) jack, PCB mount with nut",3,6.35mm stereo jack socket PCB mount nut,Measure before the PCB layout. 1 spare.
+Audio,"6.35 mm stereo (TRS) jack, Neutrik NMJ6HCD2, PCB mount with nut",3,Neutrik NMJ6HCD2,"IN and OUT, 1 spare. The box is drawn for this jack."
 Audio,"100 nF polyester film capacitor, 63 V",10,100nF 104 polyester film capacitor 63V,
 Audio,Shielded 2-core audio cable (1 m),1,shielded audio cable 2 core thin,
 MIDI,"3.5 mm stereo jack, panel mount with nut (PJ-392 type)",3,PJ-392 3.5mm stereo jack nut,1 spare.

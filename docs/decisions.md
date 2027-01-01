@@ -4,6 +4,7 @@ Short record of project decisions and why they were made. Newest first. Details 
 
 | # | Date | Decision | Why | Details |
 |---|---|---|---|---|
+| D28 | 2027-01-01 | V2 box gets an **HDMI socket on the right wall**, joined to the Pi by a short cable inside | For the desktop on a monitor without opening the box. The Pi's own HDMI sockets face forward, 54 mm behind the front wall | [Enclosure](../hardware/enclosure/hifiberry-wedge/README.md) |
 | D27 | 2027-01-01 | V2 runs from **its own USB-C supply (5.1 V, 3 A or more)**, not the CIOKS USB-C output. 5 A blade fuse instead of a PPTC | V1 kept logging low voltage on the CIOKS with the ESP32 connected; a PPTC would lose up to another 0.2 V | [Hardware §7.3](hardware-architecture.md#73-voltage-drop-from-the-socket-to-the-pi-calculated-not-measured) |
 | D26 | 2027-01-01 | V2 without the **MCP23017**: knob switches and LED 2 go to Pi pins. Both relays and the output op-amp stay, so V2 also works standalone | The touch screen board uses USB, which frees the five SPI screen pins; melon-pedald already reads switches from Pi pins | [Hardware §5](hardware-architecture.md#5-gpio-allocation-bcm) |
 | D25 | 2027-01-01 | V2 power: **5 V / 3 A from USB-C** instead of the 9 V jack (replaces D6; the supply changed in D27) | The pedalboard's CIOKS supply has a 15 W USB-C output, already used by V1; its 9 V outlets give only 660 mA | [Hardware §7](hardware-architecture.md#7-power) |
