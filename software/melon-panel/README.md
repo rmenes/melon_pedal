@@ -36,7 +36,7 @@ From PowerShell:
 ```powershell
 cd E:\ai-projects\melon_pedal\software
 ssh rmenes@melon-pedal.local mkdir -p melon-panel
-scp -r melon-panel/melon_panel melon-panel/*.sh melon-panel/add-panel-port.py melon-panel/melon-panel.* rmenes@melon-pedal.local:~/melon-panel/
+scp -r melon-panel/melon_panel melon-panel/install.sh melon-panel/check.sh melon-panel/flash.sh melon-panel/add-panel-port.py melon-panel/melon-panel.service melon-panel/melon-panel.default rmenes@melon-pedal.local:~/melon-panel/
 ```
 
 Connect the board to one of the Pi's **USB-A** ports. The same cable powers it. Then on the Pi:
