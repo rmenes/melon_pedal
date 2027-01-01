@@ -7,6 +7,9 @@
 - pc: what a MIDI Program Change does: "chain" (PC n = chain preset slot n + 1, the default), "plugin"
   (PC n = plugin preset n of the selected block: 0 = Default, 1-10 = factory, 11 on = user presets in list
   order), "scene" (PC 0-3 = scene A-D) or "off".
+- midi_ch: the pedal's own MIDI channel, 1-16; 0 = any (the default). Messages on other channels do nothing here.
+- midi_out: where MIDI for the other pedals goes: "" = nowhere (the default), "jack" or "usb:<name>"
+  (midi_output.py). Both are left alone by "reset".
 - trails: a delay or reverb switched off (block off, or by a scene) lets its tail ring (default on).
 - fs1 / fs2: what footswitch 1 / 2 do. fs1 "bypass" (press = bypass, the default) or "player" (press = play /
   stop the player's take, player.py); its hold is always the tuner. fs2 "scenes" (press = next scene, hold =
@@ -48,6 +51,7 @@ class HardwareSettings:
         self.flip = False
         self.knobs = default_knobs()
         self.pc = "chain"
+        self.midi_ch, self.midi_out = 0, ""
         self.trails = True
         self.theme = DEFAULT_THEME
         self.saver, self.screen_off, self.shift = 5, 30, True
@@ -71,6 +75,10 @@ class HardwareSettings:
         self.flip = bool(data.get("flip", False))
         if data.get("pc") in PC_MODES:
             self.pc = data["pc"]
+        try:
+            self.set_midi(data.get("midi_ch"), data.get("midi_out"))
+        except (TypeError, ValueError):
+            pass
         self.trails = bool(data.get("trails", True))
         if data.get("theme") in THEME_KEYS:
             self.theme = data["theme"]
@@ -119,6 +127,18 @@ class HardwareSettings:
             raise ValueError(f"pc must be one of {', '.join(PC_MODES)}")
         self.pc = mode
 
+    def set_midi(self, ch=None, out=None):
+        """The pedal's MIDI channel (0 = any) and / or its MIDI output (midi_output.py)."""
+        if ch is not None and not 0 <= int(ch) <= 16:
+            raise ValueError("the MIDI channel must be 0 (any) or 1-16")
+        if out is not None:
+            out = str(out)
+            if out not in ("", "jack") and not (out.startswith("usb:") and 4 < len(out) <= 200):
+                raise ValueError("unknown MIDI output")
+            self.midi_out = out
+        if ch is not None:
+            self.midi_ch = int(ch)
+
     def set_footswitch(self, n, mode):
         """n = 1 or 2."""
         modes = {1: FS1_MODES, 2: FS2_MODES}.get(int(n))
@@ -156,4 +176,4 @@ class HardwareSettings:
     def to_dict(self):
         return {"flip": self.flip, "knobs": [dict(m) for m in self.knobs], "pc": self.pc, "trails": self.trails,
                 "theme": self.theme, "saver": self.saver, "screen_off": self.screen_off, "shift": self.shift,
-                "fs1": self.fs1, "fs2": self.fs2}
+                "fs1": self.fs1, "fs2": self.fs2, "midi_ch": self.midi_ch, "midi_out": self.midi_out}

@@ -83,6 +83,15 @@ last (category PLAY), has its on/off, is saved in presets and scenes. See `softw
   again after 10 / 20 / 40 / 60 s while they're off). The phone app stays connected at the same time: the Pi is the
   app's peripheral and the controllers' central. BlueZ turns a controller into an ALSA MIDI port named after it
   (`aconnect -i`). Needs the `bluetooth` group for melon-pedald (the service file has it).
+- **Channel and MIDI OUT (`midi_output.py`):** the pedal can have **its own MIDI channel** (1-16; default any): it then
+  ignores every other channel, the NexFoot's knobs included, and sends those messages on, unchanged, to **MIDI OUT**: a USB MIDI
+  interface, or the V2 jack. So one Bluetooth controller can drive a chain, e.g. Melon Pedal (channel 1) → Fractal VP4
+  (2) → BOSS SY-200 (3). Notes, aftertouch, CC, PC, pitch bend, clock and transport pass; system exclusive and active
+  sensing don't. With channel "any" everything goes out. The pedal sends nothing of its own.
+  Set it in the web page or app (MIDI), or on the pedal: MIDI map → **Channel & OUT**. Saved in hardware.json.
+  - **Next pedals:** each on its own channel (not OMNI), MIDI thru on. VP4: MIDI Thru On, Send MIDI PC Off.
+  - **V2 jack:** `dtoverlay=uart3` in `/boot/firmware/config.txt`, J_THRU jumper on Pi TX (the MIDI IN position never
+    carries Bluetooth), and re-run `software/system/install.sh` (the service needs the `dialout` group). Not tried on hardware yet.
 - **On the pedal:** browser (hold D) → press B until **MIDI map**: turn A = move, press D = edit or add. In the editor
   press a button on the controller to fill in the message (it does nothing else meanwhile), turn A = line, turn D =
   change it, press D = save, press C twice = delete, press A = cancel (`midi_edit.py`). The app shows the same map.

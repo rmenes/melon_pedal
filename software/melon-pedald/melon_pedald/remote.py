@@ -32,6 +32,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  {"op":"split_set","i":3,"path":"A/B.wav"}   ev "split" controls); path = its IR (null = none)
     split_lib    {"op":"split_lib","i":3,"folder":""}        IR library folder for the split cab -> ev "split_lib"
     hw_set       {"op":"hw_set","flip":true}                 pedal hardware (hardware.py): LCD turned 180°
+                 {"op":"hw_set","midi_ch":1,"midi_out":"usb:USB MIDI Interface"}   the pedal's MIDI channel (0 = any),
+                  where the other channels go ("" = nowhere; choices: "outs" in ev "midi")
                  {"op":"hw_set","pc":"chain"|"plugin"|"scene"|"off","trails":true}   MIDI Program Change, trails
                  {"op":"hw_set","knob":0,"turn":2,"reverse":true,"press":2}   knob 0-3 <- encoder 0-3
                  {"op":"hw_set","fs1":"bypass"|"player","fs2":"scenes"|"player"}   what the footswitches do
@@ -159,6 +161,8 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
                  the same message); both are ignored when sent back. action_info = the rule fields each action needs
                  and what to choose from (midi_map.ACTION_ARGS). builtin = what MIDI does without a rule (to show,
                  not to edit): the NexFoot's knobs, and Program Changes no rule takes (num -1, the hw "pc" setting)
+                 ch = the pedal's channel (0 = any); out = the MIDI output, outs = [[id, name], ...] to choose from,
+                 out_ok / out_why = is it open; a rule's other_ch = it waits for a channel the pedal ignores
     midi_params  {"ev":"midi_params","plugin":"https://...","name":"Melon Delay 2290",
                   "params":[{"key":"https://...:mix","l":"Mix"},...]}
     level        {"ev":"level","level":-3.5,"available":true,"why":"","lcd":false,"checking":false,
@@ -168,7 +172,7 @@ JSON lines over TCP, local only (127.0.0.1:5601). One JSON object per line.
     level_check  {"ev":"level_check","in_peak":-8.2,"out_peak":-3.1,"verdict":"good"|"hot"|"clip"|"low"|"very_low"|
                   "none","msg":"...","adjust_db":0,"out_msg":"","playing":8.4,"level":0.0,"diff_db":4.2,
                   "match_db":-4.2,"match_msg":"..."}         result of a level check (diff = sound vs dry guitar)
-    midi_in      {"ev":"midi_in","src":"CHOCOLATE","type":"cc","ch":1,"num":20,"value":127}  (while watched)
+    midi_in      {"ev":"midi_in","src":"CHOCOLATE","type":"cc","ch":1,"num":20,"value":127,"own":true}  (while watched)
     wifi         {"ev":"wifi","status":{...},"saved":[...],"networks":[...],"busy":"...","result":{"ok","msg"}}
                  only the fields that changed; see wifi.py. Wi-Fi jobs run on their own thread.
     scenes       {"ev":"scenes","list":[{"name":"Lead","trim":-1.5}|null,...x4],"cur":1|null,"ramp":0.5,
@@ -483,10 +487,11 @@ class RemoteHub:
         saved_ports = {d["port"] for d in (bt.saved if bt else []) if d.get("port")}
         d = {"ev": "midi",
              "ports": [{"addr": a, "name": n, "bt": n in saved_ports} for a, n in sorted(p.midi_ports.items())],
-             "rules": [{**r, "text": p.midi_text(r), "unused": p.midi_map.shadowed(i)}
+             "rules": [{**r, "text": p.midi_text(r), "unused": p.midi_unused(i),
+                        "other_ch": p.midi_other_channel(r["ch"])}
                        for i, r in enumerate(p.midi_map.to_list())],
              "builtin": p.midi_builtin(), "rev": p.midi_map.rev, "action_info": midi_map.action_info(), "actions": [[k, v] for k, v in midi_map.ACTIONS.items()],
-             "slots": SLOTS}
+             "slots": SLOTS, "ch": p.hw.midi_ch, **p.midi_out.status()}
         if bt:
             d.update(saved=bt.saved, bt=bt.bt)
         return d
@@ -588,6 +593,8 @@ class RemoteHub:
                 p.hw.trails = bool(msg["trails"])
             p.hw.save()
             print(f"  MIDI Program Change: {p.hw.pc} · trails {'on' if p.hw.trails else 'off'}")
+        if "midi_ch" in msg or "midi_out" in msg:
+            p.set_midi(msg.get("midi_ch"), msg.get("midi_out"))
         if msg.get("reset") or "flip" in msg or "theme" in msg:
             if p.mode == "play":
                 p.show_page()                     # redraw the LCD the new way up

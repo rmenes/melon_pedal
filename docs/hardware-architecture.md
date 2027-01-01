@@ -112,7 +112,7 @@ Type A: **Tip = DIN pin 5**, **Ring = DIN pin 4**, **Sleeve = DIN pin 2 (shield)
 TX (GPIO4) ─► 74LVC1G125 ── 10Ω ──► Tip (pin 5)
 Sleeve ── GND
 ```
-**J_THRU** jumper: buffer input = Pi TX (OUT/soft-THRU) or MIDI IN opto output (hardware THRU).
+**J_THRU** jumper: buffer input = Pi TX (OUT/soft-THRU) or MIDI IN opto output (hardware THRU). Use **Pi TX** to pass on Bluetooth / USB controllers (`midi_output.py`): hardware THRU only copies the MIDI IN jack.
 
 ### 4.2 MIDI IN
 ```

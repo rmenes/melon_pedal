@@ -208,12 +208,13 @@ class Display:
         elif pedal.tab == "midi":
             rules = pedal.midi_map.rules
             rows = [{"n": "+", "name": "New mapping", "meta": ""}]
-            rows += [{"n": f"{i + 1:02d}", "name": pedal.midi_text(r), "empty": pedal.midi_map.shadowed(i),
-                      "meta": "not used" if pedal.midi_map.shadowed(i) else midi_map.trigger_text(r)}
+            rows += [{"n": f"{i + 1:02d}", "name": pedal.midi_text(r), "empty": pedal.midi_unused(i),
+                      "meta": "not used" if pedal.midi_unused(i) else midi_map.trigger_text(r)}
                      for i, r in enumerate(rules)]
+            rows.append({"n": ">", "name": "Channel & OUT", "meta": pedal.midi_settings_text()})
             rows += [{"n": "•", "name": b["text"], "meta": f"{b['src']} {b['trigger']}".strip()}
                      for b in pedal.midi_builtin()]
-            fixed = pedal.sel > len(rules)
+            fixed = pedal.sel > len(rules) + 1
             lst = {"title": "MIDI map", "right": "built in" if fixed else f"{len(rules)} mapping{'' if len(rules) == 1 else 's'}",
                    "hints": [["1", "move · back"], ["2", "games"]] if fixed else
                             [["1", "move · back"], ["2", "games"],
@@ -249,8 +250,8 @@ class Display:
             hints = [["1", "push: cancel"], ["3", "again: delete" if edit.confirm else "push: delete", edit.confirm],
                      ["4", "push: save", True]]
         self._send({"op": "update", "screen": "list", "list": {
-            "title": "New mapping" if edit.index is None else f"Mapping {edit.index + 1}",
-            "right": edit.error or ("learned" if edit.learned else "press a MIDI button"), "hints": hints,
+            "title": edit.title,
+            "right": edit.status, "hints": hints,
             "rows": rows, "selected": edit.row, "big_meta": True}})
 
     def midi_map(self, pedal):

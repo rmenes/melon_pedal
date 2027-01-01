@@ -132,6 +132,25 @@ fun MidiScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
                 }
             }
 
+            // ---- the pedal's channel, MIDI OUT to the next pedals
+            if (m.outs.isNotEmpty()) {
+                item { Section("Channel and MIDI OUT") }
+                item {
+                    Picker("Channel", m.ch.toString(),
+                           (0..16).map { it.toString() to if (it == 0) "Any" else "$it" }) { vm.setMidiChannel(it.toInt()) }
+                    Picker("Send on to", m.out, m.outs) { vm.setMidiOut(it) }
+                    if (m.out.isNotEmpty() && !m.outOk) Text(m.outWhy, color = Melon.amber, fontSize = 13.sp)
+                    Hint(
+                        when {
+                            m.ch > 0 && m.out.isNotEmpty() ->
+                                "The pedal reacts to channel ${m.ch} only. Messages on every other channel go out unchanged."
+                            m.ch > 0 -> "The pedal reacts to channel ${m.ch} only."
+                            else -> "The pedal reacts to every channel. Give it its own when other pedals share the controller."
+                        }
+                    )
+                }
+            }
+
             // ---- Bluetooth controllers
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -211,7 +230,8 @@ fun MidiScreen(s: PedalState, vm: PedalViewModel, onClose: () -> Unit) {
                         Text("→ " + actionText(s, r), color = if (r.unused) Melon.dim else Melon.cream, fontSize = 16.sp,
                              maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (r.unused) {
-                            Text("Not used: a rule above takes the same message", color = Melon.amber, fontSize = 12.sp)
+                            Text(if (r.otherCh) "Not used: the pedal only listens to channel ${m.ch}"
+                                 else "Not used: a rule above takes the same message", color = Melon.amber, fontSize = 12.sp)
                         }
                     }
                     TextButton(onClick = { vm.deleteMidiRule(i) }) {
@@ -299,7 +319,8 @@ private fun LastMessage(m: MidiIn?) {
             if (m.type == "pc") "Program Change ${m.num}" else "CC ${m.num} = ${m.value}",
             "channel ${m.ch}",
             m.src.ifEmpty { "?" },
-        ).joinToString(" · "),
+            if (m.own) "" else "not for this pedal",
+        ).filter { it.isNotEmpty() }.joinToString(" · "),
         color = if (m == null) Melon.sage else Melon.lime, fontSize = 14.sp,
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
             .background(Melon.rind, RoundedCornerShape(6.dp)).padding(10.dp),
@@ -387,7 +408,7 @@ private fun RuleDialog(s: PedalState, vm: PedalViewModel, start: MidiRule, isNew
     var learned by remember { mutableStateOf(false) }
     LaunchedEffect(s.midiIn?.seq) {
         val msg = s.midiIn
-        if (!learn || msg == null || msg.seq <= firstSeq) return@LaunchedEffect
+        if (!learn || msg == null || msg.seq <= firstSeq || !msg.own) return@LaunchedEffect
         // the release of another button
         if (learned && msg.type == "cc" && msg.value < 64 && msg.num != r.num) return@LaunchedEffect
         learned = true

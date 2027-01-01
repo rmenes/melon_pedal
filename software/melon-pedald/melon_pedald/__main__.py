@@ -62,7 +62,7 @@ import threading
 import time
 
 from . import (arcade, audio_io, bt_midi, catalog, families, gamepad, gpio_input, hardware, hdmi, level_meter, levels, library, midi_edit,
-               midi_input, midi_map, player, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views,
+               midi_input, midi_map, midi_output, player, plugin_presets, rec_server, recorder, scenes, tone3000, tuner, views,
                web_auth, web_server)
 from .mixer import FADE_MS, ClipWatch, Mixer
 from .temp import cpu_temp
@@ -90,6 +90,7 @@ WATCH_SECONDS = 1.5            # after adding a block: watch the live DSP load t
 TRAIL_SECONDS = 8.0            # a delay / reverb switched off with trails rings this long, then is bypassed
 TRAIL_CATEGORIES = ("delay", "reverb")
 # browser games tab: (id, name, what knob turns do). Played on melon-display (melon_display/<id>.py)
+MIDI_SETTINGS = "midi settings"     # the row of the MIDI tab that opens midi_edit.MidiSettings
 TABS = ["presets", "pp", "plugins", "audio", "midi", "games", "hdmi"]      # browser tabs, in order (hdmi: when installed)
 GAMES = [("breakout", "Melon Breakout", "turn = paddle"), ("tempest", "Melon Tempest", "turn = ride the rind"),
          ("kaboom", "Melon Kaboom", "turn = catch"), ("snake", "Melon Snake", "turn = steer")]
@@ -191,6 +192,7 @@ class Pedal:
         self.midi_ports = {}             # MIDI inputs being read now: {"20:0": "Nexfoot MIDI", ...}
         self.midi_learn_until = 0.0      # an app is learning a button: messages only report until then
         self.midi_edit = None            # midi_edit.MidiEdit: the mapping being edited on the LCD (mode "midi")
+        self.midi_out = midi_output.MidiOut(lambda: self.hw.midi_ch)   # sends the other channels on (main() opens it)
         self.midi_input = None           # midi_input.MidiInput (main() makes it)
 
     # --- the selected block ---
@@ -1785,7 +1787,7 @@ class Pedal:
         if self.tab == "audio":
             return self.io_rows
         if self.tab == "midi":
-            return [None] + self.midi_map.rules + self.midi_builtin()    # row 0: add a mapping
+            return [None] + self.midi_map.rules + [MIDI_SETTINGS] + self.midi_builtin()    # row 0: add a mapping
         if self.tab == "games":
             return GAMES + ([arcade.GAME] if arcade.installed() else [])
         if self.tab == "hdmi":
@@ -1938,7 +1940,7 @@ class Pedal:
                 rows = self.browser_rows()
                 self.sel = min(self.sel, len(rows) - 1)
                 r = rows[self.sel]
-                print(f"  > {'+ new mapping' if r is None else r['trigger'] + ' -> ' + r['text'] + ' (built in)' if 'trigger' in r else midi_map.trigger_text(r) + ' -> ' + self.midi_text(r)}")
+                print(f"  > {'+ new mapping' if r is None else 'channel & MIDI OUT: ' + self.midi_settings_text() if r is MIDI_SETTINGS else r['trigger'] + ' -> ' + r['text'] + ' (built in)' if 'trigger' in r else midi_map.trigger_text(r) + ' -> ' + self.midi_text(r)}")
             elif self.tab == "pp":
                 rows = self.browser_rows()
                 self.sel = min(self.sel, len(rows) - 1)
@@ -2072,7 +2074,7 @@ class Pedal:
                                              "pp": f"  {self.plugin.name}: press D = load · "
                                                    "press C = overwrite a user preset",
                                              "audio": "  turn A = move · press D = use this input / output",
-                                             "midi": "  turn A = move · press D = edit / add a mapping",
+                                             "midi": "  turn A = move · press D = edit / add a mapping / set the channel",
                                              "games": "  press D = play",
                                              "hdmi": "  press D = start / stop the desktop on the monitor"
                                              }.get(self.tab, ""))
@@ -2087,7 +2089,9 @@ class Pedal:
                         self.notice(message)
                     self.show_menu()
             elif self.tab == "midi":
-                if k == 3 and self.sel <= len(self.midi_map.rules):     # the built-in ones below are only shown
+                if k == 3 and self.browser_rows()[self.sel] is MIDI_SETTINGS:
+                    self.open_midi_edit(editor=midi_edit.MidiSettings(self))
+                elif k == 3 and self.sel <= len(self.midi_map.rules):     # the built-in ones below are only shown
                     self.open_midi_edit(self.sel - 1 if self.sel else None)
             elif k == 2 and self.tab == "audio":
                 return
@@ -2138,17 +2142,18 @@ class Pedal:
                 self.back()
 
     # --- MIDI map on the LCD (browser, MIDI tab) ---
-    def open_midi_edit(self, i=None):
-        """Edit rule i of the MIDI map, or a new one (None)."""
-        self.mode, self.midi_edit = "midi", midi_edit.MidiEdit(self, i)
-        print("\n[ MIDI mapping ]  press a button on the controller, or turn A = line · turn D = change · "
+    def open_midi_edit(self, i=None, editor=None):
+        """Edit rule i of the MIDI map, or a new one (None), or what `editor` edits (midi_edit.MidiSettings)."""
+        self.mode, self.midi_edit = "midi", editor or midi_edit.MidiEdit(self, i)
+        print(f"\n[ {editor.title} ]  turn A = line · turn D = change · press D = save · press A = cancel" if editor else
+              "\n[ MIDI mapping ]  press a button on the controller, or turn A = line · turn D = change · "
               "press D = save · press C twice = delete · press A = cancel")
         self.show_menu()
 
     def close_midi_edit(self, sel=None):
         """Back to the list of mappings (sel = the row to stand on)."""
         self.mode, self.tab, self.midi_edit = "browse", "midi", None
-        self.sel = max(0, min(len(self.midi_map.rules), self.sel if sel is None else sel))
+        self.sel = max(0, min(len(self.midi_map.rules) + 1, self.sel if sel is None else sel))
         self.show_menu()
 
     def midi_map_changed(self):
@@ -2156,6 +2161,28 @@ class Pedal:
         self.display.midi_map(self)
         if self.mode == "browse" and self.tab == "midi":
             self.show_menu()
+
+    # --- the pedal's MIDI channel and MIDI OUT (midi_output.py) ---
+    def set_midi(self, ch=None, out=None):
+        self.hw.set_midi(ch, out)
+        self.hw.save()
+        if out is not None:
+            self.midi_out.select(self.hw.midi_out)
+        print(f"  MIDI: {self.midi_settings_text()}")
+        self.midi_map_changed()
+
+    def midi_settings_text(self):
+        out = self.hw.midi_out
+        return (f"ch {self.hw.midi_ch or 'any'} · "
+                + {"": "OUT off", midi_output.JACK: "OUT jack"}.get(out, out.removeprefix(midi_output.USB)))
+
+    def midi_other_channel(self, ch):
+        """Channel ch (0 = any) is not for this pedal."""
+        return bool(self.hw.midi_ch and ch and ch != self.hw.midi_ch)
+
+    def midi_unused(self, i):
+        """Rule i of the map never fires."""
+        return self.midi_map.shadowed(i) or self.midi_other_channel(self.midi_map.rules[i]["ch"])
 
     def plugin_by_uri(self, uri):
         return next((pl for pl in self.plugins if pl.uri == uri), None)
@@ -2317,7 +2344,7 @@ class Pedal:
         self.show_page()
 
     def program_change(self, program):
-        """MIDI Program Change (any channel), as set in the hardware settings ("pc", hardware.py)."""
+        """MIDI Program Change no rule takes, as set in the hardware settings ("pc", hardware.py)."""
         self.wake()
         mode = self.hw.pc
         if mode == "off":
@@ -2346,6 +2373,7 @@ class Pedal:
     def midi(self, line, src=""):
         """One aseqdump line from MIDI port `src` (its name; "" = stdin / unknown).
 
+        With a pedal channel set (hw.midi_ch), messages on other channels do nothing here (midi_output.py sends them on).
         The NexFoot's knob CCs turn / press knobs A-D; every other Control / Program Change goes
         through the MIDI map (midi_map.py): presets, scenes, bypass. A Program Change no rule takes
         does what the Program Change setting says (hw.pc: chain preset / plugin preset / scene / off)."""
@@ -2357,9 +2385,12 @@ class Pedal:
             try:
                 if m:
                     ch, cc, value = map(int, m.groups())
-                    event = {"src": src, "type": "cc", "ch": ch + 1, "num": cc, "value": value}
+                    event = {"src": src, "type": "cc", "ch": ch + 1, "num": cc, "value": value,
+                             "own": not self.midi_other_channel(ch + 1)}
                     if self.midi_listener:
                         self.midi_listener(event)
+                    if not event["own"]:
+                        return
                     if self._knob_source(src) and (cc in TURN_CC or cc in PRESS_CC):
                         if cc in TURN_CC:
                             self.turn(TURN_CC.index(cc), value)
@@ -2377,10 +2408,11 @@ class Pedal:
                     program = None
                 else:
                     ch, program = map(int, pc.groups())
-                    event = {"src": src, "type": "pc", "ch": ch + 1, "num": program, "value": 0}
+                    event = {"src": src, "type": "pc", "ch": ch + 1, "num": program, "value": 0,
+                             "own": not self.midi_other_channel(ch + 1)}
                     if self.midi_listener:
                         self.midi_listener(event)
-                    if self._midi_learning(event):
+                    if not event["own"] or self._midi_learning(event):
                         return
                     rule = self.midi_map.match("pc", ch + 1, program, 0, src)
                     if rule is None:                  # no rule for it: the Program Change setting (Setup)
@@ -2744,9 +2776,10 @@ def main():
 
     midi_in = midi_input.MidiInput(on_ports=ports_changed)
     pedal.midi_input = midi_in
+    pedal.midi_out.select(pedal.hw.midi_out)
     try:
         source = ((None, line) for line in sys.stdin) if args.stdin else midi_in.lines()
-        for src, line in source:
+        for src, line in pedal.midi_out.tee(source):    # sent on first, then acted on
             pedal.midi(line, src or "")
     except KeyboardInterrupt:
         print()
@@ -2763,6 +2796,7 @@ def main():
             gpio.close()
         display.stopped()
         midi_in.stop()
+        pedal.midi_out.close()
         try:
             engine.unload()
         except Exception:

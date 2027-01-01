@@ -24,6 +24,15 @@ class MidiEdit:
         self.error = ""                           # why the last save was refused (the LCD's top right corner)
         self.confirm = False                      # knob 3 was pressed once: again = delete
 
+    @property
+    def title(self):
+        return "New mapping" if self.index is None else f"Mapping {self.index + 1}"
+
+    @property
+    def status(self):
+        """The LCD's top right corner."""
+        return self.error or ("learned" if self.learned else "press a MIDI button")
+
     # ---------------------------------------------------------------- the lines
     def lines(self):
         """[(id, label)] of the rule as it is now."""
@@ -193,3 +202,37 @@ class MidiEdit:
         key, name = self.lines()[self.row]
         print(f"  > {name}: {self.value_text(key)}" + ("   press C again = delete" if self.confirm else ""))
         self.p.display.midi_rule(self)
+
+
+class MidiSettings(MidiEdit):
+    """The pedal's MIDI channel and MIDI OUT, edited with the same knobs: knob 4 turned = change, pressed = save."""
+    title = "Channel & MIDI OUT"
+
+    def __init__(self, pedal):
+        super().__init__(pedal)
+        self.rule = {"ch": pedal.hw.midi_ch, "out": pedal.hw.midi_out}
+
+    @property
+    def status(self):
+        return self.error
+
+    def lines(self):
+        return [("ch", "Pedal's channel"), ("out", "MIDI OUT")]
+
+    def options(self, key):
+        if key == "ch":
+            return [({"ch": n}, str(n) if n else "any") for n in range(17)]
+        return [({"out": i}, name) for i, name in self.p.midi_out.options()]
+
+    def _put(self, fields):
+        self.rule.update(fields)
+
+    def press(self, k):
+        if k == 0:
+            self.p.close_midi_edit()
+        elif k == 3:
+            self.p.set_midi(self.rule["ch"], self.rule["out"])
+            self.p.close_midi_edit()
+
+    def learn(self, event):
+        """Buttons pressed meanwhile do nothing."""

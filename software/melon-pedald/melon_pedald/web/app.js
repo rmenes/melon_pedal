@@ -595,16 +595,22 @@ function drawMidi() {
   const m = S.midi, last = S.midi_in;
   if (!m) return;
   paint("midi-last", last, () => h("div", null, h("div.hint", null, "Last MIDI message"),
-    last ? h("div.big.num", null, `${midiText(last)}${last.type === "cc" ? ` = ${last.value}` : ""}, channel ${last.ch}${last.src ? `, ${last.src}` : ""}`)
+    last ? h("div.big.num", null, `${midiText(last)}${last.type === "cc" ? ` = ${last.value}` : ""}, channel ${last.ch}${last.src ? `, ${last.src}` : ""}${last.own === false ? " (not for this pedal)" : ""}`)
       : h("div", null, "Press a button or move a pedal on your controller. What it sends shows here.")));
-  paint("midi-rules", [m.rules, m.rev, m.actions], () => {
+  paint("midi-chain", [m.ch, m.out, m.outs, m.out_ok, m.out_why], () => m.outs && h("div.card", null, h("h2", null, "Channel and MIDI OUT"),
+    choice("mch", "This pedal's channel", m.ch, [[0, "Any"], ...Array.from({ length: 16 }, (_, i) => [i + 1, String(i + 1)])], (v) => op("hw_set", { midi_ch: Number(v) })),
+    choice("mout", "Send on to", m.out, m.outs, (v) => op("hw_set", { midi_out: v })),
+    m.out && !m.out_ok && h("p.warn", null, m.out_why),
+    h("p.hint", null, m.ch ? `The pedal reacts to channel ${m.ch} only. ${m.out ? "Messages on every other channel go out unchanged." : "Choose an output to send the other channels on to your other pedals."}`
+      : `The pedal reacts to every channel. ${m.out ? "Everything also goes out. " : ""}Give it its own channel when other pedals share the controller.`)));
+  paint("midi-rules", [m.rules, m.rev, m.actions, m.ch], () => {
     const rev = m.rev;               // the pedal refuses a change made on an older list (LCD and app edit it too)
     return h("div.card", null, h("div.row", null, h("h2.grow", null, "What the messages do"),
       m.rules.length > 0 && h("button.quiet", { onclick: () => ask("Remove every rule?", "Program Changes then follow the setting on the Setup page.", "Remove all", () => op("midi_map_reset")) }, "Remove all"),
       h("button.primary", { "data-k": "new", onclick: () => editRule(null, (rule) => op("midi_rule_set", { i: null, rule, rev })) }, "Add rule")),
     m.rules.length ? h("div.list", null, m.rules.map((r, i) => h("div.item", null,
       h("div.grow", null, h("b", null, r.text), h("span.hint", null, trigger(r)),
-        r.unused && h("span.warn", null, "Never used: a rule above takes the same message.")),
+        r.unused && h("span.warn", null, r.other_ch ? `Never used: the pedal only listens to channel ${m.ch}.` : "Never used: a rule above takes the same message.")),
       h("button.quiet", { "data-k": "e" + i, onclick: () => editRule(r, (rule) => op("midi_rule_set", { i, rule, rev })) }, "Edit"),
       h("button.quiet", { "data-k": "d" + i, onclick: () => op("midi_rule_delete", { i, rev }) }, "Delete"))))
       : h("p.hint", null, "No rules yet. Program Changes follow the setting on the Setup page."));
@@ -717,6 +723,7 @@ function editRule(rule, save) {
     const on = (x) => {
       if (x.ev === "midi_params" && x.plugin === r.plugin) { params = x.params; fill(); }
       if (x.ev !== "midi_in" || !learning) return;
+      if (x.own === false) return toast(`That is channel ${x.ch}. This pedal listens to channel ${S.midi.ch}.`);
       if (follows() && x.type !== "cc") return toast("This needs a Control Change (a knob, fader or pedal).");
       learn(false);
       const when = x.type === "pc" || follows() ? "any" : r.type === "cc" ? r.when : "press";

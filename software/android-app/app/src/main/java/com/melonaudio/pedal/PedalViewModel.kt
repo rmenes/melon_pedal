@@ -538,6 +538,9 @@ class PedalViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { st -> st.copy(hardware = st.hardware?.copy(pc = mode)) }
         ble.send(Protocol.hwPc(mode))
     }
+    /** The pedal's own MIDI channel (0 = any) and where the other channels go; the pedal answers with ev "midi". */
+    fun setMidiChannel(ch: Int) = ble.send(Protocol.hwMidiChannel(ch))
+    fun setMidiOut(id: String) = ble.send(Protocol.hwMidiOut(id))
     /** LCD screen protection (any of the three; the others stay). */
     fun setScreenSaver(saver: Int? = null, screenOff: Int? = null, shift: Boolean? = null) {
         _state.update { st ->
