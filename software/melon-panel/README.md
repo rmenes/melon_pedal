@@ -31,21 +31,21 @@ If the picture works at this point, the board is fine and the rest is about the 
 
 ## 2. Install on the Pi
 
-From PowerShell (the controller changed a little too, so copy both):
+From PowerShell:
 
 ```powershell
 cd E:\ai-projects\melon_pedal\software
 ssh rmenes@melon-pedal.local mkdir -p melon-panel
-scp -r melon-panel/melon_panel melon-panel/install.sh melon-panel/check.sh melon-panel/flash.sh melon-panel/melon-panel.service melon-panel/melon-panel.default rmenes@melon-pedal.local:~/melon-panel/
-scp -r melon-pedald rmenes@melon-pedal.local:~/
+scp -r melon-panel/melon_panel melon-panel/*.sh melon-panel/add-panel-port.py melon-panel/melon-panel.* rmenes@melon-pedal.local:~/melon-panel/
 ```
 
 Connect the board to one of the Pi's **USB-A** ports. The same cable powers it. Then on the Pi:
 
 ```bash
 cd ~/melon-panel && sudo bash install.sh
-sudo systemctl restart melon-pedal.target
 ```
+
+The installer doesn't replace `melon-pedald`: if the installed version doesn't know the screen yet, it adds one line to its `display.py` (the old file stays as `display.py.before-panel`) and restarts it. The small LCD is not touched.
 
 The screen follows the pedal now. It may be unplugged and plugged in again at any time.
 
