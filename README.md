@@ -33,7 +33,7 @@
 > **Where it stands (December 2026):** the software runs on a Pi 4 with a USB audio interface: chain, presets, scenes,
 > seamless preset changes, screen, MIDI, recording and the phone app with TONE3000. The **V1 proof of concept** is built
 > and working; it runs too hot in its closed box (80–83 °C at idle), so a taller case and a heatsink are on the way.
-> V2 (HiFiBerry wedge with two footswitches) is a design ready for a fit-check print, V3 (floor unit) a concept.
+> V2 (HiFiBerry wedge with a 3.5" touch screen and two footswitches) is a design ready for a fit-check print, V3 (floor unit) a concept.
 > The pictures of the three versions are product renders, not photos.
 
 ## ✨ New in December 2026
@@ -268,7 +268,7 @@ Source: [`software/android-app/`](software/android-app/).
 <table>
 <tr>
 <td width="33%" align="center"><img src="docs/images/readme/v1.webp" alt="Render of V1: one footswitch, four knobs, 2-inch screen, USB audio interface beside it"><br><b>V1 · Proof of concept</b><br><sub>Pi 4 + any USB interface · 2.0" screen<br>72 × 120 × 50 mm · USB-C power<br><b>working · cooling next</b></sub></td>
-<td width="33%" align="center"><img src="docs/images/readme/v2.webp" alt="Render of V2: sloped box with two footswitches, four knobs and a 2.8-inch screen"><br><b>V2 · HiFiBerry wedge</b><br><sub>HiFiBerry DAC2 ADC Pro + own I/O board<br>2.8" screen · relay true bypass · MIDI<br>2 footswitches<br><b>design ready</b></sub></td>
+<td width="33%" align="center"><img src="docs/images/readme/v2-touch.webp" alt="Render of V2: sloped green box with two footswitches, four knobs and a 3.5-inch touch screen level with the top, showing the preset Crunch Lead"><br><b>V2 · HiFiBerry wedge</b><br><sub>HiFiBerry DAC2 ADC Pro + own I/O board<br>3.5" touch screen · relay true bypass · MIDI<br>100 × 148 mm · 2 footswitches<br><b>design ready</b></sub></td>
 <td width="33%" align="center"><img src="docs/images/readme/v3.webp" alt="Render of V3: floor unit with four footswitches, 5-inch screen, four knobs and an output section"><br><b>V3 · Floor unit</b><br><sub>Pi 5 · 6 in / 8 out · 5" touch screen<br>4 footswitches · balanced XLR · battery<br><b>concept</b></sub></td>
 </tr>
 </table>
@@ -278,9 +278,9 @@ Source: [`software/android-app/`](software/android-app/).
 
 | | V1 · Proof of concept | V2 · HiFiBerry wedge | V3 · Floor unit |
 |---|---|---|---|
-| Size | 72 × 120 × 50 mm | 100 × 135 mm, 40 → 65 mm high | ≈ 240 × 170 mm, 45 → 70 mm |
+| Size | 72 × 120 × 50 mm | 100 × 148 mm, 40 → 65 mm high | ≈ 240 × 170 mm, 45 → 70 mm |
 | Audio | Any class-compliant USB interface (tested: Audient Sono, Momix) | HiFiBerry DAC2 ADC Pro + I/O board: Hi-Z buffers, relay true bypass, MIDI | 6 in / 8 out board: guitar, AUX (combo XLR/TRS), FX loop, amp outs, balanced XLR + TRS outs, headphones |
-| Screen | 2.0" ST7789 | 2.8" ILI9341 (320 × 240) | 5" touch (Pi Touch Display 2, 1280 × 720) |
+| Screen | 2.0" ST7789 | 3.5" touch (Waveshare ESP32-S3-Touch-LCD-3.5B, 480 × 320) | 5" touch (Pi Touch Display 2, 1280 × 720) |
 | Controls | 4 knobs + 1 footswitch | 4 knobs + 2 footswitches (bypass, scenes); a one-footswitch lid is also available | 4 knobs + 4 footswitches, output section (volume, bass, mid, treble), 2 expression inputs |
 | Power | USB-C | 9 V pedal supply | 9 V supply or battery (4 × 18650) |
 | CAD / renders | [usb-audio](hardware/enclosure/usb-audio/README.md) | [hifiberry-wedge](hardware/enclosure/hifiberry-wedge/README.md) (printable STLs) | [v3-floor](hardware/enclosure/v3-floor/README.md) (renders only) |
@@ -348,7 +348,7 @@ Settings: `/etc/default/melon-pedal` (interface, buffer, controller options such
 - [ ] Merge the December work: web interface, MIDI mapping editor, plugin makers and packs, synth blocks, games
 - [ ] **V1 cooling: taller case + heatsink** ← now
 - [ ] V2 breadboard prototypes (audio buffers, relays, MIDI, controls), KiCad schematics and PCBs
-- [ ] ILI9341 driver for the 2.8" screen; V2 enclosure final
+- [ ] V2 touch screen (ESP32-S3) program; V2 enclosure final
 - [ ] V3: audio board, back panel, enclosure
 - [ ] Hardware items from the [backlog](docs/optimization-backlog.md): lower height, smaller board, custom HAT
 
