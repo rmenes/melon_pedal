@@ -179,15 +179,44 @@ These are not the V1 pins: V1 has its push switches on GPIO 18–21, which the H
 | 9V_A analog, incl. boost losses | 0.15 W |
 | **Total from 5 V** | **≈ 9.6 W → ≈ 1.9 A** |
 
-A 5 V / 3 A USB-C output (15 W) leaves about 35 % headroom, so a small USB-MIDI controller is fine too. The CIOKS DC7 v2 has one; its 9 V outlets give only 660 mA each. The screen figure is an estimate: measure it.
+A 5 V / 3 A USB-C output (15 W) covers this average, but the regulator of §7.2 adds its losses (≈ 2.1 A in all) and short peaks can get close to 3 A. The CIOKS DC7 v2 has one; its 9 V outlets give only 660 mA each. The screen figure is an estimate: measure it.
 
 ### 7.2 Circuit (I/O board, left end)
 - Round panel-mount **USB-C socket, power only, with 5.1 kΩ from CC1 and from CC2 to GND** (or a USB-C breakout that has them). Without them a USB-C to USB-C cable may give no power. Nothing asks for a higher voltage, so the supply stays at 5 V.
-- 3 A fuse, 5 V TVS (SMBJ5.0A) and 470 µF, then short ≥ 22 AWG wires to Pi GPIO pins 2 + 4 and to the screen board. **No series diode:** it would drop about 0.4 V, and the Pi warns below about 4.6 V. USB-C can't be plugged in the wrong way round.
+- **5 A mini blade fuse in a holder**, 5 V TVS (SMBJ5.0A) and 470 µF. No resettable (PPTC) fuse: see §7.3. **No series diode:** it would drop about 0.4 V.
+- **5 V step-up/step-down regulator** (Pololu S13V30F5) between the fuse and the Pi, right beside the Pi. It feeds the Pi only. The screen board, relays and 5 → 9 V boost connect before it.
+- Wires to the Pi: 22 AWG, **one wire per pin: 5 V on pins 2 and 4, GND on pins 6 and 9**, at most 15 cm, not through the ribbon cable or thin jumper wires. Cut the socket's own leads to about 5 cm.
 - Use a short cable rated for 3 A.
 - **Analog 9 V:** small 5 → 9 V boost module (e.g. MT3608, set to 9 V before connecting it), then an LC filter (47–100 µH + 220 µF + 100 nF) before the 100 Ω of §3.1. Its job is headroom: 5 V op-amps would clip on a hot guitar signal.
 - **Noise (to test):** the supply's USB-C output may not be isolated from its other outlets, and the Pi shares it. Listen with high gain and the other pedals connected before the PCB is drawn. If it hums, try an isolated 5 → 9 V module for the analog side.
 - Storage safety (USB drive): overlay (read-only) filesystem + small writable preset partition, so pulling the plug can't corrupt the OS.
+
+### 7.3 Voltage drop from the socket to the Pi (calculated, not measured)
+The Pi 4 warns and slows down below **4.63 V ± 5 %**, so a given board may do it anywhere from 4.40 to 4.86 V.
+
+| Resistance, both directions | First plan | Without PPTC |
+|---|---|---|
+| Socket contacts (estimate) | 20 mΩ | 20 mΩ |
+| Socket leads, 24 AWG (10 cm / 5 cm) | 17 mΩ | 8 mΩ |
+| Fuse: 3 A PPTC (RUEF300: 20 mΩ new, up to 80 mΩ after a trip) / 5 A mini blade (17.75 mΩ + 10 mΩ holder estimate) | 20–80 mΩ | 28 mΩ |
+| 22 AWG wire, 15 cm (single / one per pin) | 16 mΩ | 8 mΩ |
+| Pi header pins (estimate) | 30 mΩ | 20 mΩ |
+| Solder joints (estimate) | 5 mΩ | 5 mΩ |
+| **Total** | **108–168 mΩ** | **89 mΩ** |
+
+The TVS sits across the supply, so it adds no drop. Voltage at the Pi, all loads through this path and no regulator:
+
+| Source | Load | First plan | Without PPTC |
+|---|---|---|---|
+| 5.0 V, good short cable (60 mΩ, estimate) | 1.9 A | 4.57–4.68 V | 4.72 V |
+| | 2.5 A peak | 4.43–4.58 V | **4.63 V** |
+| 5.1 V at the plug (official Pi supply) | 1.9 A | 4.78–4.90 V | 4.93 V |
+| | 2.5 A peak | 4.68–4.83 V | **4.88 V** |
+
+- With the official supply, the better parts are enough. With a 5.0 V source there is no margin left at peaks.
+- V1, plugged straight into the CIOKS USB-C output with a good cable, still logged two low-voltage events in about two minutes. V2 has a similar load and a longer path, so better parts alone won't fix it.
+- The regulator holds 5 V ± 3 % from any input above 2.8 V. After it only the wires and pins are left (≈ 30 mΩ), so the Pi sees about 4.9 V (4.8 V worst case). It can't add power: if the output itself cuts off near 3 A, V2 needs another supply.
+- Before closing the box: run the DSP at full load for 10 minutes and check that `vcgencmd get_throttled` says `0x0`.
 
 ---
 
@@ -257,7 +286,8 @@ Full shopping list with AliExpress search terms and spares: [hardware/bom/shoppi
 | 1 | **Round panel-mount USB-C socket**, power only, with CC resistors | 11–12 mm hole |
 | 1 | H11L1, 74LVC1G125, 3-pin header + jumper | MIDI |
 | 1 | 5 → 9 V boost module (MT3608) + 47–100 µH inductor | analog supply only |
-| 1 | 3 A fuse, SMBJ5.0A | |
+| 1 | 5 A mini blade fuse + holder, SMBJ5.0A | no PPTC (§7.3) |
+| 1 | 5 V 3 A step-up/step-down regulator, Pololu S13V30F5 | 23 × 23 × 10 mm, next to the Pi |
 | — | Resistors: 2.2M ×4, 100k ×5, 10k ×10, 3.3k ×2, 1.5k, 1k ×4, 470 ×2, 220, 100 ×3, 33, 10 | |
 | — | Caps: 100n film ×2, 4.7µ ×2, 10µ ×4, 47µ, 220µ, 470µ, 100n ceramic ×8, 100p ×2, 10n ×8 | |
 | — | Heatsink, M2.5/M3 standoffs, 40-pin flat cable / IDC, shielded wire, copper tape, aluminium plate | |
