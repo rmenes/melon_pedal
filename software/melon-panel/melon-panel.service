@@ -1,0 +1,23 @@
+[Unit]
+Description=Melon Pedal: ESP32 touch screen over USB
+PartOf=melon-pedal.target
+StartLimitIntervalSec=0
+
+[Service]
+User=__USER__
+SupplementaryGroups=dialout
+EnvironmentFile=-/etc/default/melon-panel
+Environment=PYTHONUNBUFFERED=1 PYTHONPATH=/opt/melon-display
+WorkingDirectory=/opt/melon-panel
+# the last state is kept here, so a restart of this service shows it again at once
+RuntimeDirectory=melon-panel
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/python3 -m melon_panel $MELON_PANEL_ARGS
+Restart=always
+RestartSec=2
+# off the audio cores (2-3) and below audio priority
+CPUAffinity=0 1
+Nice=5
+
+[Install]
+WantedBy=melon-pedal.target

@@ -1,0 +1,8 @@
+firmware/components/lvgl/
+firmware/components/panel_ui/fonts/
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+sim/cJSON/
+sim/build/
+tools/ttf/

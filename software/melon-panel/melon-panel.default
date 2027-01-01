@@ -1,0 +1,6 @@
+# Options for melon-panel (copied to /etc/default/melon-panel on first install).
+# After a change: sudo systemctl restart melon-panel
+#
+#   --flip          turn the picture by 180 degrees (normal: pin header at the top, USB-C on the left, as in V2)
+#   --light 60      brightness in percent, 5-100
+MELON_PANEL_ARGS=""
