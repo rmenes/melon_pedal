@@ -27,6 +27,8 @@ python3 software/tools/factory_presets/extract.py ~/melon_plugins
 
 2026-12-03: 21 plugins × 10 presets.
 
+2026-12-22: also the presets of the mda synths (JX10 52, DX10 32, Piano 8, ePiano 4), read from the `mda-lv2` package on the computer that runs the script.
+
 ## On the pedal (LCD, NexFoot)
 
 - **Hold D** (browser) → **press B** → new tab **"<Plugin> presets"** (tabs: presets → plugin presets → plugins → audio).

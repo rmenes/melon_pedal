@@ -10,6 +10,9 @@ Each plugin's FactoryPresets.h is compiled with g++ against a small JUCE-free st
 Output: {"Melon Chorus": [{"name": "...", "values": {"rate": 0.8, ...}}, ...], ...}
 keyed by the plugin's PRODUCT_NAME (= LV2 doap:name). Values are in real units by parameter id;
 parameters not listed take their default (as in the plugins). "Default" is not stored: the pedal adds it.
+
+The mda synths' presets (Debian package mda-lv2) are read from /usr/lib/lv2/mda.lv2; without the package the ones
+already in the output file are kept.
 """
 import json
 import os
@@ -20,6 +23,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "melon-pedald", "melon_pedald", "factory_presets.json")
+
+MDA_LV2 = "/usr/lib/lv2/mda.lv2"
+PSET = "http://lv2plug.in/ns/ext/presets#"
 
 MAIN = r"""
 #include <cstdio>
@@ -38,6 +44,31 @@ int main() {
     std::printf ("]\n");
 }
 """
+
+
+def mda_presets():
+    """{display name on the pedal: presets} of the mda synths, from their LV2 preset files."""
+    sys.path.insert(0, os.path.join(HERE, "..", "..", "melon-pedald"))
+    from melon_pedald.catalog import LV2, RDF, RDFS
+    from melon_pedald.families import MDA, THIRD_PARTY
+    from melon_pedald.ttl import IRI, Graph
+    result = {}
+    for uri, (name, _) in THIRD_PARTY.items():
+        path = os.path.join(MDA_LV2, uri[len(MDA):] + "-presets.ttl")
+        if not (uri.startswith(MDA) and os.path.isfile(path)):
+            continue
+        g = Graph()
+        with open(path, encoding="utf-8") as f:
+            g.parse(f.read(), base="file://" + path)
+        presets = []
+        for p in g.subjects(IRI(RDF + "type"), IRI(PSET + "Preset")):
+            values = {str(g.value(port, IRI(LV2 + "symbol"))): float(g.value(port, IRI(PSET + "value")))
+                      for port in g.objects(p, IRI(LV2 + "port"))}
+            label = str(g.value(p, IRI(RDFS + "label"))).strip()
+            if label != "Default":            # the pedal adds its own
+                presets.append({"name": label, "values": values})
+        result[name] = sorted(presets, key=lambda p: p["name"].lower())
+    return result
 
 
 def main():
@@ -70,6 +101,14 @@ def main():
             run = subprocess.run([exe], capture_output=True, text=True, check=True)
         result[m.group(1)] = json.loads(run.stdout)
         print(f"  {m.group(1):<32} {len(result[m.group(1)])} presets")
+    mda = mda_presets()
+    if not mda and os.path.isfile(out):
+        with open(out, encoding="utf-8") as f:
+            mda = {k: v for k, v in json.load(f).items() if k.startswith("mda ")}
+        print("  mda-lv2 is not installed: its presets are kept as they are")
+    for name, presets in mda.items():
+        print(f"  {name:<32} {len(presets)} presets")
+    result.update(mda)
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1, sort_keys=True)
         f.write("\n")

@@ -21,13 +21,13 @@ TUNER_INST = MAX_BLOCKS + 1 # mod-host instance of the footswitch tuner (Melon T
 CHAIN_INSTS = list(range(MAX_BLOCKS)) + list(range(MAX_BLOCKS + 2, 2 * MAX_BLOCKS + 2))
 
 # --- categories: where "add block" puts a plugin --------------------------------------------------
-CATEGORY_ORDER = ["gate", "pitch", "filter", "dynamics", "fuzz", "drive", "amp", "cab", "mod", "delay", "reverb", "eq",
-                  "player"]
+CATEGORY_ORDER = ["gate", "pitch", "filter", "dynamics", "fuzz", "drive", "amp", "cab", "synth", "mod", "delay", "reverb",
+                  "eq", "player"]      # synth: after the amp and cab, which would distort it; it still gets the echoes
 CATEGORY_LABEL = {"gate": "GATE", "pitch": "PITCH", "filter": "WAH", "dynamics": "COMP", "fuzz": "FUZZ", "drive": "DRIVE", "amp": "AMP",
-                  "cab": "CAB", "mod": "MOD", "delay": "DLY", "reverb": "REV", "eq": "EQ", "player": "PLAY",
+                  "cab": "CAB", "synth": "SYNTH", "mod": "MOD", "delay": "DLY", "reverb": "REV", "eq": "EQ", "player": "PLAY",
                   "other": "FX", "tuner": "TUNE"}
 CATEGORY_NAME = {"gate": "Gate", "pitch": "Pitch", "filter": "Wah", "dynamics": "Compressor", "fuzz": "Fuzz",
-                 "drive": "Drive", "amp": "Amp", "cab": "Cab", "mod": "Modulation", "delay": "Delay", "reverb": "Reverb",
+                 "drive": "Drive", "amp": "Amp", "cab": "Cab", "synth": "Synth", "mod": "Modulation", "delay": "Delay", "reverb": "Reverb",
                  "eq": "EQ", "player": "Player", "other": "Other", "tuner": "Tuner"}       # the type chips (app, web)
 
 # Melon Plugins: plugin URI slug (after "melon", letters and digits only) -> category. One line per plugin.
@@ -118,6 +118,7 @@ DEFAULT_COST = 10.0     # % for a plugin that was never benched (cautious)
 # Desktop estimates (docs/dsp-budget.md) for plugins not benched on the Pi yet, when they cost more than DEFAULT_COST.
 # A real bench in plugin_costs.json always wins.
 ESTIMATED_COST = {"monolithicsynthesis": 15.0,   # Melon Monolithic Synthesis: ~12-15 % by mode (§10)
+                  "jx10": 3.0, "dx10": 2.0, "epiano": 2.0, "piano": 4.0,   # mda synths, x86 estimates rounded up (2026-12-22)
                   "player": 1.0,                 # Melon Player: a copy and an add per sample
                   # The heaviest of ToobAmp and GxPlugins, guessed from their relative cost off the Pi (2026-12-22)
                   "toobnam": 41.2, "toobpowerstage2": 20.0, "toobconvolutionreverb": 20.0,

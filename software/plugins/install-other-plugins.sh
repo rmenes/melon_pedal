@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the third-party LV2 plugins (Guitarix, GxPlugins, TooB, TAP, Poly, Infamous, ...) to ~/.lv2 on the Pi,
+# Installs the third-party LV2 plugins (Guitarix, GxPlugins, TooB, TAP, Poly, Infamous, mda, ...) to ~/.lv2 on the Pi,
 # where melon-pedald finds them and groups them by family (docs/plugin-families.md).
 #
 #   ./install-other-plugins.sh                 # from the repo's other_lv2/ folder (next to software/)
@@ -12,7 +12,8 @@
 # pedal's library, where the file browser finds them: IR/TooB Cab, IR/TooB Reverb and ML.
 #
 # The bundles are prebuilt for arm64. Some Guitarix plugins need two shared libraries from Debian:
-# libzita-resampler1 and libfftw3-single3 (installed here when missing).
+# libzita-resampler1 and libfftw3-single3 (installed here when missing). The mda synths (JX10, DX10, ePiano, Piano)
+# are Debian's package mda-lv2, installed here too (to /usr/lib/lv2, where the pedal also looks).
 # Env: LV2_DEST (default ~/.lv2), MELON_MEDIA_DIR (default /data/media), SKIP_TOOB=1 (leave ToobAmp out)
 set -euo pipefail
 
@@ -43,12 +44,14 @@ if [ "$LIST" = 1 ]; then
     done
     if [ -f "$DEST/ToobAmp.lv2/manifest.ttl" ]; then s="installed"; else s="MISSING"; fi
     printf "%-28s %s\n" "ToobAmp.lv2" "$s"
+    if [ -f /usr/lib/lv2/mda.lv2/manifest.ttl ]; then s="installed"; else s="MISSING"; fi
+    printf "%-28s %s\n" "mda.lv2 (mda-lv2)" "$s"
     exit 0
 fi
 
-# shared libraries the Guitarix bundles link to
+# shared libraries the Guitarix bundles link to, and the mda synths
 need=""
-for pkg in libzita-resampler1 libfftw3-single3; do
+for pkg in libzita-resampler1 libfftw3-single3 mda-lv2; do
     dpkg -s "$pkg" >/dev/null 2>&1 || need="$need $pkg"
 done
 if [ -n "$need" ]; then

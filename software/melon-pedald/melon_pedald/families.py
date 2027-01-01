@@ -22,6 +22,7 @@ FAMILIES = [
                           "http://tap-plugins.sourceforge.net/")),
     ("poly", "Poly", "PO", ("http://polyeffects.com/",)),
     ("infamous", "Infamous", "IN", ("http://ssj71.github.io/infamousPlugins",)),
+    ("mda", "mda", "MD", ("http://drobilla.net/plugins/mda/",)),
     ("other", "Other", "OT", ()),
 ]
 FAMILY_IDS = [f[0] for f in FAMILIES]
@@ -32,6 +33,7 @@ GX = "http://guitarix.sourceforge.net/plugins/"
 TAP = "http://moddevices.com/plugins/tap/"
 POLY = "http://polyeffects.com/lv2/"
 TOOB = "http://two-play.com/plugins/toob-"
+MDA = "http://drobilla.net/plugins/mda/"
 INF = "http://ssj71.github.io/infamousPlugins/plugs.html#"
 
 # GxPlugins.lv2 (https://github.com/brummer10/GxPlugins.lv2): name in the URI -> (display name, chain category).
@@ -201,6 +203,11 @@ THIRD_PARTY = {
     # Infamous Plugins
     INF + "cheapdist": ("Infamous Cheap Dist", "drive"),
     INF + "bentdelay": ("Infamous Bent Delay", "delay"),
+    # mda synths (Debian's mda-lv2): play the notes of Melon Monolithic Synthesis' MIDI Out
+    MDA + "JX10": ("mda JX10 Synth", "synth"),
+    MDA + "DX10": ("mda DX10 FM Synth", "synth"),
+    MDA + "EPiano": ("mda ePiano", "synth"),
+    MDA + "Piano": ("mda Piano", "synth"),
     # Other
     "https://chrisarndt.de/plugins/ykchorus": ("YK Chorus", "mod"),
 }
@@ -236,6 +243,7 @@ CLASS_CATEGORY = {
     "CompressorPlugin": "dynamics", "LimiterPlugin": "dynamics", "DynamicsPlugin": "dynamics",
     "GatePlugin": "gate", "ExpanderPlugin": "gate",
     "EQPlugin": "eq", "ParaEQPlugin": "eq", "MultiEQPlugin": "eq", "PitchPlugin": "pitch",
+    "InstrumentPlugin": "synth",
 }
 
 
@@ -275,9 +283,15 @@ def known_category(uri):
     return entry[1] if entry else None
 
 
+def hidden(uri):
+    """Installed, but not offered: see HIDDEN. Of the mda pack only the synths: its ~30 old effects would bury them
+    in the lists, and the pedal has better ones of every kind."""
+    return uri in HIDDEN or (uri.startswith(MDA) and uri not in THIRD_PARTY)
+
+
 def playable(plugin):
-    """A pedal effect needs audio in and out (skips test-signal generators, MIDI-only plugins, ...)."""
-    return bool(plugin.audio_in) and bool(plugin.audio_out)
+    """A pedal block needs audio in and out, or it is a synth played over MIDI (skips test-signal generators, ...)."""
+    return bool(plugin.audio_out) and (bool(plugin.audio_in) or plugin.is_synth)
 
 
 def prepare(plugins):
@@ -286,7 +300,7 @@ def prepare(plugins):
     from .chain import category, type_rank
     out = []
     for p in plugins:
-        if p.uri in HIDDEN:
+        if hidden(p.uri):
             continue
         if not playable(p):
             print(f"  - {p.name}: no audio in/out, not offered on the pedal")

@@ -136,6 +136,7 @@ with calibration data react like the real gear, at the right level.
 | Drive | Dirt, Muffs |
 | Amp | NAM (`.nam` captures, Full or Light model size) |
 | Cab | Cab (impulse responses) |
+| Synth | mda JX10, DX10, ePiano, Piano (not Melon plugins), [played from the guitar](docs/midi-synths.md) through Monolithic Synthesis |
 | Modulation | Chorus, Flanger, MultiMod (12 machines), Trem |
 | Delay | Delay 2290, Multi Delay |
 | Reverb | Reverberare |

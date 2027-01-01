@@ -196,7 +196,9 @@ Melon Monolithic Synthesis (melon_plugins `9f32dbb`) is an SY-200-style monophon
 - Category **Pitch / Synth** (`chain.py`): "Add block" puts it right after the gate, with Shifter and Guitar Synth.
 - Until benched, `chain.py` counts it at **15 %** (`ESTIMATED_COST`) instead of the 10 % unknown-plugin default, so the DSP guard doesn't under-count it. A bench in `plugin_costs.json` replaces that.
 - **SEQ / ARPEGGIO** follow the host tempo; mod-host gives none until the pedal tempo exists, so they run at the plugin's fallback of 120 BPM.
-- **MIDI In** needs a MIDI connection to the block in JACK; the engine doesn't make one yet, so on the pedal it tracks the guitar only.
+- **MIDI Out** (2026-12-22) plays a synth block after it ([midi-synths.md](midi-synths.md)). With *Internal Synth* off the voice isn't computed: on the desktop the block then takes about 60 % of its normal time. The budget still counts 15 %, because the switch can be turned on mid-song.
+- The mda synths are counted at 2–4 % (`ESTIMATED_COST`), from desktop times; not benched on the Pi yet.
+- **MIDI In** gets notes only from a MIDI-sending block before it; the pedal's own MIDI IN isn't connected to blocks.
 
 **To measure it on the Pi** (stop the pedal programs first, as in §1):
 

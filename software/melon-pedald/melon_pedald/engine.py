@@ -8,6 +8,9 @@ Multi-FX: every block of the chain is its own mod-host instance (and JACK client
 effect_<n>). Instance numbers belong to the block, not to its position, so moving a
 block only changes the JACK connections. `route()` connects the chain in series and
 only adds / removes the connections that changed.
+
+Synths (plugins with a MIDI input and no audio input) play the notes of the last block before them that
+sends MIDI (Melon Monolithic Synthesis' MIDI Out); their sound joins the signal that passes by them.
 """
 import socket
 import threading
@@ -15,6 +18,7 @@ import time
 
 MAX_INSTANCES = 22              # 2 x 10 chain blocks (a preset crossfade builds the new chain beside the old one)
                                 # + the split-output cab + the footswitch tuner (chain.SPLIT_INST, TUNER_INST)
+MIDI_SETTLE = 0.05              # s: time for a block's last note-off to reach the synth (a few JACK periods)
 
 
 class ModHostError(RuntimeError):
@@ -35,6 +39,8 @@ class ModHost:
         self.sock = None
         self.instances = {}              # instance number -> plugin
         self.links = set()               # (output port, input port) made by route()
+        self.midi_links = set()          # the ones of them that carry MIDI notes
+        self.bypassed = set()            # instances that are bypassed
         self.lock = threading.Lock()     # the feedback thread also sends commands
 
     def connect(self, retries=10):
@@ -78,6 +84,8 @@ class ModHost:
             self.cmd(f"remove {inst}")
         self.instances.clear()
         self.links.clear()
+        self.midi_links.clear()
+        self.bypassed.clear()
 
     def add(self, inst, plugin):
         """Load `plugin` as instance `inst` (replacing what was there). Not connected yet: see route()."""
@@ -90,10 +98,25 @@ class ModHost:
             self.cmd(f"monitor_output {inst} {sym}")
 
     def remove(self, inst):
+        fx = f"effect_{inst}:"
+        self._end_notes({l for l in self.midi_links if l[0].startswith(fx)})
         self.cmd(f"remove {inst}")       # -3 (no such instance) is fine; mod-host drops its connections
         self.instances.pop(inst, None)
-        fx = f"effect_{inst}:"
+        self.bypassed.discard(inst)
         self.links = {l for l in self.links if not (l[0].startswith(fx) or l[1].startswith(fx))}
+        self.midi_links &= self.links
+
+    def _end_notes(self, links):
+        """MIDI links are about to go: end the note they carry, or the synth would play it forever. A block that is
+        bypassed ends its notes (Monolithic Synthesis does; for others mod-host sends "all notes off").
+        Returns the instances it bypassed."""
+        insts = {int(a.split(":", 1)[0].rsplit("_", 1)[-1]) for a, _ in links} - self.bypassed
+        if not insts:
+            return insts
+        for inst in sorted(insts):
+            self.cmd(f"bypass {inst} 1")
+        time.sleep(MIDI_SETTLE)
+        return insts
 
     def unload(self):
         for inst in list(self.instances):
@@ -101,7 +124,7 @@ class ModHost:
 
     def _path(self, insts, capture, playback, split=None, ring=()):
         """Links of one chain: capture -> instances in series -> playback (see route())."""
-        want, prev, ringing = [], list(capture), []
+        want, prev, ringing = [], list(capture), []     # ringing: outputs that join the signal at the next stage
         for inst in insts:
             plugin = self.instances.get(inst)
             if plugin is None:
@@ -113,6 +136,9 @@ class ModHost:
                 # "let ring" (trails): not fed any more, its tail joins the dry signal into the next stage
                 if outs:
                     ringing.append(outs)
+                continue
+            if plugin.is_synth:
+                ringing.append(outs)            # played over MIDI (_midi_path), beside the signal
                 continue
             want += link_ports(prev, ins)
             for r in ringing:
@@ -132,6 +158,17 @@ class ModHost:
             want += link_ports(prev, list(playback))
             for r in ringing:
                 want += link_ports(r, list(playback))
+        return want
+
+    def _midi_path(self, insts):
+        """MIDI links of one chain: every block that takes notes gets them from the last sender before it."""
+        want, source = [], []
+        for inst in insts:
+            plugin = self.instances.get(inst)
+            if plugin is None:
+                continue
+            want += link_ports(source, [f"effect_{inst}:{p}" for p in plugin.midi_in[:1]])
+            source = [f"effect_{inst}:{p}" for p in plugin.midi_out[:1]] or source
         return want
 
     def route(self, insts, capture, playback, split=None, tap=None, mute=False, ring=(), extra=(), also=()):
@@ -156,14 +193,20 @@ class ModHost:
         tp = self.instances.get(tap) if tap is not None else None
         if tp is not None and capture and tp.audio_in:
             want += link_ports(list(capture)[:1], [f"effect_{tap}:{p}" for p in tp.audio_in])
-        want = set(want) | set(extra)
+        midi = set(self._midi_path(insts))
+        for more, _ in also:
+            midi |= set(self._midi_path(more))
+        want = set(want) | set(extra) | midi
+        ended = self._end_notes(self.midi_links - midi)
         for a, b in sorted(self.links - want):
             self.cmd(f"disconnect {a} {b}")
+        for inst in sorted(ended):
+            self.cmd(f"bypass {inst} 0")
         for a, b in sorted(want - self.links):
             code = self.cmd(f"connect {a} {b}")
             if code < 0:
                 print(f"! connect {a} -> {b}: mod-host error {code}")
-        self.links = want
+        self.links, self.midi_links = want, midi
 
     def set(self, inst, control, value):
         v = f"{value:.6g}"
@@ -179,6 +222,7 @@ class ModHost:
         return self.cmd(f'patch_set {inst} {control.key} "{path}"')
 
     def bypass(self, inst, on):
+        (self.bypassed.add if on else self.bypassed.discard)(inst)
         return self.cmd(f"bypass {inst} {1 if on else 0}")
 
 
