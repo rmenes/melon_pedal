@@ -21,7 +21,7 @@ jobs:
           python-version: '3.13'
       - name: LVGL and fonts
         run: |
-          pip install -q fonttools pillow
+          pip install -q fonttools numpy pillow
           bash tools/prepare.sh
       - name: Simulator and tests
         run: |

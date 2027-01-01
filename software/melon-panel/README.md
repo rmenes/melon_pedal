@@ -96,7 +96,7 @@ One JSON object per line, UTF-8, both ways, over the ESP32-S3's own USB serial p
 Only needed to change the screen program. GitHub builds it for every push (workflow **Pedal touch screen**, artifact `melon-panel-flash`).
 
 ```bash
-pip install fonttools pillow && bash tools/prepare.sh            # LVGL, fonts (needs Node)
+pip install fonttools numpy pillow && bash tools/prepare.sh            # LVGL, fonts (needs Node)
 cmake -S sim -B sim/build && cmake --build sim/build -j          # the screen on a PC
 python3 -m unittest discover -s tests                            # the service against the simulated screen
 cd firmware && idf.py build && idf.py merge-bin -o melon-panel-flash.bin      # ESP-IDF 5.5
