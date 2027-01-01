@@ -1,7 +1,8 @@
 """Sends the pedal state to the melon-display service (software/melon-display).
 
-JSON over UDP to 127.0.0.1:5600. Never blocks and never raises, so the pedal
-keeps working when the display service is stopped or not installed.
+JSON over UDP to 127.0.0.1:5600, and the same to port 5601 for the ESP32 screen
+(software/melon-panel). Never blocks and never raises, so the pedal keeps working
+when a display service is stopped or not installed.
 """
 import json
 import socket
@@ -11,9 +12,9 @@ from . import hdmi, midi_map, views
 
 
 class Display:
-    def __init__(self, enabled=True, host="127.0.0.1", port=5600):
+    def __init__(self, enabled=True, host="127.0.0.1", port=5600, panel_port=5601):
         self.enabled = enabled
-        self.addr = (host, port)
+        self.addrs = [(host, port), (host, panel_port)]     # melon-display, melon-panel
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setblocking(False)
         self.bands = []            # GraphicEQ-style plugins: controls drawn as a graph
@@ -79,10 +80,12 @@ class Display:
             msg.setdefault("pad", self.pad_on)
             msg.setdefault("shift", self.shift)
             msg.setdefault("play", self.play)
-        try:
-            self.sock.sendto(json.dumps(msg).encode(), self.addr)
-        except OSError:
-            pass
+        data = json.dumps(msg).encode()
+        for addr in self.addrs:
+            try:
+                self.sock.sendto(data, addr)
+            except OSError:
+                pass
 
     # ---- what the pedal calls
     def page(self, pedal, popup=False):

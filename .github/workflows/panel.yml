@@ -1,0 +1,39 @@
+# The ESP32 touch screen (software/melon-panel): tests with the screen program in its simulator, and the
+# program for the board. The file to flash is the artifact "melon-panel-flash".
+name: Pedal touch screen
+
+on:
+  push:
+    branches: ['**']
+    paths: ['software/melon-panel/**', 'software/melon-display/melon_display/**', '.github/workflows/panel.yml']
+  workflow_dispatch:
+
+jobs:
+  panel:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: software/melon-panel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: LVGL and fonts
+        run: |
+          pip install -q fonttools pillow
+          bash tools/prepare.sh
+      - name: Simulator and tests
+        run: |
+          sudo apt-get install -y -qq ninja-build
+          cmake -S sim -B sim/build -G Ninja && cmake --build sim/build
+          python -m unittest discover -s tests -v
+          for f in *.sh; do bash -n "$f"; done
+      - name: Program for the ESP32-S3
+        run: |
+          docker run --rm -v "$PWD:/project" -w /project/firmware -e IDF_COMPONENT_MANAGER=0 \
+            espressif/idf:v5.5.1 bash -c "idf.py build && idf.py merge-bin -o melon-panel-flash.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: melon-panel-flash
+          path: software/melon-panel/firmware/build/melon-panel-flash.bin
